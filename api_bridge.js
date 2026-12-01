@@ -1,43 +1,64 @@
-(function(){
+(function () {
   const SUPABASE_URL = "https://plmrmwjwyfwibirvfyud.supabase.co";
   const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBsbXJtd2p3eWZ3aWJpcnZmeXVkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMzM3NjcsImV4cCI6MjExMTcwOTc2N30.c_oAgSYm6flTSUxCqVNvoe1TLM1OxjSNj-wunHETCm8";
 
+  const STORAGE_KEY = "ibs_supabase_session_v1";
+  const DEFAULT_TIMEOUT_MS = 12000;
+  const MAX_RETRIES = 2;
+  const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+
   window.IBS_API_BASE = "";
 
-  const overlay = document.getElementById('ibsBootOverlay');
-  const prog = document.getElementById('ibsBootProg');
-  const msg = document.getElementById('ibsBootMsg');
-  const statusBadge = document.getElementById('ibsApiStatus');
+  const overlay = document.getElementById("ibsBootOverlay");
+  const prog = document.getElementById("ibsBootProg");
+  const msg = document.getElementById("ibsBootMsg");
+  const statusBadge = document.getElementById("ibsApiStatus");
 
-  const STORAGE_KEY = "ibs_supabase_session_v1";
   let authSession = null;
+  let refreshPromise = null;
   let jaInicializado = false;
+  let backgroundPreloadStarted = false;
 
-  // Caches em memória para troca instantânea de abas
+  // Caches em memória para troca instantânea de abas e municípios
   const cacheMalha = new Map();
   const cacheAuditoria = new Map();
   let cacheFpNacional = null;
   let motivosCache = {};
 
-  function getAuthToken() {
-    return (authSession && authSession.access_token) ? authSession.access_token : SUPABASE_ANON_KEY;
+  function setStatus(texto, pct = null, isError = false) {
+    if (msg) {
+      msg.textContent = texto || "";
+      msg.style.color = isError ? "#fecaca" : "#bde4da";
+    }
+    if (prog && typeof pct === "number" && Number.isFinite(pct)) {
+      prog.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    }
   }
 
-  function getHeaders(extra = {}) {
-    return {
-      "apikey": SUPABASE_ANON_KEY,
-      "Authorization": `Bearer ${getAuthToken()}`,
-      "Content-Type": "application/json",
-      ...extra
-    };
+  function setBadge(texto) {
+    if (statusBadge && texto) {
+      statusBadge.textContent = texto;
+    }
+  }
+
+  function appendBadgeSuffix(suffix) {
+    if (!statusBadge || !suffix) return;
+    if (!statusBadge.textContent.includes(suffix)) {
+      statusBadge.textContent = `${statusBadge.textContent} · ${suffix}`;
+    }
   }
 
   function salvarSessao(sess) {
-    authSession = sess;
+    authSession = sess && sess.access_token ? sess : null;
     try {
-      if (sess) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(sess));
-      else sessionStorage.removeItem(STORAGE_KEY);
-    } catch (e) {}
+      if (authSession) {
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(authSession));
+      } else {
+        sessionStorage.removeItem(STORAGE_KEY);
+      }
+    } catch (_) {
+      // Ignora indisponibilidade de storage em contextos restritos
+    }
   }
 
   function carregarSessaoSalva() {
@@ -45,45 +66,200 @@
       const raw = sessionStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || !parsed.access_token) return null;
-      const agoraSeg = Math.floor(Date.now() / 1000);
-      if (parsed.expires_at && parsed.expires_at < agoraSeg + 30) {
+      if (!parsed || typeof parsed.access_token !== "string" || !parsed.access_token) {
         return null;
       }
       return parsed;
-    } catch (e) {
+    } catch (_) {
       return null;
     }
   }
 
+  function sessaoPertoDeExpirar(sess, margemSegundos = 45) {
+    if (!sess || !sess.expires_at) return false;
+    const agoraSeg = Math.floor(Date.now() / 1000);
+    return Number(sess.expires_at) <= agoraSeg + margemSegundos;
+  }
+
+  function criarErroEstruturado(mensagem, { code = "ERRO_REDE", status = null, retryable = false, cause = null } = {}) {
+    const err = new Error(mensagem);
+    err.code = code;
+    err.status = status;
+    err.retryable = retryable;
+    if (cause) err.cause = cause;
+    return err;
+  }
+
+  function dormir(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function fetchComTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw criarErroEstruturado(
+          `Tempo limite excedido (${Math.round(timeoutMs / 1000)}s) ao acessar o servidor.`,
+          { code: "TIMEOUT", retryable: true, cause: err }
+        );
+      }
+      throw criarErroEstruturado(
+        "Falha de conexão de rede ao comunicar com o Supabase.",
+        { code: "REDE", retryable: true, cause: err }
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function renovarTokenSeNecessario(forcar = false) {
+    const atual = authSession || carregarSessaoSalva();
+    if (!atual) return null;
+
+    if (!forcar && !sessaoPertoDeExpirar(atual)) {
+      authSession = atual;
+      return atual;
+    }
+
+    if (!atual.refresh_token) {
+      if (forcar || sessaoPertoDeExpirar(atual, 0)) {
+        salvarSessao(null);
+        return null;
+      }
+      authSession = atual;
+      return atual;
+    }
+
+    if (refreshPromise) {
+      return refreshPromise;
+    }
+
+    refreshPromise = (async () => {
+      try {
+        const resp = await fetchComTimeout(
+          `${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`,
+          {
+            method: "POST",
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ refresh_token: atual.refresh_token })
+          },
+          DEFAULT_TIMEOUT_MS
+        );
+
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.access_token) {
+          throw criarErroEstruturado(
+            data.error_description || data.msg || "Sessão expirada. Faça login novamente.",
+            { code: "AUTH_REFRESH_FAILED", status: resp.status, retryable: false }
+          );
+        }
+
+        const novaSessao = {
+          ...atual,
+          ...data,
+          refresh_token: data.refresh_token || atual.refresh_token
+        };
+        salvarSessao(novaSessao);
+        return novaSessao;
+      } catch (err) {
+        if (!err.retryable) {
+          salvarSessao(null);
+        }
+        throw err;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+
+    return refreshPromise;
+  }
+
+  async function obterTokenValido() {
+    if (!authSession) {
+      const salva = carregarSessaoSalva();
+      if (salva) authSession = salva;
+    }
+    if (!authSession) return SUPABASE_ANON_KEY;
+
+    try {
+      const sess = await renovarTokenSeNecessario(false);
+      return (sess && sess.access_token) ? sess.access_token : SUPABASE_ANON_KEY;
+    } catch (err) {
+      if (!err.retryable) {
+        mostrarTelaLogin("Sessão expirada. Entre novamente para continuar.");
+      }
+      return authSession ? authSession.access_token : SUPABASE_ANON_KEY;
+    }
+  }
+
+  async function getHeaders(extra = {}) {
+    const token = await obterTokenValido();
+    return {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      ...extra
+    };
+  }
+
   async function loginComEmailSenha(email, password) {
-    const resp = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: "POST",
-      headers: {
-        "apikey": SUPABASE_ANON_KEY,
-        "Content-Type": "application/json"
+    const emailLimpo = String(email || "").trim();
+    if (!emailLimpo || !password) {
+      throw criarErroEstruturado("Informe e-mail e senha para entrar.", {
+        code: "VALIDACAO_LOGIN",
+        retryable: false
+      });
+    }
+
+    const resp = await fetchComTimeout(
+      `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
+      {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ email: emailLimpo, password })
       },
-      body: JSON.stringify({ email: email.trim(), password })
-    });
+      DEFAULT_TIMEOUT_MS
+    );
+
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !data.access_token) {
-      throw new Error(data.error_description || data.msg || `Falha no login (HTTP ${resp.status})`);
+      let detalhe = data.error_description || data.msg || data.message || "";
+      if (resp.status === 429) {
+        detalhe = "Muitas tentativas de login. Aguarde alguns instantes e tente novamente.";
+      } else if (!detalhe) {
+        detalhe = `Falha na autenticação (HTTP ${resp.status}).`;
+      }
+      throw criarErroEstruturado(detalhe, {
+        code: "AUTH_LOGIN_FAILED",
+        status: resp.status,
+        retryable: RETRYABLE_STATUS.has(resp.status)
+      });
     }
+
     salvarSessao(data);
     return data;
   }
 
   function mostrarTelaLogin(mensagemErro = "") {
     if (overlay) {
-      overlay.classList.remove('pronto');
-      overlay.style.display = 'flex';
+      overlay.classList.remove("pronto");
+      overlay.style.display = "flex";
     }
-    if (statusBadge) statusBadge.textContent = 'Login necessário';
+    setBadge("Login necessário");
 
-    let box = document.getElementById('ibsAuthBox');
+    let box = document.getElementById("ibsAuthBox");
     if (!box) {
-      box = document.createElement('div');
-      box.id = 'ibsAuthBox';
+      box = document.createElement("div");
+      box.id = "ibsAuthBox";
       box.style.cssText = [
         "position:fixed",
         "inset:0",
@@ -108,7 +284,7 @@
             <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;color:#334155;">Senha</label>
             <input id="ibsAuthPass" type="password" required autocomplete="current-password" placeholder="••••••••"
               style="width:100%;box-sizing:border-box;padding:10px 12px;margin-bottom:14px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;" />
-            <div id="ibsAuthErro" style="min-height:18px;font-size:12px;color:#dc2626;margin-bottom:10px;"></div>
+            <div id="ibsAuthErro" role="alert" style="min-height:18px;font-size:12px;color:#dc2626;margin-bottom:10px;"></div>
             <button id="ibsAuthBtn" type="submit"
               style="width:100%;padding:11px 14px;background:#0f172a;color:#ffffff;font-weight:600;font-size:14px;border:none;border-radius:8px;cursor:pointer;">
               Entrar
@@ -119,13 +295,13 @@
 
       document.body.appendChild(box);
 
-      const form = box.querySelector('#ibsAuthForm');
-      form.addEventListener('submit', async (ev) => {
+      const form = box.querySelector("#ibsAuthForm");
+      form.addEventListener("submit", async (ev) => {
         ev.preventDefault();
-        const emailEl = box.querySelector('#ibsAuthEmail');
-        const passEl = box.querySelector('#ibsAuthPass');
-        const erroEl = box.querySelector('#ibsAuthErro');
-        const btnEl = box.querySelector('#ibsAuthBtn');
+        const emailEl = box.querySelector("#ibsAuthEmail");
+        const passEl = box.querySelector("#ibsAuthPass");
+        const erroEl = box.querySelector("#ibsAuthErro");
+        const btnEl = box.querySelector("#ibsAuthBtn");
 
         erroEl.textContent = "";
         btnEl.disabled = true;
@@ -134,7 +310,7 @@
         try {
           await loginComEmailSenha(emailEl.value, passEl.value);
           box.remove();
-          if (msg) msg.textContent = "Autenticado. Carregando dados do Supabase...";
+          setStatus("Autenticado. Carregando dados do Supabase...", 10, false);
           await iniciarDadosEAbas();
         } catch (err) {
           erroEl.textContent = err.message || "Não foi possível entrar.";
@@ -143,69 +319,145 @@
         }
       });
     } else {
-      box.style.display = 'flex';
+      box.style.display = "flex";
     }
 
-    const erroEl = box.querySelector('#ibsAuthErro');
+    const erroEl = box.querySelector("#ibsAuthErro");
     if (erroEl && mensagemErro) erroEl.textContent = mensagemErro;
   }
 
-  function setStatus(texto, pct) {
-    if (msg) msg.textContent = texto;
-    if (prog && pct != null) prog.style.width = pct + '%';
+  async function fetchSupabaseComRetry(url, headersExtra = {}, timeoutMs = DEFAULT_TIMEOUT_MS, retries = MAX_RETRIES) {
+    let tentativa = 0;
+    let jaTentouRefresh = false;
+
+    while (true) {
+      const headers = await getHeaders(headersExtra);
+      try {
+        const resp = await fetchComTimeout(url, { method: "GET", headers }, timeoutMs);
+
+        if (resp.status === 416) {
+          return { ok: true, status: 416, data: [], headers: resp.headers };
+        }
+
+        if ((resp.status === 401 || resp.status === 403) && !jaTentouRefresh && authSession && authSession.refresh_token) {
+          jaTentouRefresh = true;
+          try {
+            await renovarTokenSeNecessario(true);
+            continue;
+          } catch (_) {
+            salvarSessao(null);
+            mostrarTelaLogin("Sessão expirada ou sem permissão. Faça login novamente.");
+            throw criarErroEstruturado("Sessão expirada ou acesso não autorizado no Supabase.", {
+              code: "AUTH_FORBIDDEN",
+              status: resp.status,
+              retryable: false
+            });
+          }
+        }
+
+        if (resp.status === 401 || resp.status === 403) {
+          salvarSessao(null);
+          mostrarTelaLogin("Sessão expirada ou sem permissão. Faça login novamente.");
+          throw criarErroEstruturado(`Acesso negado no Supabase (HTTP ${resp.status}).`, {
+            code: "AUTH_FORBIDDEN",
+            status: resp.status,
+            retryable: false
+          });
+        }
+
+        if (!resp.ok) {
+          const corpoErro = await resp.json().catch(() => ({}));
+          const detalhe = corpoErro.message || corpoErro.msg || `HTTP ${resp.status}`;
+          const podeRepetir = RETRYABLE_STATUS.has(resp.status);
+          throw criarErroEstruturado(`Erro na consulta Supabase (${detalhe}).`, {
+            code: "HTTP_ERROR",
+            status: resp.status,
+            retryable: podeRepetir
+          });
+        }
+
+        const data = await resp.json().catch(() => {
+          throw criarErroEstruturado("Resposta JSON inválida recebida do Supabase.", {
+            code: "JSON_INVALIDO",
+            status: resp.status,
+            retryable: false
+          });
+        });
+
+        return { ok: true, status: resp.status, data, headers: resp.headers };
+      } catch (err) {
+        const podeRepetir = Boolean(err && err.retryable) && tentativa < retries;
+        if (!podeRepetir) throw err;
+        tentativa += 1;
+        await dormir(250 * tentativa);
+      }
+    }
   }
 
-  function carregarScript(src) {
+  function carregarScript(src, timeoutMs = DEFAULT_TIMEOUT_MS) {
     return new Promise((resolve, reject) => {
-      const s = document.createElement('script');
+      const existente = document.querySelector(`script[src="${src}"]`);
+      if (existente && existente.dataset.loaded === "true") {
+        resolve();
+        return;
+      }
+
+      const s = document.createElement("script");
       s.src = src;
-      s.onload = resolve;
-      s.onerror = () => reject(new Error('Falha ao carregar ' + src));
+      s.async = true;
+
+      const timer = setTimeout(() => {
+        s.onload = null;
+        s.onerror = null;
+        reject(criarErroEstruturado(`Tempo limite ao carregar script: ${src}`, { code: "SCRIPT_TIMEOUT" }));
+      }, timeoutMs);
+
+      s.onload = () => {
+        clearTimeout(timer);
+        s.dataset.loaded = "true";
+        resolve();
+      };
+
+      s.onerror = () => {
+        clearTimeout(timer);
+        reject(criarErroEstruturado(`Falha ao carregar script: ${src}`, { code: "SCRIPT_ERRO" }));
+      };
+
       document.body.appendChild(s);
     });
   }
 
   async function runPool(items, concurrency, fn) {
+    if (!items.length) return [];
     const results = new Array(items.length);
     let nextIndex = 0;
+
     async function worker() {
-      while (nextIndex < items.length) {
-        const i = nextIndex++;
-        results[i] = await fn(items[i], i);
+      while (true) {
+        const current = nextIndex++;
+        if (current >= items.length) break;
+        results[current] = await fn(items[current], current);
       }
     }
+
     const workers = Array.from({ length: Math.min(concurrency, items.length) }, worker);
     await Promise.all(workers);
     return results;
   }
 
   async function sbFetchAll(tabela, select = "*", filtro = "", pageSize = 1000, concurrency = 6) {
-    const qs = `select=${encodeURIComponent(select)}${filtro ? '&' + filtro : ''}`;
+    const qs = `select=${encodeURIComponent(select)}${filtro ? `&${filtro}` : ""}`;
     const baseUrl = `${SUPABASE_URL}/rest/v1/${tabela}?${qs}`;
 
-    const firstResp = await fetch(baseUrl, {
-      method: "GET",
-      headers: getHeaders({
-        "Range": `0-${pageSize - 1}`,
-        "Prefer": "count=exact"
-      })
+    const first = await fetchSupabaseComRetry(baseUrl, {
+      Range: `0-${pageSize - 1}`,
+      Prefer: "count=exact"
     });
 
-    if (firstResp.status === 401 || firstResp.status === 403) {
-      salvarSessao(null);
-      mostrarTelaLogin("Sessão expirada ou sem permissão. Faça login novamente.");
-      throw new Error(`Acesso negado no Supabase (${tabela}): HTTP ${firstResp.status}`);
-    }
-
-    if (!firstResp.ok) {
-      if (firstResp.status === 416) return [];
-      throw new Error(`Erro Supabase (${tabela}): HTTP ${firstResp.status}`);
-    }
-
-    const firstBatch = await firstResp.json();
+    const firstBatch = Array.isArray(first.data) ? first.data : [];
     if (firstBatch.length < pageSize) return firstBatch;
 
-    const contentRange = firstResp.headers.get("content-range") || "";
+    const contentRange = first.headers.get("content-range") || "";
     const matchTotal = contentRange.match(/\/(\d+)$/);
 
     if (matchTotal) {
@@ -218,22 +470,15 @@
       }
 
       const restBatches = await runPool(offsets, concurrency, async (off) => {
-        const resp = await fetch(baseUrl, {
-          method: "GET",
-          headers: getHeaders({
-            "Range": `${off}-${off + pageSize - 1}`
-          })
+        const res = await fetchSupabaseComRetry(baseUrl, {
+          Range: `${off}-${off + pageSize - 1}`
         });
-        if (!resp.ok) {
-          if (resp.status === 416) return [];
-          throw new Error(`Erro Supabase (${tabela} @${off}): HTTP ${resp.status}`);
-        }
-        return await resp.json();
+        return Array.isArray(res.data) ? res.data : [];
       });
 
       const todos = firstBatch.slice();
       for (const lote of restBatches) {
-        if (lote && lote.length) todos.push(...lote);
+        if (lote.length) todos.push(...lote);
       }
       return todos;
     }
@@ -241,17 +486,10 @@
     const todos = firstBatch.slice();
     let offset = pageSize;
     while (true) {
-      const resp = await fetch(baseUrl, {
-        method: "GET",
-        headers: getHeaders({
-          "Range": `${offset}-${offset + pageSize - 1}`
-        })
+      const res = await fetchSupabaseComRetry(baseUrl, {
+        Range: `${offset}-${offset + pageSize - 1}`
       });
-      if (!resp.ok) {
-        if (resp.status === 416) break;
-        throw new Error(`Erro Supabase (${tabela}): HTTP ${resp.status}`);
-      }
-      const lote = await resp.json();
+      const lote = Array.isArray(res.data) ? res.data : [];
       if (!lote.length) break;
       todos.push(...lote);
       if (lote.length < pageSize) break;
@@ -260,64 +498,82 @@
     return todos;
   }
 
-  async function preCarregarAbasEmSegundoPlano() {
-    try {
-      const malhaPromise = (async () => {
-        const blocos = ["0-8", "9-17", "18-26"];
-        const resps = await Promise.all(blocos.map(async (rng) => {
-          const r = await fetch(
-            `${SUPABASE_URL}/rest/v1/malha_municipal?select=codigo_uf,uf,qtd_municipios,payload_json&order=codigo_uf.asc`,
-            { headers: getHeaders({ "Range": rng }) }
-          );
-          if (!r.ok) return [];
-          return await r.json();
-        }));
-        for (const lista of resps) {
-          for (const row of lista) {
-            cacheMalha.set(String(row.codigo_uf), {
-              codigo_uf: row.codigo_uf,
-              uf: row.uf,
-              qtd_municipios: row.qtd_municipios,
-              poligonos: row.payload_json
-            });
-          }
-        }
-      })();
+  async function carregarMalhaSegundoPlano() {
+    const blocos = ["0-8", "9-17", "18-26"];
+    const resultados = await Promise.allSettled(
+      blocos.map(async (rng) => {
+        const url = `${SUPABASE_URL}/rest/v1/malha_municipal?select=codigo_uf,uf,qtd_municipios,payload_json&order=codigo_uf.asc`;
+        const res = await fetchSupabaseComRetry(url, { Range: rng });
+        return Array.isArray(res.data) ? res.data : [];
+      })
+    );
 
-      const fpPromise = (async () => {
-        const rows = await sbFetchAll(
-          "fp_nacional",
-          "codigo_ibge,ano,fonte,dtp_executivo,rcl_ajustada",
-          "order=codigo_ibge.asc,ano.asc",
-          1000,
-          8
-        );
-        const agrupado = {};
-        for (const row of rows) {
-          const k = String(row.codigo_ibge);
-          if (!agrupado[k]) agrupado[k] = Array(11).fill(null);
-          const idx = row.ano - 2015;
-          if (idx >= 0 && idx < 11) {
-            agrupado[k][idx] = [row.fonte, row.dtp_executivo, row.rcl_ajustada];
-          }
+    let falhas = 0;
+    for (const item of resultados) {
+      if (item.status === "fulfilled") {
+        for (const row of item.value) {
+          cacheMalha.set(String(row.codigo_uf), {
+            codigo_uf: row.codigo_uf,
+            uf: row.uf,
+            qtd_municipios: row.qtd_municipios,
+            poligonos: row.payload_json
+          });
         }
-        cacheFpNacional = agrupado;
-      })();
-
-      await Promise.all([malhaPromise, fpPromise]);
-      if (statusBadge && !statusBadge.textContent.includes('abas prontas')) {
-        statusBadge.textContent += ' · abas prontas';
+      } else {
+        falhas += 1;
+        console.warn("Falha ao carregar bloco da malha municipal:", item.reason && item.reason.message);
       }
-    } catch (e) {
-      console.warn('Pré-carregamento em segundo plano interrompido:', e.message);
+    }
+
+    if (falhas > 0 && cacheMalha.size === 0) {
+      throw criarErroEstruturado("Não foi possível pré-carregar a malha municipal.", { code: "MALHA_ERRO" });
+    }
+  }
+
+  async function carregarFpSegundoPlano() {
+    const rows = await sbFetchAll(
+      "fp_nacional",
+      "codigo_ibge,ano,fonte,dtp_executivo,rcl_ajustada",
+      "order=codigo_ibge.asc,ano.asc",
+      1000,
+      8
+    );
+
+    const agrupado = {};
+    for (const row of rows) {
+      const k = String(row.codigo_ibge);
+      if (!agrupado[k]) agrupado[k] = Array(11).fill(null);
+      const idx = Number(row.ano) - 2015;
+      if (idx >= 0 && idx < 11) {
+        agrupado[k][idx] = [row.fonte, row.dtp_executivo, row.rcl_ajustada];
+      }
+    }
+    cacheFpNacional = agrupado;
+  }
+
+  async function preCarregarAbasEmSegundoPlano() {
+    if (backgroundPreloadStarted) return;
+    backgroundPreloadStarted = true;
+
+    const tasks = await Promise.allSettled([
+      carregarMalhaSegundoPlano(),
+      carregarFpSegundoPlano()
+    ]);
+
+    const algumErro = tasks.some((t) => t.status === "rejected");
+    if (!algumErro) {
+      appendBadgeSuffix("abas prontas");
+    } else {
+      appendBadgeSuffix("alguns dados complementares pendentes");
     }
   }
 
   function sbSyncGet(pathAndQuery, rangeHeader) {
     const xhr = new XMLHttpRequest();
     xhr.open("GET", `${SUPABASE_URL}/rest/v1/${pathAndQuery}`, false);
+    xhr.timeout = DEFAULT_TIMEOUT_MS;
     xhr.setRequestHeader("apikey", SUPABASE_ANON_KEY);
-    xhr.setRequestHeader("Authorization", `Bearer ${getAuthToken()}`);
+    xhr.setRequestHeader("Authorization", `Bearer ${(authSession && authSession.access_token) || SUPABASE_ANON_KEY}`);
     if (rangeHeader) xhr.setRequestHeader("Range", rangeHeader);
     xhr.send(null);
     return xhr;
@@ -326,7 +582,7 @@
   const origOpen = XMLHttpRequest.prototype.open;
   const origSend = XMLHttpRequest.prototype.send;
 
-  XMLHttpRequest.prototype.open = function(method, url, async, user, password) {
+  XMLHttpRequest.prototype.open = function (method, url, async, user, password) {
     this.__ibsUrl = typeof url === "string" ? url : "";
     this.__ibsAsync = async !== false;
     if (this.__ibsUrl.includes("/api/v1/")) {
@@ -335,7 +591,7 @@
     return origOpen.apply(this, arguments);
   };
 
-  XMLHttpRequest.prototype.send = function(body) {
+  XMLHttpRequest.prototype.send = function (body) {
     const url = this.__ibsUrl || "";
     if (!url.includes("/api/v1/")) {
       return origSend.apply(this, arguments);
@@ -357,7 +613,7 @@
         }
         const r = sbSyncGet(`malha_municipal?codigo_uf=eq.${encodeURIComponent(codUf)}&select=codigo_uf,uf,qtd_municipios,payload_json`);
         if (r.status >= 200 && r.status < 300) {
-          const rows = JSON.parse(r.responseText);
+          const rows = JSON.parse(r.responseText || "[]");
           if (rows.length) {
             const row = rows[0];
             const obj = {
@@ -371,7 +627,10 @@
             return;
           }
         }
-        responder(404, { erro: "UF não encontrada", poligonos: [] });
+        responder(r.status === 401 || r.status === 403 ? r.status : 404, {
+          erro: "UF não encontrada ou sem permissão",
+          poligonos: []
+        });
         return;
       }
 
@@ -383,7 +642,7 @@
         }
         const r = sbSyncGet(`auditoria_municipios?codigo_ibge=eq.${encodeURIComponent(cod)}&select=payload_json`);
         if (r.status >= 200 && r.status < 300) {
-          const rows = JSON.parse(r.responseText);
+          const rows = JSON.parse(r.responseText || "[]");
           if (rows.length) {
             const bundle = rows[0].payload_json || {};
             bundle.codigo_ibge = Number(cod);
@@ -408,14 +667,17 @@
         let offset = 0;
         const pageSize = 1000;
         while (true) {
-          const r = sbSyncGet(`fp_nacional?select=codigo_ibge,ano,fonte,dtp_executivo,rcl_ajustada&order=codigo_ibge.asc,ano.asc`, `${offset}-${offset + pageSize - 1}`);
+          const r = sbSyncGet(
+            "fp_nacional?select=codigo_ibge,ano,fonte,dtp_executivo,rcl_ajustada&order=codigo_ibge.asc,ano.asc",
+            `${offset}-${offset + pageSize - 1}`
+          );
           if (r.status === 416 || r.status < 200 || r.status >= 300) break;
-          const lote = JSON.parse(r.responseText);
+          const lote = JSON.parse(r.responseText || "[]");
           if (!lote.length) break;
           for (const row of lote) {
             const k = String(row.codigo_ibge);
             if (!agrupado[k]) agrupado[k] = Array(11).fill(null);
-            const idx = row.ano - 2015;
+            const idx = Number(row.ano) - 2015;
             if (idx >= 0 && idx < 11) {
               agrupado[k][idx] = [row.fonte, row.dtp_executivo, row.rcl_ajustada];
             }
@@ -427,10 +689,12 @@
         responder(200, agrupado);
         return;
       }
+
+      responder(404, { erro: "Rota não suportada no modo Supabase" });
     } catch (e) {
       console.error("Erro no adaptador Supabase XHR:", e);
+      responder(503, { erro: e && e.message ? e.message : "Falha na consulta ao Supabase" });
     }
-    responder(404, { erro: "Rota não suportada no modo Supabase" });
   };
 
   window.SupabaseIBS = {
@@ -441,7 +705,7 @@
     },
     async buscarBiConsumo(uf = "") {
       const filtro = uf ? `uf=eq.${encodeURIComponent(uf)}` : "";
-      return await sbFetchAll("bi_consumo_2026", "*", filtro);
+      return sbFetchAll("bi_consumo_2026", "*", filtro);
     }
   };
 
@@ -455,37 +719,58 @@
   };
 
   async function montarBootstrapSupabase() {
-    setStatus('Conectando ao Supabase (parâmetros e base nacional)...', 20);
-    const [
-      paramsRows,
-      ipmRows,
-      fpConfRows,
-      audMetaRows,
-      audItajaiRows,
-      baseRows,
-      perfisRows,
-      pesosRows,
-      nacRows
-    ] = await Promise.all([
-      sbFetchAll("parametros_padrao", "chave,payload_json"),
-      sbFetchAll("ipm_ibs_2027", "codigo_ibge,ipm"),
-      sbFetchAll("fp_conferidos", "codigo_ibge,dados_json"),
-      sbFetchAll("auditoria_meta", "chave,valor_json"),
-      sbFetchAll("auditoria_municipios", "payload_json", "codigo_ibge=eq.4208203"),
-      sbFetchAll("base_entes", "*"),
-      sbFetchAll("perfis_municipais", "*"),
-      sbFetchAll("pesos_unificados", "esfera,chave,peso"),
-      sbFetchAll("nacional_2026_entes", "codigo_ibge,bruto_json")
-    ]);
+    setStatus("Conectando ao Supabase (parâmetros e base nacional)...", 20, false);
 
-    setStatus('Montando estruturas do motor de cálculo...', 65);
+    const consultas = [
+      ["parametros_padrao", () => sbFetchAll("parametros_padrao", "chave,payload_json")],
+      ["ipm_ibs_2027", () => sbFetchAll("ipm_ibs_2027", "codigo_ibge,ipm")],
+      ["fp_conferidos", () => sbFetchAll("fp_conferidos", "codigo_ibge,dados_json")],
+      ["auditoria_meta", () => sbFetchAll("auditoria_meta", "chave,valor_json")],
+      ["auditoria_municipios", () => sbFetchAll("auditoria_municipios", "payload_json", "codigo_ibge=eq.4208203")],
+      ["base_entes", () => sbFetchAll("base_entes", "*")],
+      ["perfis_municipais", () => sbFetchAll("perfis_municipais", "*")],
+      ["pesos_unificados", () => sbFetchAll("pesos_unificados", "esfera,chave,peso")],
+      ["nacional_2026_entes", () => sbFetchAll("nacional_2026_entes", "codigo_ibge,bruto_json")]
+    ];
+
+    const settled = await Promise.allSettled(consultas.map(([, fn]) => fn()));
+
+    const errosCriticos = [];
+    const dadosPorTabela = {};
+
+    settled.forEach((resultado, idx) => {
+      const nomeTabela = consultas[idx][0];
+      if (resultado.status === "fulfilled") {
+        dadosPorTabela[nomeTabela] = resultado.value;
+      } else {
+        dadosPorTabela[nomeTabela] = [];
+        const motivo = resultado.reason && resultado.reason.message ? resultado.reason.message : "Erro desconhecido";
+        errosCriticos.push(`${nomeTabela}: ${motivo}`);
+      }
+    });
+
+    // Se todas as consultas falharem ou faltarem dados essenciais, lança erro explícito
+    if (errosCriticos.length === consultas.length || !dadosPorTabela.base_entes.length) {
+      throw criarErroEstruturado(
+        `Falha ao carregar base essencial do Supabase (${errosCriticos[0] || "sem registros em base_entes"}).`,
+        { code: "BOOTSTRAP_INCOMPLETO" }
+      );
+    }
+
+    if (errosCriticos.length > 0) {
+      console.warn("Algumas tabelas auxiliares retornaram erro no bootstrap:", errosCriticos);
+    }
+
+    setStatus("Montando estruturas do motor de cálculo...", 65, false);
 
     const params = {};
-    for (const r of paramsRows) params[r.chave] = r.payload_json;
+    for (const r of dadosPorTabela.parametros_padrao) {
+      params[r.chave] = r.payload_json;
+    }
 
-    const ordemBase = params["base_ordem"] || [];
+    const ordemBase = Array.isArray(params.base_ordem) ? params.base_ordem : [];
     const baseMap = new Map();
-    for (const r of baseRows) {
+    for (const r of dadosPorTabela.base_entes) {
       baseMap.set(r.codigo_ibge, [
         r.uf, r.esfera, r.nome, r.base_principal, r.fundo_extra,
         r.ibs_destino_ref, r.populacao_media, r.ibs_proprio_ref,
@@ -504,9 +789,9 @@
       if (!seenB.has(c)) baseList.push(val);
     }
 
-    const ordemPerfis = params["perfis_ordem"] || [];
+    const ordemPerfis = Array.isArray(params.perfis_ordem) ? params.perfis_ordem : [];
     const perfisMap = new Map();
-    for (const r of perfisRows) {
+    for (const r of dadosPorTabela.perfis_municipais) {
       const item = {
         codigo: r.codigo_ibge,
         nome: r.nome,
@@ -528,29 +813,38 @@
       if (perfisMap.has(c)) perfisList.push(perfisMap.get(c));
     }
 
-    const pesosM = {}, pesosE = {};
+    const pesosM = {};
+    const pesosE = {};
     let pesoDF = 0.0;
-    for (const r of pesosRows) {
+    for (const r of dadosPorTabela.pesos_unificados) {
       if (r.esfera === "M") pesosM[r.chave] = r.peso;
       else if (r.esfera === "E") pesosE[r.chave] = r.peso;
       else if (r.esfera === "DF_M") pesoDF = r.peso;
     }
 
     const ipm = {};
-    for (const r of ipmRows) ipm[String(r.codigo_ibge)] = r.ipm;
+    for (const r of dadosPorTabela.ipm_ibs_2027) {
+      ipm[String(r.codigo_ibge)] = r.ipm;
+    }
 
-    const nac = params["nacional2026_meta"] || {};
+    const nac = { ...(params.nacional2026_meta || {}) };
     const porEnte = {};
-    for (const r of nacRows) porEnte[String(r.codigo_ibge)] = r.bruto_json;
+    for (const r of dadosPorTabela.nacional_2026_entes) {
+      porEnte[String(r.codigo_ibge)] = r.bruto_json;
+    }
     nac.porEnte = porEnte;
 
     const fpConf = {};
-    for (const r of fpConfRows) fpConf[String(r.codigo_ibge)] = r.dados_json;
+    for (const r of dadosPorTabela.fp_conferidos) {
+      fpConf[String(r.codigo_ibge)] = r.dados_json;
+    }
 
     const audMeta = {};
-    for (const r of audMetaRows) audMeta[r.chave] = r.valor_json;
+    for (const r of dadosPorTabela.auditoria_meta) {
+      audMeta[r.chave] = r.valor_json;
+    }
     motivosCache = audMeta.motivos || {};
-    const audItajai = (audItajaiRows[0] && audItajaiRows[0].payload_json) || {};
+    const audItajai = (dadosPorTabela.auditoria_municipios[0] && dadosPorTabela.auditoria_municipios[0].payload_json) || {};
     const audLight = {
       resumo: audMeta.resumo || {},
       motivos: motivosCache,
@@ -563,54 +857,115 @@
     };
 
     return {
-      "base": baseList,
-      "memoria-historica": params["memoria-historica"],
-      "perfisMunicipais": perfisList,
-      "dadosCeara": params["dadosCeara"],
-      "dadosBahia": params["dadosBahia"],
-      "pesosUnificados": { municipal: pesosM, estadual: pesosE, pesoDFMunicipal: pesoDF },
-      "ipmIBS2027": ipm,
-      "nacional2026": nac,
-      "dadosDiagnostico": params["dadosDiagnostico"],
-      "ipcaPadrao": params["ipcaPadrao"],
-      "empenhosAgostoItajai": params["empenhosAgostoItajai"],
-      "rgfItajai": params["rgfItajai"],
-      "fpConferidos": fpConf,
-      "auditoriaReceitas": audLight
+      base: baseList,
+      "memoria-historica": params["memoria-historica"] || {},
+      perfisMunicipais: perfisList,
+      dadosCeara: params.dadosCeara || {},
+      dadosBahia: params.dadosBahia || {},
+      pesosUnificados: { municipal: pesosM, estadual: pesosE, pesoDFMunicipal: pesoDF },
+      ipmIBS2027: ipm,
+      nacional2026: nac,
+      dadosDiagnostico: params.dadosDiagnostico || {},
+      ipcaPadrao: params.ipcaPadrao || {},
+      empenhosAgostoItajai: params.empenhosAgostoItajai || {},
+      rgfItajai: params.rgfItajai || {},
+      fpConferidos: fpConf,
+      auditoriaReceitas: audLight
     };
+  }
+
+  function exibirBotaoTentarNovamente(mensagemErro) {
+    setStatus(mensagemErro, null, true);
+    setBadge("Erro Supabase");
+
+    if (!overlay) return;
+    overlay.classList.remove("pronto");
+    overlay.style.display = "flex";
+
+    let btnRetry = document.getElementById("ibsBootRetryBtn");
+    if (!btnRetry) {
+      btnRetry = document.createElement("button");
+      btnRetry.id = "ibsBootRetryBtn";
+      btnRetry.type = "button";
+      btnRetry.textContent = "Tentar novamente";
+      btnRetry.style.cssText = [
+        "margin-top:8px",
+        "padding:8px 16px",
+        "border:0",
+        "border-radius:999px",
+        "background:#007F73",
+        "color:#fff",
+        "font-weight:600",
+        "font-size:13px",
+        "cursor:pointer"
+      ].join(";");
+      btnRetry.addEventListener("click", () => {
+        btnRetry.disabled = true;
+        btnRetry.textContent = "Tentando...";
+        inicializar().finally(() => {
+          if (btnRetry.isConnected) {
+            btnRetry.disabled = false;
+            btnRetry.textContent = "Tentar novamente";
+          }
+        });
+      });
+      overlay.appendChild(btnRetry);
+    } else {
+      btnRetry.style.display = "inline-block";
+    }
+  }
+
+  function removerBotaoTentarNovamente() {
+    const btnRetry = document.getElementById("ibsBootRetryBtn");
+    if (btnRetry) btnRetry.remove();
   }
 
   async function iniciarDadosEAbas() {
     const t0 = performance.now();
+    removerBotaoTentarNovamente();
+
     const boot = await montarBootstrapSupabase();
 
-    setStatus('Hidratando motor de cálculo...', 78);
+    setStatus("Hidratando motor de cálculo...", 78, false);
     for (const [id, val] of Object.entries(boot)) {
       const tag = document.getElementById(id);
-      if (tag) tag.textContent = JSON.stringify(val);
+      if (tag) {
+        tag.textContent = JSON.stringify(val);
+      }
     }
 
     if (!jaInicializado) {
-      setStatus('Inicializando gráficos SVG e tabelas...', 90);
-      await carregarScript('js/engine.js');
-      await carregarScript('js/app.js');
-      await carregarScript('js/hf-modern.js');
-      carregarScript('js/pdf-lib.min.js').catch(() => {});
+      setStatus("Inicializando gráficos SVG e tabelas...", 90, false);
+      await carregarScript("js/engine.js");
+      await carregarScript("js/app.js");
+      await carregarScript("js/hf-modern.js");
+      carregarScript("js/pdf-lib.min.js").catch((err) => {
+        console.warn("pdf-lib opcional não carregado:", err && err.message);
+      });
       jaInicializado = true;
     }
 
     const ms = Math.round(performance.now() - t0);
-    if (statusBadge) statusBadge.textContent = `Supabase (autenticado) · ${ms} ms`;
-    setStatus('Painel pronto!', 100);
+    setBadge(`Supabase (autenticado) · ${ms} ms`);
+    setStatus("Painel pronto!", 100, false);
+
     if (overlay) {
-      overlay.classList.add('pronto');
-      setTimeout(() => overlay.remove(), 350);
+      overlay.classList.add("pronto");
+      setTimeout(() => {
+        if (overlay.classList.contains("pronto")) {
+          overlay.style.display = "none";
+        }
+      }, 350);
     }
 
     window.__PAINEL_IBS_PRONTO__ = true;
-    window.dispatchEvent(new CustomEvent('painel-ibs-pronto', { detail: { ms } }));
+    window.dispatchEvent(new CustomEvent("painel-ibs-pronto", { detail: { ms } }));
 
-    setTimeout(preCarregarAbasEmSegundoPlano, 150);
+    setTimeout(() => {
+      preCarregarAbasEmSegundoPlano().catch((err) => {
+        console.warn("Pré-carregamento em segundo plano falhou:", err && err.message);
+      });
+    }, 150);
   }
 
   async function inicializar() {
@@ -620,17 +975,27 @@
         mostrarTelaLogin();
         return;
       }
+
       authSession = sessaoSalva;
+      if (sessaoPertoDeExpirar(sessaoSalva)) {
+        setStatus("Renovando sessão no Supabase...", 12, false);
+        await renovarTokenSeNecessario(true);
+      }
+
       await iniciarDadosEAbas();
     } catch (err) {
-      if (msg) msg.textContent = 'Erro ao carregar dados do Supabase: ' + err.message;
-      if (statusBadge) statusBadge.textContent = 'Erro Supabase';
-      console.error(err);
+      const mensagem = (err && err.message) || "Erro inesperado ao carregar o painel.";
+      if (err && (err.code === "AUTH_REFRESH_FAILED" || err.code === "AUTH_FORBIDDEN")) {
+        mostrarTelaLogin(mensagem);
+        return;
+      }
+      exibirBotaoTentarNovamente(`Erro ao carregar dados do Supabase: ${mensagem}`);
+      console.error("Falha na inicialização do painel:", err);
     }
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', inicializar);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", inicializar);
   } else {
     inicializar();
   }
