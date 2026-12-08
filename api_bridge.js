@@ -3,9 +3,35 @@
   const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBsbXJtd2p3eWZ3aWJpcnZmeXVkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMzM3NjcsImV4cCI6MjExMTcwOTc2N30.c_oAgSYm6flTSUxCqVNvoe1TLM1OxjSNj-wunHETCm8";
 
   const STORAGE_KEY = "ibs_supabase_session_v1";
+  const SCRIPT_VERSION = "23";
   const DEFAULT_TIMEOUT_MS = 12000;
   const MAX_RETRIES = 2;
   const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+
+  const SICONFI_FISCAL_TABELA = "siconfi_fiscal_anual";
+  const SICONFI_FISCAL_COLUNAS_NUMERICAS = [
+    "res_primario_unico",
+    "res_primario_com_rpps",
+    "res_primario_sem_rpps",
+    "rcl",
+    "dtp_leg",
+    "lim_max_leg",
+    "lim_prud_leg",
+    "lim_alerta_leg",
+    "dtp_exec",
+    "lim_max_exec",
+    "lim_prud_exec",
+    "lim_alerta_exec",
+    "rp_ant_vinc",
+    "rp_ant_nvinc",
+    "rp_ant_total",
+    "caixa_liq_vinc",
+    "caixa_liq_nvinc",
+    "caixa_liq_total",
+    "rp_exec_vinc",
+    "rp_exec_nvinc",
+    "rp_exec_total"
+  ];
 
   window.IBS_API_BASE = "";
 
@@ -18,10 +44,14 @@
   let refreshPromise = null;
   let jaInicializado = false;
   let backgroundPreloadStarted = false;
+  let modoLocalAtivo = false;
 
-  // Caches em memória para troca instantânea de abas e municípios
   const cacheMalha = new Map();
   const cacheAuditoria = new Map();
+  const cachePiramide = new Map();
+  const cacheSiconfiFiscalMunicipio = new Map();
+  const cacheSiconfiFiscalAno = new Map();
+  let cacheDemografiaMeta = null;
   let cacheFpNacional = null;
   let motivosCache = {};
 
@@ -56,9 +86,7 @@
       } else {
         sessionStorage.removeItem(STORAGE_KEY);
       }
-    } catch (_) {
-      // Ignora indisponibilidade de storage em contextos restritos
-    }
+    } catch (_) {}
   }
 
   function carregarSessaoSalva() {
@@ -92,6 +120,38 @@
 
   function dormir(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function paraNumeroOuNulo(val) {
+    if (val === null || val === undefined || val === "") return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function normalizarRegistroSiconfiFiscal(row) {
+    if (!row || typeof row !== "object") return null;
+
+    const item = {
+      cod_ibge: paraNumeroOuNulo(row.cod_ibge),
+      ano: paraNumeroOuNulo(row.ano)
+    };
+
+    for (const col of SICONFI_FISCAL_COLUNAS_NUMERICAS) {
+      item[col] = paraNumeroOuNulo(row[col]);
+    }
+
+    item.res_primario_padrao =
+      item.res_primario_com_rpps !== null ? item.res_primario_com_rpps : item.res_primario_unico;
+    item.pct_dtp_exec =
+      item.rcl && item.dtp_exec !== null ? (item.dtp_exec / item.rcl) * 100 : null;
+    item.pct_dtp_leg =
+      item.rcl && item.dtp_leg !== null ? (item.dtp_leg / item.rcl) * 100 : null;
+    item.pct_dtp_total =
+      item.rcl && item.dtp_exec !== null && item.dtp_leg !== null
+        ? ((item.dtp_exec + item.dtp_leg) / item.rcl) * 100
+        : null;
+
+    return item;
   }
 
   async function fetchComTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
@@ -333,7 +393,7 @@
     while (true) {
       const headers = await getHeaders(headersExtra);
       try {
-        const resp = await fetchComTimeout(url, { method: "GET", headers }, timeoutMs);
+        const resp = await fetchComTimeout(url, { method: "GET", headers, cache: "no-store" }, timeoutMs);
 
         if (resp.status === 416) {
           return { ok: true, status: 416, data: [], headers: resp.headers };
@@ -404,7 +464,7 @@
 
       const s = document.createElement("script");
       s.src = src;
-      s.async = true;
+      s.async = false;
 
       const timer = setTimeout(() => {
         s.onload = null;
@@ -498,6 +558,116 @@
     return todos;
   }
 
+  async function buscarSiconfiFiscalPorMunicipio(codIbge, { forceRefresh = false } = {}) {
+    const codNum = Number(String(codIbge || "").replace(/\D/g, ""));
+    if (!Number.isFinite(codNum) || codNum <= 0) return [];
+
+    const chave = String(codNum);
+    if (!forceRefresh && cacheSiconfiFiscalMunicipio.has(chave)) {
+      return cacheSiconfiFiscalMunicipio.get(chave);
+    }
+
+    const rows = await sbFetchAll(
+      SICONFI_FISCAL_TABELA,
+      "*",
+      `cod_ibge=eq.${encodeURIComponent(chave)}&order=ano.asc`,
+      1000,
+      1
+    );
+
+    const registros = rows.map(normalizarRegistroSiconfiFiscal).filter(Boolean);
+    cacheSiconfiFiscalMunicipio.set(chave, registros);
+    return registros;
+  }
+
+  async function buscarSiconfiFiscalPorAno(ano, { forceRefresh = false } = {}) {
+    const anoNum = Number(ano);
+    if (!Number.isFinite(anoNum) || anoNum < 2018) return [];
+
+    const chave = String(anoNum);
+    if (!forceRefresh && cacheSiconfiFiscalAno.has(chave)) {
+      return cacheSiconfiFiscalAno.get(chave);
+    }
+
+    const rows = await sbFetchAll(
+      SICONFI_FISCAL_TABELA,
+      "*",
+      `ano=eq.${encodeURIComponent(chave)}&order=cod_ibge.asc`,
+      1000,
+      6
+    );
+
+    const registros = rows.map(normalizarRegistroSiconfiFiscal).filter(Boolean);
+    cacheSiconfiFiscalAno.set(chave, registros);
+    return registros;
+  }
+
+  async function buscarSiconfiFiscal(params = {}) {
+    const {
+      codIbge = null,
+      codigo_ibge = null,
+      cod_ibge = null,
+      codigosIbge = null,
+      ano = null,
+      anoInicio = null,
+      anoFim = null,
+      forceRefresh = false
+    } = params || {};
+
+    const codUnico = codIbge ?? codigo_ibge ?? cod_ibge;
+    const temListaCodigos = Array.isArray(codigosIbge) && codigosIbge.length > 0;
+    const temFaixaAno = anoInicio !== null && anoInicio !== undefined || anoFim !== null && anoFim !== undefined;
+
+    if (codUnico !== null && codUnico !== undefined && ano === null && !temListaCodigos && !temFaixaAno) {
+      return buscarSiconfiFiscalPorMunicipio(codUnico, { forceRefresh });
+    }
+
+    if (ano !== null && ano !== undefined && codUnico === null && !temListaCodigos && !temFaixaAno) {
+      return buscarSiconfiFiscalPorAno(ano, { forceRefresh });
+    }
+
+    const filtros = [];
+    if (codUnico !== null && codUnico !== undefined && String(codUnico).trim() !== "") {
+      const codNum = Number(String(codUnico).replace(/\D/g, ""));
+      if (Number.isFinite(codNum) && codNum > 0) {
+        filtros.push(`cod_ibge=eq.${encodeURIComponent(String(codNum))}`);
+      }
+    } else if (temListaCodigos) {
+      const limpos = codigosIbge
+        .map((c) => Number(String(c).replace(/\D/g, "")))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      if (limpos.length) {
+        filtros.push(`cod_ibge=in.(${limpos.join(",")})`);
+      }
+    }
+
+    if (ano !== null && ano !== undefined && String(ano).trim() !== "") {
+      const anoNum = Number(ano);
+      if (Number.isFinite(anoNum)) {
+        filtros.push(`ano=eq.${encodeURIComponent(String(anoNum))}`);
+      }
+    } else {
+      if (anoInicio !== null && anoInicio !== undefined && String(anoInicio).trim() !== "") {
+        const ini = Number(anoInicio);
+        if (Number.isFinite(ini)) filtros.push(`ano=gte.${encodeURIComponent(String(ini))}`);
+      }
+      if (anoFim !== null && anoFim !== undefined && String(anoFim).trim() !== "") {
+        const fim = Number(anoFim);
+        if (Number.isFinite(fim)) filtros.push(`ano=lte.${encodeURIComponent(String(fim))}`);
+      }
+    }
+
+    filtros.push("order=cod_ibge.asc,ano.asc");
+
+    const rows = await sbFetchAll(SICONFI_FISCAL_TABELA, "*", filtros.join("&"), 1000, 6);
+    return rows.map(normalizarRegistroSiconfiFiscal).filter(Boolean);
+  }
+
+  function limparCacheSiconfiFiscal() {
+    cacheSiconfiFiscalMunicipio.clear();
+    cacheSiconfiFiscalAno.clear();
+  }
+
   async function carregarMalhaSegundoPlano() {
     const blocos = ["0-8", "9-17", "18-26"];
     const resultados = await Promise.allSettled(
@@ -555,9 +725,38 @@
     if (backgroundPreloadStarted) return;
     backgroundPreloadStarted = true;
 
+    async function carregarDemografiaBaseSegundoPlano() {
+      try {
+        if (!cacheDemografiaMeta) {
+          const mRows = await sbFetchAll("demografia_meta", "chave,valor_json", "chave=eq.resumo");
+          if (mRows.length && mRows[0].valor_json) cacheDemografiaMeta = mRows[0].valor_json;
+        }
+        const pRows = await sbFetchAll(
+          "piramide_projecao_2030_2100",
+          "codigo_ibge,esfera,uf,nome,fonte,qtd_anos,payload_json",
+          "codigo_ibge=in.(0,42,4208203)"
+        );
+        for (const row of pRows) {
+          cachePiramide.set(String(row.codigo_ibge), row);
+        }
+      } catch (err) {
+        console.warn("Pré-carregamento da demografia pendente:", err && err.message);
+      }
+    }
+
+    async function carregarSiconfiFiscalReferenciaSegundoPlano() {
+      try {
+        await buscarSiconfiFiscalPorMunicipio(4208203);
+      } catch (err) {
+        console.warn("Pré-carregamento do SICONFI fiscal pendente:", err && err.message);
+      }
+    }
+
     const tasks = await Promise.allSettled([
       carregarMalhaSegundoPlano(),
-      carregarFpSegundoPlano()
+      carregarFpSegundoPlano(),
+      carregarDemografiaBaseSegundoPlano(),
+      carregarSiconfiFiscalReferenciaSegundoPlano()
     ]);
 
     const algumErro = tasks.some((t) => t.status === "rejected");
@@ -568,137 +767,198 @@
     }
   }
 
-  function sbSyncGet(pathAndQuery, rangeHeader) {
-    const xhr = new XMLHttpRequest();
-    xhr.open("GET", `${SUPABASE_URL}/rest/v1/${pathAndQuery}`, false);
-    xhr.timeout = DEFAULT_TIMEOUT_MS;
-    xhr.setRequestHeader("apikey", SUPABASE_ANON_KEY);
-    xhr.setRequestHeader("Authorization", `Bearer ${(authSession && authSession.access_token) || SUPABASE_ANON_KEY}`);
-    if (rangeHeader) xhr.setRequestHeader("Range", rangeHeader);
-    xhr.send(null);
-    return xhr;
-  }
-
-  const origOpen = XMLHttpRequest.prototype.open;
-  const origSend = XMLHttpRequest.prototype.send;
-
-  XMLHttpRequest.prototype.open = function (method, url, async, user, password) {
-    this.__ibsUrl = typeof url === "string" ? url : "";
-    this.__ibsAsync = async !== false;
-    if (this.__ibsUrl.includes("/api/v1/")) {
-      return;
-    }
-    return origOpen.apply(this, arguments);
-  };
-
-  XMLHttpRequest.prototype.send = function (body) {
-    const url = this.__ibsUrl || "";
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function (input, init) {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
     if (!url.includes("/api/v1/")) {
-      return origSend.apply(this, arguments);
+      return origFetch(input, init);
     }
 
-    const responder = (status, obj) => {
-      Object.defineProperty(this, "status", { configurable: true, value: status });
-      Object.defineProperty(this, "readyState", { configurable: true, value: 4 });
-      Object.defineProperty(this, "responseText", { configurable: true, value: JSON.stringify(obj) });
-    };
+    const jsonResponse = (status, obj) =>
+      new Response(JSON.stringify(obj), {
+        status,
+        headers: { "Content-Type": "application/json" }
+      });
+
+    if (url.includes("/api/v1/siconfi-fiscal")) {
+      if (modoLocalAtivo) {
+        try {
+          const localResp = await origFetch(input, init);
+          if (localResp.ok) return localResp;
+        } catch (_) {}
+      }
+
+      try {
+        const parsed = new URL(url, location.origin);
+        const path = parsed.pathname.replace(/\/+$/, "");
+        const qs = parsed.searchParams;
+
+        const matchMun = path.match(/\/api\/v1\/siconfi-fiscal\/municipio\/(\d+)$/);
+        if (matchMun) {
+          const cod = Number(matchMun[1]);
+          const registros = await buscarSiconfiFiscalPorMunicipio(cod);
+          return jsonResponse(200, { cod_ibge: cod, registros });
+        }
+
+        const matchAno = path.match(/\/api\/v1\/siconfi-fiscal\/ano\/(\d{4})$/);
+        if (matchAno) {
+          const ano = Number(matchAno[1]);
+          const registros = await buscarSiconfiFiscalPorAno(ano);
+          return jsonResponse(200, { ano, registros });
+        }
+
+        const codParam = qs.get("cod_ibge") || qs.get("codigo_ibge");
+        const codsParam = qs.get("codigos_ibge");
+        const anoParam = qs.get("ano");
+        const anoIniParam = qs.get("ano_inicio");
+        const anoFimParam = qs.get("ano_fim");
+
+        const registros = await buscarSiconfiFiscal({
+          codIbge: codParam,
+          codigosIbge: codsParam ? codsParam.split(",") : null,
+          ano: anoParam,
+          anoInicio: anoIniParam,
+          anoFim: anoFimParam
+        });
+
+        return jsonResponse(200, {
+          cod_ibge: codParam ? Number(codParam) : null,
+          ano: anoParam ? Number(anoParam) : null,
+          total: registros.length,
+          registros
+        });
+      } catch (err) {
+        return jsonResponse(err && err.status ? err.status : 503, {
+          erro: (err && err.message) || "Falha ao consultar siconfi_fiscal_anual no Supabase"
+        });
+      }
+    }
+
+    if (modoLocalAtivo) {
+      return origFetch(input, init);
+    }
 
     try {
       if (url.includes("/api/v1/mapa/malha")) {
         const m = url.match(/codigo_uf=([^&]+)/);
         const codUf = m ? decodeURIComponent(m[1]) : "";
         if (cacheMalha.has(codUf)) {
-          responder(200, cacheMalha.get(codUf));
-          return;
+          return jsonResponse(200, cacheMalha.get(codUf));
         }
-        const r = sbSyncGet(`malha_municipal?codigo_uf=eq.${encodeURIComponent(codUf)}&select=codigo_uf,uf,qtd_municipios,payload_json`);
-        if (r.status >= 200 && r.status < 300) {
-          const rows = JSON.parse(r.responseText || "[]");
-          if (rows.length) {
-            const row = rows[0];
-            const obj = {
-              codigo_uf: row.codigo_uf,
-              uf: row.uf,
-              qtd_municipios: row.qtd_municipios,
-              poligonos: row.payload_json
-            };
-            cacheMalha.set(codUf, obj);
-            responder(200, obj);
-            return;
-          }
+
+        const rows = await sbFetchAll(
+          "malha_municipal",
+          "codigo_uf,uf,qtd_municipios,payload_json",
+          `codigo_uf=eq.${encodeURIComponent(codUf)}`
+        );
+        if (rows.length) {
+          const row = rows[0];
+          const obj = {
+            codigo_uf: row.codigo_uf,
+            uf: row.uf,
+            qtd_municipios: row.qtd_municipios,
+            poligonos: row.payload_json
+          };
+          cacheMalha.set(codUf, obj);
+          return jsonResponse(200, obj);
         }
-        responder(r.status === 401 || r.status === 403 ? r.status : 404, {
-          erro: "UF não encontrada ou sem permissão",
-          poligonos: []
-        });
-        return;
+        return jsonResponse(404, { erro: "UF não encontrada", poligonos: [] });
       }
 
       if (url.includes("/api/v1/auditoria/")) {
         const cod = url.split("/api/v1/auditoria/")[1].split("?")[0].replace(/\//g, "");
         if (cacheAuditoria.has(cod)) {
-          responder(200, cacheAuditoria.get(cod));
-          return;
+          return jsonResponse(200, cacheAuditoria.get(cod));
         }
-        const r = sbSyncGet(`auditoria_municipios?codigo_ibge=eq.${encodeURIComponent(cod)}&select=payload_json`);
-        if (r.status >= 200 && r.status < 300) {
-          const rows = JSON.parse(r.responseText || "[]");
-          if (rows.length) {
-            const bundle = rows[0].payload_json || {};
-            bundle.codigo_ibge = Number(cod);
-            bundle.motivos = motivosCache;
-            cacheAuditoria.set(cod, bundle);
-            responder(200, bundle);
-            return;
-          }
-        }
-        const vazio = { codigo_ibge: Number(cod), registros: [], motivos: motivosCache };
-        cacheAuditoria.set(cod, vazio);
-        responder(200, vazio);
-        return;
+
+        const rows = await sbFetchAll(
+          "auditoria_municipios",
+          "payload_json",
+          `codigo_ibge=eq.${encodeURIComponent(cod)}`
+        );
+        const bundle = (rows[0] && rows[0].payload_json) || { registros: [] };
+        bundle.codigo_ibge = Number(cod);
+        bundle.motivos = motivosCache;
+        cacheAuditoria.set(cod, bundle);
+        return jsonResponse(200, bundle);
       }
 
       if (url.includes("/api/v1/equilibrio-fiscal/serie-nacional")) {
         if (cacheFpNacional) {
-          responder(200, cacheFpNacional);
-          return;
+          return jsonResponse(200, cacheFpNacional);
         }
-        const agrupado = {};
-        let offset = 0;
-        const pageSize = 1000;
-        while (true) {
-          const r = sbSyncGet(
-            "fp_nacional?select=codigo_ibge,ano,fonte,dtp_executivo,rcl_ajustada&order=codigo_ibge.asc,ano.asc",
-            `${offset}-${offset + pageSize - 1}`
-          );
-          if (r.status === 416 || r.status < 200 || r.status >= 300) break;
-          const lote = JSON.parse(r.responseText || "[]");
-          if (!lote.length) break;
-          for (const row of lote) {
-            const k = String(row.codigo_ibge);
-            if (!agrupado[k]) agrupado[k] = Array(11).fill(null);
-            const idx = Number(row.ano) - 2015;
-            if (idx >= 0 && idx < 11) {
-              agrupado[k][idx] = [row.fonte, row.dtp_executivo, row.rcl_ajustada];
-            }
-          }
-          if (lote.length < pageSize) break;
-          offset += pageSize;
-        }
-        cacheFpNacional = agrupado;
-        responder(200, agrupado);
-        return;
+        await carregarFpSegundoPlano();
+        return jsonResponse(200, cacheFpNacional || {});
       }
 
-      responder(404, { erro: "Rota não suportada no modo Supabase" });
-    } catch (e) {
-      console.error("Erro no adaptador Supabase XHR:", e);
-      responder(503, { erro: e && e.message ? e.message : "Falha na consulta ao Supabase" });
+      if (url.includes("/api/v1/demografia/meta")) {
+        if (cacheDemografiaMeta) {
+          return jsonResponse(200, cacheDemografiaMeta);
+        }
+        const rows = await sbFetchAll("demografia_meta", "chave,valor_json", "chave=eq.resumo");
+        if (rows.length && rows[0].valor_json) {
+          cacheDemografiaMeta = rows[0].valor_json;
+          return jsonResponse(200, cacheDemografiaMeta);
+        }
+        return jsonResponse(404, { erro: "Metadados de demografia não encontrados no Supabase" });
+      }
+
+      if (url.includes("/api/v1/demografia/piramide")) {
+        const qs = new URL(url, location.origin).searchParams;
+        const cod = (qs.get("codigo_ibge") || "").trim();
+        const uf = (qs.get("uf") || "").trim().toUpperCase();
+        const esfera = (qs.get("esfera") || "").trim();
+        const cacheKey = cod !== "" ? cod : `${esfera}:${uf}`;
+
+        if (cachePiramide.has(cacheKey)) {
+          return jsonResponse(200, cachePiramide.get(cacheKey));
+        }
+
+        let rows = [];
+        if (cod !== "") {
+          rows = await sbFetchAll(
+            "piramide_projecao_2030_2100",
+            "codigo_ibge,esfera,uf,nome,fonte,qtd_anos,payload_json",
+            `codigo_ibge=eq.${encodeURIComponent(cod)}`
+          );
+        }
+        if (!rows.length && uf && esfera) {
+          rows = await sbFetchAll(
+            "piramide_projecao_2030_2100",
+            "codigo_ibge,esfera,uf,nome,fonte,qtd_anos,payload_json",
+            `uf=eq.${encodeURIComponent(uf)}&esfera=ilike.${encodeURIComponent(esfera + "*")}`
+          );
+        }
+        if (!rows.length && uf) {
+          rows = await sbFetchAll(
+            "piramide_projecao_2030_2100",
+            "codigo_ibge,esfera,uf,nome,fonte,qtd_anos,payload_json",
+            `uf=eq.${encodeURIComponent(uf)}&codigo_ibge=lt.100`
+          );
+        }
+        if (rows.length) {
+          const row = rows[0];
+          cachePiramide.set(String(row.codigo_ibge), row);
+          cachePiramide.set(cacheKey, row);
+          return jsonResponse(200, row);
+        }
+        return jsonResponse(404, { erro: "Pirâmide etária não encontrada para o ente solicitado." });
+      }
+
+      return jsonResponse(404, { erro: "Rota não suportada no modo Supabase" });
+    } catch (err) {
+      return jsonResponse(err && err.status ? err.status : 503, {
+        erro: (err && err.message) || "Falha ao consultar Supabase"
+      });
     }
   };
 
   window.SupabaseIBS = {
     sbFetchAll,
+    buscarSiconfiFiscal,
+    buscarSiconfiFiscalPorMunicipio,
+    buscarSiconfiFiscalPorAno,
+    limparCacheSiconfiFiscal,
     logout() {
       salvarSessao(null);
       location.reload();
@@ -713,6 +973,10 @@
     async consultarBiConsumo(params = {}) {
       const filtro = params.uf ? `uf=eq.${encodeURIComponent(params.uf)}` : "";
       const dados = await sbFetchAll("bi_consumo_2026", "*", filtro);
+      return { dados };
+    },
+    async consultarSiconfiFiscal(params = {}) {
+      const dados = await buscarSiconfiFiscal(params);
       return { dados };
     },
     async renderizarWidgetsCustomizados() {}
@@ -749,7 +1013,6 @@
       }
     });
 
-    // Se todas as consultas falharem ou faltarem dados essenciais, lança erro explícito
     if (errosCriticos.length === consultas.length || !dadosPorTabela.base_entes.length) {
       throw criarErroEstruturado(
         `Falha ao carregar base essencial do Supabase (${errosCriticos[0] || "sem registros em base_entes"}).`,
@@ -936,9 +1199,9 @@
 
     if (!jaInicializado) {
       setStatus("Inicializando gráficos SVG e tabelas...", 90, false);
-      await carregarScript("js/engine.js");
-      await carregarScript("js/app.js");
-      await carregarScript("js/hf-modern.js");
+      await carregarScript(`js/engine.js?v=${SCRIPT_VERSION}`);
+      await carregarScript(`js/app.js?v=${SCRIPT_VERSION}`);
+      await carregarScript(`js/hf-modern.js?v=${SCRIPT_VERSION}`);
       carregarScript("js/pdf-lib.min.js").catch((err) => {
         console.warn("pdf-lib opcional não carregado:", err && err.message);
       });
@@ -968,8 +1231,96 @@
     }, 150);
   }
 
+  async function detectarServidorLocal() {
+    if (location.protocol === "file:") return null;
+    try {
+      const resp = await fetchComTimeout("/api/health", { method: "GET" }, 1800);
+      if (!resp.ok) return null;
+      const data = await resp.json().catch(() => null);
+      if (data && data.status === "ok" && data.banco) {
+        return data;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function iniciarModoLocal(healthInfo) {
+    const t0 = performance.now();
+    modoLocalAtivo = true;
+    removerBotaoTentarNovamente();
+    setStatus("Conectado ao SQLite local no Mac. Carregando base nacional...", 25, false);
+
+    const resp = await fetchComTimeout("/api/v1/bootstrap", { method: "GET" }, 30000);
+    if (!resp.ok) {
+      throw criarErroEstruturado(`Falha ao carregar /api/v1/bootstrap do servidor local (HTTP ${resp.status}).`, {
+        code: "LOCAL_BOOTSTRAP_ERR",
+        status: resp.status
+      });
+    }
+    const boot = await resp.json();
+
+    setStatus("Hidratando motor de cálculo (SQLite local)...", 78, false);
+    for (const [id, val] of Object.entries(boot)) {
+      const tag = document.getElementById(id);
+      if (tag) {
+        tag.textContent = JSON.stringify(val);
+      }
+    }
+
+    window.PainelAutoAPI = {
+      async consultarBiConsumo(params = {}) {
+        const q = params.uf ? `?uf=${encodeURIComponent(params.uf)}` : "";
+        const r = await origFetch(`/api/v1/bi-consumo${q}`);
+        return r.json();
+      },
+      async consultarSiconfiFiscal(params = {}) {
+        const dados = await buscarSiconfiFiscal(params);
+        return { dados };
+      },
+      async renderizarWidgetsCustomizados() {}
+    };
+
+    if (!jaInicializado) {
+      setStatus("Inicializando gráficos SVG, pirâmide etária e tabelas...", 90, false);
+      await carregarScript(`js/engine.js?v=${SCRIPT_VERSION}`);
+      await carregarScript(`js/app.js?v=${SCRIPT_VERSION}`);
+      await carregarScript(`js/hf-modern.js?v=${SCRIPT_VERSION}`);
+      carregarScript("js/pdf-lib.min.js").catch((err) => {
+        console.warn("pdf-lib opcional não carregado:", err && err.message);
+      });
+      jaInicializado = true;
+    }
+
+    const ms = Math.round(performance.now() - t0);
+    const tamMb = healthInfo && healthInfo.tamanho_banco_mb ? ` · ${healthInfo.tamanho_banco_mb} MB` : "";
+    setBadge(`SQLite Local (Mac)${tamMb} · ${ms} ms`);
+    setStatus("Painel pronto (servidor local)!", 100, false);
+
+    if (overlay) {
+      overlay.classList.add("pronto");
+      setTimeout(() => {
+        if (overlay.classList.contains("pronto")) {
+          overlay.style.display = "none";
+        }
+      }, 350);
+    }
+
+    window.__PAINEL_IBS_PRONTO__ = true;
+    window.dispatchEvent(new CustomEvent("painel-ibs-pronto", { detail: { ms, modo: "local" } }));
+  }
+
   async function inicializar() {
     try {
+      setStatus("Verificando servidor local no Mac...", 8, false);
+      const localHealth = await detectarServidorLocal();
+      if (localHealth) {
+        await iniciarModoLocal(localHealth);
+        return;
+      }
+
+      modoLocalAtivo = false;
       const sessaoSalva = carregarSessaoSalva();
       if (!sessaoSalva) {
         mostrarTelaLogin();
@@ -985,11 +1336,12 @@
       await iniciarDadosEAbas();
     } catch (err) {
       const mensagem = (err && err.message) || "Erro inesperado ao carregar o painel.";
-      if (err && (err.code === "AUTH_REFRESH_FAILED" || err.code === "AUTH_FORBIDDEN")) {
+      if (!modoLocalAtivo && err && (err.code === "AUTH_REFRESH_FAILED" || err.code === "AUTH_FORBIDDEN")) {
         mostrarTelaLogin(mensagem);
         return;
       }
-      exibirBotaoTentarNovamente(`Erro ao carregar dados do Supabase: ${mensagem}`);
+      const origem = modoLocalAtivo ? "servidor local (Mac)" : "Supabase";
+      exibirBotaoTentarNovamente(`Erro ao carregar dados do ${origem}: ${mensagem}`);
       console.error("Falha na inicialização do painel:", err);
     }
   }

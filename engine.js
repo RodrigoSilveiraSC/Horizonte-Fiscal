@@ -44,13 +44,15 @@ const receitasParciais2026=new Map(perfisMunicipais.filter(p=>p.parcial).map(p=>
 function fatorNominal(real,ipca){
  return (1+real/100)*(1+ipca/100);
 }
-const ultimoAnoTaxasMunicipais=2030;
-const ultimoAnoTaxaNacionalInicial=2032;
+const ultimoAnoTaxasMunicipais=2028;
+const ultimoAnoTaxaNacionalInicial=2028;
 const crescimentoNacionalInicial=2.84;
 function taxaRealNacional(ano,cenario){
+ if(cenario?.categoria==='base')return 0;
  return ano<=ultimoAnoTaxaNacionalInicial?crescimentoNacionalInicial:cenario.receitaNacional;
 }
 function crescimentoRealNacionalAcumulado(anoBase,ano,cenario){
+ if(cenario?.categoria==='base')return 1;
  const anosIniciais=Math.max(0,Math.min(ano,ultimoAnoTaxaNacionalInicial)-anoBase);
  const anosLongoPrazo=Math.max(0,ano-Math.max(anoBase,ultimoAnoTaxaNacionalInicial));
  return (1+crescimentoNacionalInicial/100)**anosIniciais*(1+cenario.receitaNacional/100)**anosLongoPrazo;
@@ -58,6 +60,12 @@ function crescimentoRealNacionalAcumulado(anoBase,ano,cenario){
 function projetaTributos(ano,fracao,cenario,cidade=municipio){
  const projecao2026=projecaoDe2026(cenario.tipoBase,cidade);
  const issBase=cidade.codigo===codigoCamposNovos&&ano>anoPrecos?issCamposNovos2026.recorrente:projecao2026.iss;
+ if(cenario?.categoria==='base'){
+  return {
+   iss:issBase*fracao,
+   icms:projecao2026.icms*fracao
+  };
+ }
  const anosMunicipais=Math.min(ano,ultimoAnoTaxasMunicipais)-anoPrecos;
  const escala=inflacaoAcumulada(anoPrecos,ano,cenario)*fracao*
   crescimentoRealNacionalAcumulado(ultimoAnoTaxasMunicipais,ano,cenario);
@@ -82,6 +90,9 @@ const ipcaPadrao=JSON.parse(document.getElementById('ipcaPadrao').textContent);
 const aliquotaInicialPorEsfera=0.05;
 const referenciaMunicipal=4.0,referenciaEstadual=14.7;
 function aliquotasPlenas(cenario){
+ if(cenario?.categoria==='base'){
+  return {municipal:referenciaMunicipal,estadual:referenciaEstadual};
+ }
  return {
   municipal:referenciaMunicipal*(1+cenario.variacaoMunicipal/100),
   estadual:referenciaEstadual*(1+cenario.variacaoEstadual/100)
@@ -105,6 +116,7 @@ function percentualCusteio(ano){
  return ({2029:2,2030:1,2031:0.67,2032:0.5})[ano]??0.2;
 }
 function ipcaDoAno(ano,cenario){
+ if(cenario?.categoria==='base'&&ano>anoPrecos)return 0;
  return ano<anoPrecos?ipcaHistorico.get(ano):ano<2030?ipcaPadrao[ano].taxa:cenario.ipca;
 }
 function inflacaoAcumulada(inicio,fim,cenario){
@@ -118,7 +130,7 @@ function fatorMonetario(ano,cenario){
 }
 const camposMonetarios = [
  'iss','icms','hist','dest','ibsMunicipal','cotaEstadual','ibs','pay','totalLocal','mRef','eRef',
- 'brutoSC','custeioCGIBS','ibsBruto','ibsAposCGIBS','T','fund','totalCotasSC','baseEstadualRateio','parcelaPop',
+ 'brutoSC','custeioCGIBS','ibsBruto','ibsAposCGIBS','T','fund','totalCotasSC','baseEstadualRateio','parcelaPop','parcelaEduc','parcelaAmb','parcelaIgual',
  'issIntegral','icmsIntegral','somaSimulada','bruto','fundeb','liquido',
  'erroMax','positivos','baixas','excessoSC','carrySC','seguroDezembro'
 ];
@@ -210,18 +222,21 @@ seriesEstaduais.BA=new Map(ba.serie);
 const dadosIBGE=new Map(projecoesIBGE.map(([ano,popSC,popBrasil])=>[ano,{popSC,popBrasil}]));
 const anoInicialItajai=2027, anoMetaItajai=2080, taxaFinalItajai=0.001;
 const anoPicoSC=2063, ultimoAnoIBGE=projecoesIBGE.at(-1)[0];
-const popFinalIBGE=dadosIBGE.get(ultimoAnoIBGE);
-// Inclinação da reta ajustada às sete taxas de variação após o pico de 2063.
-const anoMedioSC=(anoPicoSC+1+ultimoAnoIBGE)/2;
-let somaProdutosSC=0, somaQuadradosSC=0;
-for(let ano=anoPicoSC+1;ano<=ultimoAnoIBGE;ano++){
- const taxa=dadosIBGE.get(ano).popSC/dadosIBGE.get(ano-1).popSC-1;
- const desvioAno=ano-anoMedioSC;
- somaProdutosSC+=desvioAno*taxa;
- somaQuadradosSC+=desvioAno**2;
+function parametrosExtensaoPos2070(obterPop){
+ const anoMedio=(anoPicoSC+1+ultimoAnoIBGE)/2;
+ let somaProdutos=0, somaQuadrados=0;
+ for(let ano=anoPicoSC+1;ano<=ultimoAnoIBGE;ano++){
+  const taxa=obterPop(ano)/obterPop(ano-1)-1;
+  const desvioAno=ano-anoMedio;
+  somaProdutos+=desvioAno*taxa;
+  somaQuadrados+=desvioAno**2;
+ }
+ return {
+  inclinacao:somaProdutos/somaQuadrados,
+  taxa2070:obterPop(ultimoAnoIBGE)/obterPop(ultimoAnoIBGE-1)-1
+ };
 }
-const inclinacaoTaxaSC=somaProdutosSC/somaQuadradosSC;
-const taxaSC2070=popFinalIBGE.popSC/dadosIBGE.get(ultimoAnoIBGE-1).popSC-1;
+const extSC=parametrosExtensaoPos2070(ano=>dadosIBGE.get(ano).popSC);
 // Cada exercício usa um único vetor municipal, independentemente da cidade consultada.
 const participacoesPopSC=new Map();
 const perfisSC=perfisMunicipais.filter(p=>(p.uf??'SC')==='SC');
@@ -259,16 +274,21 @@ function obterBasePopulacional(modoPop=modoPopulacaoAtivo()){
  for(const [uf,cidades] of perfisPopPorUF){
   const ufArr=new Float64Array(qtdAnosPop);
   const serieUF=seriesEstaduais[uf];
-  const taxaPos2070=serieUF?serieUF.get(2070)/serieUF.get(2069)-1:0;
+  const extUF=serieUF?parametrosExtensaoPos2070(ano=>serieUF.get(ano)):extSC;
   for(let ano=anoInicialPop;ano<=anoFinal;ano++){
    const idx=ano-anoInicialPop;
    if(serieUF){
-    ufArr[idx]=serieUF.get(ano)??(ufArr[idx-1]*(1+taxaPos2070));
+    const popHist=serieUF.get(ano);
+    if(popHist!=null)ufArr[idx]=popHist;
+    else{
+     const taxaUF=extUF.taxa2070+(ano-ultimoAnoIBGE)*extUF.inclinacao;
+     ufArr[idx]=ufArr[idx-1]*(1+taxaUF);
+    }
    }else{
     const dado=dadosIBGE.get(ano);
     if(dado)ufArr[idx]=dado.popSC;
     else{
-     const taxaSC=taxaSC2070+(ano-ultimoAnoIBGE)*inclinacaoTaxaSC;
+     const taxaSC=extSC.taxa2070+(ano-ultimoAnoIBGE)*extSC.inclinacao;
      ufArr[idx]=ufArr[idx-1]*(1+taxaSC);
     }
    }
@@ -312,10 +332,11 @@ function obterBasePopulacional(modoPop=modoPopulacaoAtivo()){
   for(const arr of ufSeries.values())soma26+=arr[idx];
   dfArr[idx]=Math.max(1,dadosIBGE.get(ano).popBrasil-soma26);
  }
- const taxaDFPos2070=dfArr[ultimoAnoIBGE-anoInicialPop]/dfArr[ultimoAnoIBGE-1-anoInicialPop]-1;
+ const extDF=parametrosExtensaoPos2070(ano=>dfArr[ano-anoInicialPop]);
  for(let ano=ultimoAnoIBGE+1;ano<=anoFinal;ano++){
   const idx=ano-anoInicialPop;
-  dfArr[idx]=Math.max(1,dfArr[idx-1]*(1+taxaDFPos2070));
+  const taxaDF=extDF.taxa2070+(ano-ultimoAnoIBGE)*extDF.inclinacao;
+  dfArr[idx]=Math.max(1,dfArr[idx-1]*(1+taxaDF));
  }
  ufSeries.set('DF',dfArr);
  const brasilArr=new Float64Array(qtdAnosPop);
@@ -358,10 +379,123 @@ function basePopulacionalDoRateio(anoRepasse,pesoFixo){
  return pesoFixo?2026:anoRepasse-2;
 }
 
-// Pesos do IBS próprio por esfera, extraídos da planilha unificada.
+// Pesos do IBS próprio por esfera, extraídos da planilha unificada (IPEA/Atual) e base alternativa recalibrada (Consumo).
 const pesosUnificados=JSON.parse(document.getElementById('pesosUnificados').textContent);
-const pesoMunicipalPlanilha=()=>pesosUnificados.municipal[municipio.codigo]??0;
-const pesoEstadualPlanilha=()=>pesosUnificados.estadual[ufAtiva()];
+const STORAGE_KEY_PESOS_CONSUMO='hf_pesos_consumo_v2';
+let pesosConsumo=null;
+let origemPesosConsumo=null;
+
+function normalizarObjetoPesosDestino(obj){
+ if(!obj||typeof obj!=='object')throw Error('JSON de pesos de destino inválido.');
+ const pesoDF=Number(obj.pesoDFMunicipal);
+ if(!Number.isFinite(pesoDF)||pesoDF<0||pesoDF>=1)throw Error('Campo pesoDFMunicipal ausente ou inválido.');
+ if(!obj.estadual||typeof obj.estadual!=='object'||!Object.keys(obj.estadual).length)throw Error('Objeto estadual ausente ou vazio.');
+ if(!obj.municipal||typeof obj.municipal!=='object'||!Object.keys(obj.municipal).length)throw Error('Objeto municipal ausente ou vazio.');
+ const estadual={},municipal={};
+ let somaE=0,somaM=0,maiorE=null,maiorM=null;
+ for(const [k,v] of Object.entries(obj.estadual)){
+  const n=Number(v);
+  if(!Number.isFinite(n)||n<0)throw Error('Peso estadual inválido em '+k);
+  estadual[k]=n;somaE+=n;
+  if(maiorE===null||n>estadual[maiorE])maiorE=k;
+ }
+ for(const [k,v] of Object.entries(obj.municipal)){
+  const n=Number(v);
+  if(!Number.isFinite(n)||n<0)throw Error('Peso municipal inválido em '+k);
+  municipal[k]=n;somaM+=n;
+  if(maiorM===null||n>municipal[maiorM])maiorM=k;
+ }
+ if(!(somaE>0)||!(somaM>0))throw Error('Soma dos pesos deve ser positiva.');
+ if(Math.abs(somaE-1)>1e-6){for(const k of Object.keys(estadual))estadual[k]/=somaE;estadual[maiorE]+=1-Object.values(estadual).reduce((a,b)=>a+b,0);}
+ if(Math.abs(somaM-1)>1e-6){for(const k of Object.keys(municipal))municipal[k]/=somaM;municipal[maiorM]+=1-Object.values(municipal).reduce((a,b)=>a+b,0);}
+ return {
+  pesoDFMunicipal:pesoDF,
+  estadual,
+  municipal,
+  _meta_recalibracao:obj._meta_recalibracao||null
+ };
+}
+
+function temPesosConsumo(){
+ return Boolean(pesosConsumo&&pesosConsumo.municipal&&pesosConsumo.estadual);
+}
+
+function definirPesosConsumo(obj,origem='JSON importado',persistir=true){
+ const limpo=normalizarObjetoPesosDestino(obj);
+ pesosConsumo=limpo;
+ origemPesosConsumo=origem;
+ if(persistir){
+  try{
+   localStorage.setItem(STORAGE_KEY_PESOS_CONSUMO,JSON.stringify({origem,dados:limpo}));
+  }catch(_){}
+ }
+ return {
+  origem:origemPesosConsumo,
+  meta:limpo._meta_recalibracao,
+  municipios:Object.keys(limpo.municipal).length,
+  ufs:Object.keys(limpo.estadual).length
+ };
+}
+
+function carregarPesosConsumoEmbutido(){
+ if(typeof window!=='undefined'&&window.PESOS_UNIFICADOS_RECAL_PADRAO&&window.PESOS_UNIFICADOS_RECAL_PADRAO.municipal){
+  try{
+   const mod=window.PESOS_UNIFICADOS_RECAL_PADRAO?._meta_recalibracao?.modelo||'';
+   const lbl=String(mod).includes('v3')
+    ?'Matriz Pilares v3 · 4P+Etário + Utilidades + Centralidade + Não Creditável + PIX (integrado)'
+    :'Modelo 4 Pilares v2 · Híbrido 50/50 + SICONFI Estadual (integrado)';
+   definirPesosConsumo(window.PESOS_UNIFICADOS_RECAL_PADRAO,lbl,false);
+   return true;
+  }catch(_){}
+ }
+ const tag=document.getElementById('pesosConsumo');
+ if(tag&&tag.textContent&&tag.textContent.trim().length>2){
+  try{
+   const parsed=JSON.parse(tag.textContent);
+   if(parsed&&parsed.municipal&&Object.keys(parsed.municipal).length>0){
+    definirPesosConsumo(parsed,'Base SQLite / Embutida (pesosConsumo)',false);
+    return true;
+   }
+  }catch(_){}
+ }
+ return false;
+}
+
+function limparPesosConsumo(){
+ try{localStorage.removeItem(STORAGE_KEY_PESOS_CONSUMO);}catch(_){}
+ pesosConsumo=null;
+ origemPesosConsumo=null;
+ carregarPesosConsumoEmbutido();
+}
+
+(function initPesosConsumo(){
+ if(carregarPesosConsumoEmbutido())return;
+ try{
+  const salvo=localStorage.getItem(STORAGE_KEY_PESOS_CONSUMO);
+  if(salvo){
+   const parsed=JSON.parse(salvo);
+   if(parsed?.dados)definirPesosConsumo(parsed.dados,parsed.origem||'JSON importado (salvo no navegador)',false);
+  }
+ }catch(_){}
+})();
+
+function baseDestinoAtiva(){
+ const val=document.getElementById('baseDestino')?.value||'consumo';
+ return (val==='consumo'&&temPesosConsumo())?'consumo':'ipea';
+}
+
+function rotuloBaseDestino(base=baseDestinoAtiva()){
+ if(base!=='consumo')return 'IPEA / Legado';
+ const mod=pesosConsumo?._meta_recalibracao?.modelo||'';
+ return String(mod).includes('v3')?'Pilares v3 (POF/Censo/SICONFI/RAIS/PIX)':'4 Pilares v2 (POF/Censo/SICONFI)';
+}
+
+function obterPesosDestinoAtivos(base=baseDestinoAtiva()){
+ return (base==='consumo'&&temPesosConsumo())?pesosConsumo:pesosUnificados;
+}
+
+const pesoMunicipalPlanilha=(base=baseDestinoAtiva())=>obterPesosDestinoAtivos(base).municipal[municipio.codigo]??0;
+const pesoEstadualPlanilha=(base=baseDestinoAtiva())=>obterPesosDestinoAtivos(base).estadual[ufAtiva()];
 function referenciaMunicipal2014(cidade){
  const [iss,icms]=cidade.anterior.map(v=>v==null?null:v/1e6);
  return {y:cidade.receitas[0][0]-1,iss,icms,totalLocal:iss==null||icms==null?null:iss+icms};
@@ -421,7 +555,8 @@ function educacaoAnexoII(oe,rti,rei,pesoOE,pesoTI){
 // Para UFs sem série anual, projeta a distribuição mais recente disponível.
 const ipmIBS2027=JSON.parse(document.getElementById('ipmIBS2027').textContent);
 const perfilPorCodigo=new Map(perfisMunicipais.map(p=>[p.codigo,p]));
-function criarPesosDinamicos(entes,modoPop=modoPopulacaoAtivo()){
+function criarPesosDinamicos(entes,modoPop=modoPopulacaoAtivo(),baseDestino=baseDestinoAtiva()){
+ const pesosRef=obterPesosDestinoAtivos(baseDestino);
  const {ufSeries,munSeries}=obterBasePopulacional(modoPop);
  const idx26=2026-anoInicialPop;
  const metaUF=new Map();
@@ -436,14 +571,14 @@ function criarPesosDinamicos(entes,modoPop=modoPopulacaoAtivo()){
  const temIPMFixo=new Uint8Array(n);
  const ipmFixo=new Float64Array(n);
  const pesoM26=new Float64Array(n);
- const pesoDF26=pesosUnificados.pesoDFMunicipal;
+ const pesoDF26=pesosRef.pesoDFMunicipal;
  const caixaM26=1-pesoDF26;
  const ufsLista=Array.from(ufSeries.keys());
  for(const [i,e] of entes.entries()){
   if(e.t==='DF'){
    pesoM26[i]=pesoDF26;
   }else if(e.t==='M'){
-   pesoM26[i]=caixaM26*(pesosUnificados.municipal[e.code]??0);
+   pesoM26[i]=caixaM26*(pesosRef.municipal[e.code]??0);
    if(ipmIBS2027[e.code]!=null){
     temIPMFixo[i]=1;ipmFixo[i]=ipmIBS2027[e.code];
    }else{
@@ -464,7 +599,7 @@ function criarPesosDinamicos(entes,modoPop=modoPopulacaoAtivo()){
   let somaUF=0;
   for(const uf of ufsLista){
    const arr=ufSeries.get(uf);
-   const bruto=(pesosUnificados.estadual[uf]??0)*(arr[idx]/arr[idx26]);
+   const bruto=(pesosRef.estadual[uf]??0)*(arr[idx]/arr[idx26]);
    wUF[uf]=bruto;somaUF+=bruto;
   }
   for(const uf of ufsLista)wUF[uf]/=somaUF;
@@ -529,10 +664,12 @@ function criarPesosDinamicos(entes,modoPop=modoPopulacaoAtivo()){
  return {pesosDestino,rateioEstadual};
 }
 function simulate(baseRef,cenario,{pesoFixo=false,guardarFila=false,cidade=municipio}={}){
- const modoPop=cenario.modoPop||modoPopulacaoAtivo();
+ const ehBase=cenario?.categoria==='base';
+ const usarPesoFixo=pesoFixo||ehBase;
+ const modoPop=ehBase?'fixa':(cenario.modoPop||modoPopulacaoAtivo());
  const basePop=obterBasePopulacional(modoPop);
  const populacoes=cidade===municipio?populacaoAnual:populacaoDoMunicipio(cidade,modoPop);
- const usarAjustesAnuais=cidade.uf===municipio.uf;
+ const usarAjustesAnuais=!ehBase&&cidade.uf===municipio.uf;
  const {entes,total}=baseRef,id=entes.findIndex(x=>x.code===cidade.codigo),city=entes[id];
  const n=entes.length;
  const ibsPorAno=guardarFila?new Map():null;
@@ -545,7 +682,8 @@ function simulate(baseRef,cenario,{pesoFixo=false,guardarFila=false,cidade=munic
  };
  const baseDF=legado2026(distrital);
  const legadoEstados=entes.filter(e=>e.t==='E').reduce((a,e)=>a+legado2026(e).icms,0);
- const {pesosDestino,rateioEstadual}=criarPesosDinamicos(entes,modoPop);
+ const baseDestino=cenario?.baseDestino||baseDestinoAtiva();
+ const {pesosDestino,rateioEstadual}=criarPesosDinamicos(entes,modoPop,baseDestino);
  const catarinenses=entes.map((e,i)=>[e,i]).filter(([e])=>e.uf===cidade.uf&&e.t==='M');
  const indexE=entes.findIndex(e=>e.uf===cidade.uf&&e.t==='E');
  const histCoef=city.oficial==null?city.r/total:city.oficial/100,cotaHist=city.r>0?city.secRef/city.r:0;
@@ -556,19 +694,21 @@ function simulate(baseRef,cenario,{pesoFixo=false,guardarFila=false,cidade=munic
  const basePorPonto=baseRef.nacional/(referenciaMunicipal+referenciaEstadual);
  let compAnt,carrySC=0;
  for(let y=2027;y<=anoFinal;y++){
-  const regraAnual=dadosAnuais.get(y)||{};
-  const cfg=usarAjustesAnuais?regraAnual:parametrosNacionaisDoAno(regraAnual),pop=populacoes.get(y);
-  const anoBaseRateio=basePopulacionalDoRateio(y,pesoFixo),popRateio=populacoes.get(anoBaseRateio);
-  const anoPesoDestino=(pesoFixo||modoPop==='fixa')?2026:y;
+  const regraAnual=ehBase?{}:(dadosAnuais.get(y)||{});
+  const cfg=usarAjustesAnuais?regraAnual:parametrosNacionaisDoAno(regraAnual);
+  const pop=ehBase?{...populacoes.get(anoPrecos),taxaSC:0,taxaItajai:0}:populacoes.get(y);
+  const anoBaseRateio=basePopulacionalDoRateio(y,usarPesoFixo),popRateio=populacoes.get(anoBaseRateio);
+  const anoPesoDestino=(usarPesoFixo||modoPop==='fixa')?2026:y;
   const {wUF,wMBase,pesoDF}=pesosDestino(anoPesoDestino);
   const wSC=wUF[cidade.uf];
+  const participacaoAtiva=ehBase?100:cenario.participacao;
   let wM,alvo;
-  if(cenario.participacao===100){
+  if(participacaoAtiva===100){
    wM=wMBase;alvo=wMBase[id];
   }else{
    const caixaMun=1-pesoDF;
    const pesoCid=caixaMun>0?wMBase[id]/caixaMun:0;
-   const alvoMun=Math.min(1,pesoCid*cenario.participacao/100);
+   const alvoMun=Math.min(1,pesoCid*participacaoAtiva/100);
    alvo=caixaMun*alvoMun;
    const fatorResto=(1-pesoCid)>0?(1-alvoMun)/(1-pesoCid):0;
    wM=Float64Array.from(wMBase,(val,i)=>i===indiceDF?pesoDF:i===id?alvo:val*fatorResto);
@@ -601,7 +741,7 @@ function simulate(baseRef,cenario,{pesoFixo=false,guardarFila=false,cidade=munic
   const {historico:h,seguro:f,destino:livre}=regra,fund=T*f;
   const piso=y>=2029&&y<=2077?Math.round((h+f)*1000)/1000:0;
   const propLocal=(v)=>y<2029?1:Math.max(piso,1+v/100);
-  const localM=propLocal(cenario.localMunicipal),localE=propLocal(cenario.localEstadual);
+  const localM=ehBase?1:propLocal(cenario.localMunicipal),localE=ehBase?1:propLocal(cenario.localEstadual);
   const ate2033=y>=2029&&y<=2033;
   const atuais={m:mRef,e:eRef,wM:wM.slice(),wE:wE.slice(),potencial};
   const pagos=new Float64Array(n),media=new Float64Array(n);
@@ -687,8 +827,10 @@ function simulate(baseRef,cenario,{pesoFixo=false,guardarFila=false,cidade=munic
    });
    ibsPorAno.set(y,receitas);
    const coef=e=>e.oficial==null?e.r/total:e.oficial/100;
-   const escalaLegado=regra.legado*escala*crescimentoRealNacionalAcumulado(2026,y,cenario);
+   const escalaSemReformaDF=escala*crescimentoRealNacionalAcumulado(2026,y,cenario);
+   const escalaLegado=regra.legado*escalaSemReformaDF;
    const iss=baseDF.iss*escalaLegado*fator,icms=baseDF.icms*escalaLegado*fator;
+   const semReformaDF=(baseDF.iss+baseDF.icms)*escalaSemReformaDF*fator;
    const destinoM=mRef*wM[indiceDF]*livre*fator,destinoE=eRef*wE[indiceDF]*livre*fator;
    const historico=T*h*coef(distrital)*fator,seguro=pagos[indiceDF]*fator;
    const ibs=destinoM+destinoE+historico+seguro;
@@ -700,14 +842,39 @@ function simulate(baseRef,cenario,{pesoFixo=false,guardarFila=false,cidade=munic
     const destino=eRef*wE[i]*(livre+(i===indexE?localE-1:0));
     estadosBruto+=(destino+T*h*coef(e)+pagos[i])*fator;
    }
-   dfPorAno.set(y,{iss,icms,destinoM,destinoE,historico,seguro,ibs,fundebIBS,custeio,
+   dfPorAno.set(y,{iss,icms,semReforma:semReformaDF,destinoM,destinoE,historico,seguro,ibs,fundebIBS,custeio,
     bruto:iss+icms+ibs,ibsAposDeducoes:ibs-fundebIBS-custeio,estadosBruto});
   }
   const somaJanela=media.reduce((a,b)=>a+b,0);
+  const numMunUF=catarinenses.length||1;
+  const pesoIgual=0.05/numMunUF;
+  const pesoPopCalc=popRateio.pesoPop;
+  const subCid=sub?.get(city.name);
+  const compOficial=({SC:dadosRateioSC,CE:ce.rateio,BA:ba.rateio})[cidade.uf]?.[city.name];
+  let pesoEduc=0,pesoAmb=0,origemEduAmb='proxy_tecnica';
+  if(subCid&&subCid.ipm==null&&Number.isFinite(subCid.educ)&&Number.isFinite(subCid.amb)){
+   pesoEduc=0.10*subCid.educ;pesoAmb=0.05*subCid.amb;origemEduAmb='editado_usuario';
+  }else if(compOficial?.length>=2){
+   pesoEduc=0.10*(compOficial[0]/100);pesoAmb=0.05*(compOficial[1]/100);origemEduAmb='oficial_sefaz';
+  }else{
+   const resto=Math.max(0,ipmIBS-pesoPopCalc-pesoIgual);
+   pesoEduc=resto*(2/3);pesoAmb=resto*(1/3);
+   origemEduAmb=ipmIBS2027[city.code]!=null?'ipm_sefaz':'proxy_tecnica';
+  }
+  const somaComp=pesoPopCalc+pesoEduc+pesoAmb+pesoIgual;
+  const ajusteComp=ipmIBS-somaComp;
+  const pesoPopFinal=Math.max(0,pesoPopCalc+(Math.abs(ajusteComp)<1e-3?ajusteComp:0));
+  const parcelaPopCalc=totalCotasSC*pesoPopFinal;
+  const parcelaEducCalc=totalCotasSC*pesoEduc;
+  const parcelaAmbCalc=totalCotasSC*pesoAmb;
+  const parcelaIgualCalc=totalCotasSC*pesoIgual;
   lista.push({y,T,mRef,eRef,fracaoLegado:regra.legado,h,f,fracaoDestino:livre,cut:somaJanela?cut*total/somaJanela:null,corteDezembro:y>=2029&&y<=2096?cut:null,hist,fund,pay,n:nBen,nm,share:rBen/total,
    aliquotaMunicipal,aliquotaEstadual,localM:localM*aliquotaMunicipal,localE:localE*aliquotaEstadual,piso,erroMax,excessoSC,carrySC,positivos,baixas,indiceProprioPercentual:T?100*mRef*alvo/T:0,brutoSC,
+   wMunNacional:alvo,wMunEntreMunicipios:(1-pesoDF)>0?alvo/(1-pesoDF):0,wUfNacional:wSC,numMunUF,origemEduAmb,
    indiceSCPercentual:T?100*eRef*wSC/T:0,ibsMunicipal,totalCotasSC,cotaEstadual,dest:ibsMunicipal+cotaEstadual,ibs:ibsMunicipal+cotaEstadual+hist,
-   baseEstadualRateio,ipmIBS,anoBaseRateio,popRateio,pesoAplicado:popRateio.pesoPop,parcelaPop:totalCotasSC*popRateio.pesoPop,...pop,iss,icms,ibsBruto,taxaCGIBS,custeioCGIBS,ibsAposCGIBS:ibsBruto+custeioCGIBS,totalLocal,bruto,fundeb,liquido:totalLocal+fundeb});
+   baseEstadualRateio,ipmIBS,anoBaseRateio,popRateio,pesoAplicado:pesoPopFinal,pesoEduc,pesoAmb,pesoIgual,
+   parcelaPop:parcelaPopCalc,parcelaEduc:parcelaEducCalc,parcelaAmb:parcelaAmbCalc,parcelaIgual:parcelaIgualCalc,
+   ...pop,iss,icms,ibsBruto,taxaCGIBS,custeioCGIBS,ibsAposCGIBS:ibsBruto+custeioCGIBS,totalLocal,bruto,fundeb,liquido:totalLocal+fundeb});
  }
  const annual=serieAnual(lista,cenario,cidade).map(r=>{
   if(r.y<2027)Object.assign(r,{bruto:r.totalLocal,fundeb:r.icms==null?null:-aliquotaFundeb*r.icms,
