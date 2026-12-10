@@ -3,7 +3,7 @@
   const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBsbXJtd2p3eWZ3aWJpcnZmeXVkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMzM3NjcsImV4cCI6MjExMTcwOTc2N30.c_oAgSYm6flTSUxCqVNvoe1TLM1OxjSNj-wunHETCm8";
 
   const STORAGE_KEY = "ibs_supabase_session_v1";
-  const SCRIPT_VERSION = "64";
+  const SCRIPT_VERSION = "65";
   const DEFAULT_TIMEOUT_MS = 12000;
   const MAX_RETRIES = 2;
   const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
@@ -40,8 +40,12 @@
   const msg = document.getElementById("ibsBootMsg");
   const statusBadge = document.getElementById("ibsApiStatus");
 
+  const bootTitle = document.getElementById("ibsBootTitulo");
+  const macToolbar = document.getElementById("ibsMacToolbar");
+
   let authSession = null;
   let refreshPromise = null;
+  let iniciarPainelPromise = null;
   let jaInicializado = false;
   let backgroundPreloadStarted = false;
   let modoLocalAtivo = false;
@@ -475,7 +479,7 @@
     }
   }
 
-  function carregarScript(src, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  function _injetarScriptUnico(src, timeoutMs) {
     return new Promise((resolve, reject) => {
       const existente = document.querySelector(`script[src="${src}"]`);
       if (existente && existente.dataset.loaded === "true") {
@@ -501,11 +505,26 @@
 
       s.onerror = () => {
         clearTimeout(timer);
+        s.remove();
         reject(criarErroEstruturado(`Falha ao carregar script: ${src}`, { code: "SCRIPT_ERRO" }));
       };
 
       document.body.appendChild(s);
     });
+  }
+
+  async function carregarScript(src, timeoutMs = DEFAULT_TIMEOUT_MS) {
+    try {
+      return await _injetarScriptUnico(src, timeoutMs);
+    } catch (err) {
+      if (typeof src === "string" && src.startsWith("js/")) {
+        const alt = src.slice(3);
+        try {
+          return await _injetarScriptUnico(alt, timeoutMs);
+        } catch (_) {}
+      }
+      throw err;
+    }
   }
 
   async function runPool(items, concurrency, fn) {
@@ -1283,7 +1302,11 @@
     async iniciarPainel() {
       if (jaInicializado && window.__PAINEL_IBS_PRONTO__) return;
       if (modoLocalAtivo) return;
-      await iniciarDadosEAbas();
+      if (iniciarPainelPromise) return iniciarPainelPromise;
+      iniciarPainelPromise = iniciarDadosEAbas().finally(() => {
+        iniciarPainelPromise = null;
+      });
+      return iniciarPainelPromise;
     },
     logout() {
       salvarSessao(null);
@@ -1512,6 +1535,12 @@
   async function iniciarDadosEAbas() {
     const t0 = performance.now();
     removerBotaoTentarNovamente();
+    if (bootTitle) bootTitle.textContent = "Carregando Observatório IBS...";
+    if (overlay && !window.__PAINEL_IBS_PRONTO__) {
+      overlay.classList.remove("pronto");
+      overlay.style.display = "flex";
+    }
+    if (macToolbar) macToolbar.hidden = true;
 
     const boot = await montarBootstrapSupabase();
 
@@ -1575,6 +1604,8 @@
   async function iniciarModoLocal(healthInfo) {
     const t0 = performance.now();
     modoLocalAtivo = true;
+    if (macToolbar) macToolbar.hidden = false;
+    if (bootTitle) bootTitle.textContent = "Carregando Painel IBS (SQLite local)...";
     removerBotaoTentarNovamente();
     setStatus("Conectado ao SQLite local no Mac. Carregando base nacional...", 25, false);
 
@@ -1639,7 +1670,9 @@
 
   async function inicializar() {
     try {
-      setStatus("Verificando servidor local no Mac...", 8, false);
+      if (macToolbar) macToolbar.hidden = true;
+      if (bootTitle) bootTitle.textContent = "Carregando Observatório IBS...";
+      setStatus("Inicializando plataforma...", 8, false);
       localDetectionPromise = detectarServidorLocal();
       const localHealth = await localDetectionPromise;
       localDetectionDone = true;
@@ -1665,7 +1698,7 @@
         await renovarTokenSeNecessario(true);
       }
 
-      await iniciarDadosEAbas();
+      await window.SupabaseIBS.iniciarPainel();
     } catch (err) {
       const mensagem = (err && err.message) || "Erro inesperado ao carregar o painel.";
       if (!modoLocalAtivo && err && (err.code === "AUTH_REFRESH_FAILED" || err.code === "AUTH_FORBIDDEN")) {
