@@ -300,6 +300,15 @@
     };
   }
 
+  function ehAmbienteLocalMac() {
+    if (window.SupabaseIBS && typeof window.SupabaseIBS.isLocalMode === "function" && window.SupabaseIBS.isLocalMode()) {
+      return true;
+    }
+    var proto = String(location.protocol || "");
+    var host = String(location.hostname || "").toLowerCase();
+    return proto === "file:" || host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+  }
+
   function podeUsarSupabase() {
     if (!window.SupabaseIBS || typeof window.SupabaseIBS.sbRequest !== "function") return false;
     if (typeof window.SupabaseIBS.isLocalMode === "function" && window.SupabaseIBS.isLocalMode()) return false;
@@ -316,13 +325,13 @@
   function lerUsuarioSessao() {
     try {
       var raw = sessionStorage.getItem("observatorio_ibs_user");
-      return raw ? JSON.parse(raw) : null;
-    } catch (_) {
-      return null;
-    }
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
+    return window.__HF_USER_ATUAL__ || null;
   }
 
   function salvarUsuarioSessao(u) {
+    if (u) window.__HF_USER_ATUAL__ = u;
     try {
       if (u) sessionStorage.setItem("observatorio_ibs_user", JSON.stringify(u));
     } catch (_) {}
@@ -467,7 +476,7 @@
     await carregarPerfis();
 
     var emailLimpo = String(email || "").trim().toLowerCase();
-    var ehLocal = window.SupabaseIBS && typeof window.SupabaseIBS.isLocalMode === "function" && window.SupabaseIBS.isLocalMode();
+    var ehLocal = ehAmbienteLocalMac();
     var registro = null;
 
     if (emailLimpo && podeUsarSupabase()) {
@@ -506,7 +515,7 @@
     } else if (emailEhBootstrapAdmin(emailLimpo)) {
       isAdmin = true;
     } else if (ehLocal) {
-      // No servidor local SQLite no Mac do proprietário, habilita ambiente admin para gestão/testes
+      // Executando diretamente no Mac (file:// ou localhost/SQLite): libera o Ambiente do Administrador
       isAdmin = true;
     }
 
@@ -543,6 +552,10 @@
     salvarUsuarioSessao(perfilFinal);
     sincronizarBotoesAdmin();
     aplicarRestricoesUI();
+    setTimeout(function () {
+      sincronizarBotoesAdmin();
+      aplicarRestricoesUI();
+    }, 180);
     return perfilFinal;
   }
 
@@ -2419,6 +2432,7 @@
 
   function encerrarEstadoAdmin() {
     fecharPainelAdmin();
+    window.__HF_USER_ATUAL__ = null;
     ESTADO.usuarioAtual = null;
     ESTADO.ehAdmin = false;
     ESTADO.perfilSimuladoSlug = null;
