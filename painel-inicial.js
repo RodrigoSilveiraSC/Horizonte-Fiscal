@@ -1137,15 +1137,17 @@
   function atualizarDadosUsuarioHub() {
     var nome = "Assinante";
     var plano = "Plano Corporativo";
+    var u = null;
     try {
       var raw = sessionStorage.getItem("observatorio_ibs_user");
-      if (raw) {
-        var u = JSON.parse(raw);
-        if (u && u.nome) nome = u.nome;
-        if (u && u.role === "admin") plano = "Administrador";
-        else if (u && u.plano) plano = "Plano " + u.plano;
-      }
+      if (raw) u = JSON.parse(raw);
     } catch (_) {}
+    if (!u && window.__HF_USER_ATUAL__) u = window.__HF_USER_ATUAL__;
+    if (u) {
+      if (u.nome) nome = u.nome;
+      if (u.role === "admin") plano = "Administrador";
+      else if (u.plano) plano = "Plano " + u.plano;
+    }
     var elNome = document.getElementById("hfHubUserName");
     var elPlano = document.getElementById("hfHubUserPlan");
     if (elNome) elNome.textContent = nome;
