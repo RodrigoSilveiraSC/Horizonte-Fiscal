@@ -5143,12 +5143,12 @@ input,select,button{border-radius:var(--hf-radius-sm)}
 @media print{#ibsMacToolbar,#ibsBootOverlay{display:none!important}}
 </style>
 <div id="ibsBootOverlay" role="status" aria-live="polite">
- <strong id="ibsBootTitulo">Carregando Painel IBS Leve via API local...</strong>
+ <strong id="ibsBootTitulo">Carregando Observatório IBS...</strong>
  <div id="ibsBootBar"><div id="ibsBootProg"></div></div>
- <small id="ibsBootMsg" style="color:#bde4da;max-width:560px">Conectando ao SQLite no Mac</small>
+ <small id="ibsBootMsg" style="color:#bde4da;max-width:560px">Conectando à base de dados...</small>
 </div>
 <div id="ibsAutoPainelWidgets" aria-label="Widgets customizados via Auto-API"></div>
-<div id="ibsMacToolbar">
+<div id="ibsMacToolbar" hidden>
  <span id="ibsApiStatus">API Local</span>
  <a href="studio_api.html" target="_blank">Studio &amp; Auto-API</a>
  <button type="button" id="ibsBtnAutoTest">Verificar Painel</button>
@@ -5171,11 +5171,59 @@ input,select,button{border-radius:var(--hf-radius-sm)}
 <script id="fpConferidos" type="application/json">{}</script>
 <script id="auditoriaReceitas" type="application/json">{}</script>
 <script id="baseBiIbsConsolidada2026" type="application/json">[]</script>
-<script src="js/pesos_4pilares_hibrido50.js?v=9"></script>
-<script src="js/api_bridge.js?v=64"></script>
-<script src="js/painel-inicial.js?v=10"></script>
-<script src="js/admin-portal.js?v=1"></script>
-<script src="js/autotest.js?v=7"></script>
+<script>
+(function () {
+  var CORE_SCRIPTS = [
+    "js/api_bridge.js?v=65",
+    "js/painel-inicial.js?v=11",
+    "js/admin-portal.js?v=2"
+  ];
+  var OPTIONAL_SCRIPTS = [
+    "js/pesos_4pilares_hibrido50.js?v=9",
+    "js/autotest.js?v=7"
+  ];
+  window.__HF_MISSING_SCRIPTS__ = [];
+
+  function carregarUm(path, opcional, tentarRaiz) {
+    return new Promise(function (resolve) {
+      var src = tentarRaiz ? path.replace(/^js\//, "") : path;
+      var s = document.createElement("script");
+      s.src = src;
+      s.async = false;
+      s.onload = function () { resolve(true); };
+      s.onerror = function () {
+        s.remove();
+        if (!tentarRaiz && /^js\//.test(path)) {
+          carregarUm(path, opcional, true).then(resolve);
+        } else {
+          if (!opcional) window.__HF_MISSING_SCRIPTS__.push(path.split("?")[0]);
+          resolve(false);
+        }
+      };
+      document.head.appendChild(s);
+    });
+  }
+
+  // Opcionais carregam em paralelo sem atrasar o boot nem o login
+  OPTIONAL_SCRIPTS.forEach(function (p) { carregarUm(p, true, false); });
+
+  window.__HF_SCRIPTS_READY__ = (async function () {
+    for (var i = 0; i < CORE_SCRIPTS.length; i++) {
+      await carregarUm(CORE_SCRIPTS[i], false, false);
+    }
+    if (window.__HF_MISSING_SCRIPTS__.length) {
+      var tit = document.getElementById("ibsBootTitulo");
+      var msg = document.getElementById("ibsBootMsg");
+      if (tit) tit.textContent = "Arquivos da pasta js/ não encontrados";
+      if (msg) {
+        msg.style.color = "#fecaca";
+        msg.textContent = "Faltando: " + window.__HF_MISSING_SCRIPTS__.join(", ") +
+          ". Envie a pasta js/ completa para o repositório no GitHub (ou mantenha-a junto ao index.html) e recarregue.";
+      }
+    }
+  })();
+})();
+</script>
 
 <style id="hf-layout-final-overrides">
   body {
@@ -11186,6 +11234,7 @@ body.hf-scenario-locked #hfScenarioGate.hf-scenario-gate {
 
   function ativarPainel(user) {
     if (user) {
+      window.__HF_USER_ATUAL__ = user;
       try {
         sessionStorage.setItem("observatorio_ibs_user", JSON.stringify(user));
         if (user.manterSessao && user.email) {
@@ -11382,6 +11431,15 @@ body.hf-scenario-locked #hfScenarioGate.hf-scenario-gate {
       }
 
       try {
+        if (window.__HF_SCRIPTS_READY__) {
+          await window.__HF_SCRIPTS_READY__;
+        }
+        if (!window.SupabaseIBS) {
+          var faltando = (window.__HF_MISSING_SCRIPTS__ && window.__HF_MISSING_SCRIPTS__.length)
+            ? window.__HF_MISSING_SCRIPTS__.join(", ")
+            : "js/api_bridge.js";
+          throw new Error("Não foi possível carregar os scripts da plataforma (" + faltando + "). Confira se a pasta js/ foi enviada corretamente ao GitHub ou ao lado do index.html.");
+        }
         var modoLocal = false;
         if (window.SupabaseIBS) {
           if (typeof window.SupabaseIBS.aguardarDeteccaoLocal === "function") {
@@ -11451,6 +11509,9 @@ body.hf-scenario-locked #hfScenarioGate.hf-scenario-gate {
       var email = (document.getElementById("chkEmail").value || "").trim();
       if (!nome || !email) return;
 
+      if (window.__HF_SCRIPTS_READY__) {
+        try { await window.__HF_SCRIPTS_READY__; } catch (_) {}
+      }
       var perfilCheckout = null;
       if (window.hfAccessControl && typeof window.hfAccessControl.carregarPerfilUsuario === "function") {
         try {
