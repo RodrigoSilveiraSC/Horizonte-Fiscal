@@ -254,60 +254,411 @@
     text-decoration:underline;
    }
 
-   /* Modal Flutuante de Premissas sobre o gráfico */
+   /* Modal Flutuante de Premissas — Ultra-Compacto, Clean e Movível */
    #hfPremissasModal{
     z-index:7700;
-    padding:16px;
+    padding:10px;
+    background:rgba(15,31,46,.12) !important;
+    backdrop-filter:none !important;
+    -webkit-backdrop-filter:none !important;
    }
    .hf-premissas-card{
-    max-width:min(680px, 95vw) !important;
-    width:95vw !important;
-    max-height:88vh !important;
+    max-width:min(385px, 92vw) !important;
+    width:min(385px, 92vw) !important;
+    max-height:86vh !important;
     padding:0 !important;
+    border-radius:12px !important;
     display:flex !important;
     flex-direction:column !important;
     overflow:hidden !important;
+    box-shadow:0 16px 40px rgba(15,31,46,.22), 0 2px 8px rgba(15,31,46,.10) !important;
+   }
+   #hfPremissasModal.open .hf-premissas-card{
+    animation:none !important;
    }
    .hf-premissas-head{
     display:flex;
     align-items:center;
     justify-content:space-between;
-    gap:12px;
-    padding:16px 20px;
-    background:#F4F8FA;
-    border-bottom:1px solid #DCE5EC;
+    gap:8px;
+    padding:8px 13px !important;
+    background-color:#0F1F2E;
+    border-bottom:0 !important;
+    cursor:grab;
+    user-select:none;
+    -webkit-user-select:none;
+    touch-action:none;
    }
-   .hf-premissas-head h3{
+   .hf-premissas-head.is-dragging{
+    cursor:grabbing;
+   }
+   #hfPremissasModal .hf-premissas-head #hfPremissasTitulo,
+   #hfPremissasModal .hf-premissas-head .hf-premissas-title{
     margin:0 !important;
-    font-size:1.12rem !important;
-    color:#102C3A !important;
+    padding:0 !important;
+    font-size:.87rem !important;
+    font-weight:720 !important;
+    line-height:1.2 !important;
+    color:#FFFFFF !important;
+    -webkit-text-fill-color:#FFFFFF !important;
+    opacity:1 !important;
+    visibility:visible !important;
+    display:block !important;
    }
-   .hf-premissas-head small{
-    display:block;
-    margin-top:2px;
-    font-size:.8rem;
-    color:#536B78;
+   #hfPremissasModal #hfPremissasFecharX{
+    width:24px !important;
+    height:24px !important;
+    min-width:0 !important;
+    min-height:0 !important;
+    padding:0 !important;
+    border-radius:6px !important;
+    font-size:1rem !important;
+    line-height:1 !important;
    }
    .hf-premissas-body{
     flex:1 1 auto;
     min-height:0;
     overflow-y:auto;
-    padding:16px 20px;
+    overflow-x:hidden;
+    padding:10px 14px 6px !important;
+    background:#FFFFFF;
+   }
+   .hf-premissas-body [hidden],
+   .hf-premissas-body .entrada-cenario[hidden]{
+    display:none !important;
    }
    .hf-premissas-body .parametros{
     padding:0 !important;
+    margin:0 !important;
+    border:0 !important;
+    background:transparent !important;
+    box-shadow:none !important;
    }
    .hf-premissas-body .parametros > h3{
+    display:none !important;
+   }
+   .hf-prem-top-stack{
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    margin-bottom:8px;
+   }
+   .hf-prem-block{
+    display:flex;
+    flex-direction:column;
+    gap:3px;
+   }
+   .hf-prem-block-lbl{
+    display:block;
+    font-size:.71rem;
+    font-weight:650;
+    line-height:1.2;
+    color:#4A6270;
+   }
+   .hf-prem-choice-grid{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    background:#EFF4F7;
+    border-radius:7px;
+    padding:2px;
+    gap:2px;
+   }
+   .hf-prem-choice-btn{
+    border:0;
+    background:transparent;
+    color:#3A5362;
+    font-size:.74rem;
+    font-weight:650;
+    padding:3px 6px;
+    min-height:24px;
+    line-height:1.15;
+    border-radius:5px;
+    text-align:center;
+    cursor:pointer;
+    transition:all .14s ease;
+    white-space:nowrap;
+   }
+   .hf-prem-choice-btn:hover:not(:disabled){
+    color:#0F1F2E;
+   }
+   .hf-prem-choice-btn.is-active{
+    background:#0F1F2E;
+    color:#FFFFFF;
+    box-shadow:0 1px 3px rgba(15,31,46,.16);
+   }
+   .hf-prem-choice-btn:disabled{
+    opacity:.45;
+    cursor:not-allowed;
+   }
+   .hf-prem-demo-note{
+    display:block;
+    margin:2px 0 0;
+    padding:0;
+    background:transparent;
+    border:0;
+    font-size:.69rem;
+    line-height:1.28;
+    color:#48606E;
+    font-variant-numeric:tabular-nums;
+   }
+   .hf-prem-demo-note:empty{
     display:none;
    }
-   .hf-premissas-foot{
+   .hf-prem-block-inline{
     display:flex;
     align-items:center;
-    justify-content:flex-end;
-    gap:10px;
-    padding:12px 20px;
-    border-top:1px solid #DCE5EC;
-    background:#F8FAFC;
+    justify-content:space-between;
+    gap:8px;
+    padding:0;
+    border:0 !important;
+   }
+   .hf-prem-row-lbl{
+    font-size:.75rem;
+    font-weight:600;
+    line-height:1.2;
+    color:#16303E;
+   }
+   .hf-prem-seg{
+    display:inline-flex;
+    align-items:center;
+    background:#EFF4F7;
+    border-radius:7px;
+    padding:2px;
+    gap:2px;
+   }
+   .hf-prem-seg-btn{
+    border:0;
+    background:transparent;
+    color:#3A5362;
+    font-size:.72rem;
+    font-weight:650;
+    padding:2px 9px;
+    border-radius:5px;
+    cursor:pointer;
+    min-height:22px;
+    line-height:1.15;
+    transition:all .14s ease;
+    white-space:nowrap;
+   }
+   .hf-prem-seg-btn:hover{
+    color:#0F1F2E;
+   }
+   .hf-prem-seg-btn.is-active{
+    background:#0F1F2E;
+    color:#FFFFFF;
+    box-shadow:0 1px 3px rgba(15,31,46,.16);
+   }
+   /* Grade compacta de parâmetros numéricos — sem molduras, número + % + setas alinhadas */
+   .hf-premissas-body .campos-cenario{
+    display:grid !important;
+    grid-template-columns:minmax(0,1fr) auto !important;
+    align-items:center !important;
+    gap:3px 10px !important;
+    margin:0 !important;
+    padding:0 !important;
+    border:0 !important;
+   }
+   .hf-premissas-body .campos-cenario > label{
+    margin:0 !important;
+    padding:0 !important;
+    font-size:.75rem !important;
+    font-weight:550 !important;
+    line-height:1.2 !important;
+    color:#1E3745 !important;
+   }
+   .hf-premissas-body .campos-cenario > label.is-disabled-lbl{
+    color:#8FA3AE !important;
+   }
+   .hf-premissas-body .campos-cenario > small{
+    grid-column:1 / -1 !important;
+    margin:3px 0 0 !important;
+    padding:0 !important;
+    border:0 !important;
+    background:transparent !important;
+    font-size:.68rem !important;
+    line-height:1.28 !important;
+    color:#5A717E !important;
+   }
+   .hf-premissas-body .entrada-cenario:not([hidden]){
+    display:inline-flex !important;
+    align-items:center !important;
+    justify-content:flex-end !important;
+    position:static !important;
+    width:auto !important;
+    min-width:0 !important;
+    gap:2px !important;
+    padding:0 !important;
+    margin:0 !important;
+    height:23px !important;
+    min-height:0 !important;
+    border:0 !important;
+    border-radius:0 !important;
+    background:transparent !important;
+    box-shadow:none !important;
+    overflow:visible !important;
+   }
+   .hf-premissas-body .entrada-cenario.is-disabled-box{
+    opacity:.42;
+    background:transparent !important;
+   }
+   .hf-premissas-body .entrada-cenario input{
+    position:static !important;
+    width:46px !important;
+    min-width:0 !important;
+    min-height:0 !important;
+    height:20px !important;
+    margin:0 !important;
+    border:0 !important;
+    border-bottom:1.5px solid transparent !important;
+    border-radius:0 !important;
+    background:transparent !important;
+    text-align:right !important;
+    font-size:.81rem !important;
+    font-weight:700 !important;
+    line-height:1.1 !important;
+    color:#0F1F2E !important;
+    font-variant-numeric:tabular-nums !important;
+    padding:0 1px !important;
+    box-shadow:none !important;
+    transition:border-color .14s ease;
+   }
+   .hf-premissas-body .entrada-cenario input:hover:not(:disabled){
+    border-bottom-color:#CBD7DD !important;
+   }
+   .hf-premissas-body .entrada-cenario input:focus{
+    outline:none !important;
+    border-bottom-color:#0D8576 !important;
+   }
+   .hf-premissas-body .entrada-cenario > span{
+    position:static !important;
+    font-size:.76rem !important;
+    font-weight:600 !important;
+    line-height:1 !important;
+    color:#5A717E !important;
+    margin:0 2px 0 0 !important;
+    padding:0 !important;
+   }
+   .hf-premissas-body .entrada-cenario .passos{
+    display:inline-flex !important;
+    flex-direction:column !important;
+    align-items:center !important;
+    justify-content:center !important;
+    position:static !important;
+    width:18px !important;
+    min-width:18px !important;
+    height:22px !important;
+    min-height:0 !important;
+    gap:1px !important;
+    margin:0 !important;
+    padding:0 !important;
+    border:0 !important;
+    flex:none !important;
+    overflow:visible !important;
+   }
+   .hf-premissas-body .entrada-cenario .passos button{
+    display:inline-flex !important;
+    align-items:center !important;
+    justify-content:center !important;
+    position:static !important;
+    width:18px !important;
+    min-width:0 !important;
+    max-width:18px !important;
+    height:10px !important;
+    min-height:0 !important;
+    max-height:10px !important;
+    margin:0 !important;
+    padding:0 !important;
+    border:0 !important;
+    border-radius:3px !important;
+    background:transparent !important;
+    box-shadow:none !important;
+    color:#5A717E !important;
+    font-size:8px !important;
+    line-height:1 !important;
+    cursor:pointer !important;
+    pointer-events:auto !important;
+    flex:none !important;
+    transition:color .12s ease, background .12s ease;
+   }
+   .hf-premissas-body .entrada-cenario .passos button:hover:not(:disabled){
+    background:#E6F6F4 !important;
+    color:#0D8576 !important;
+   }
+   .hf-premissas-body .entrada-cenario .passos button:disabled{
+    opacity:.35;
+    cursor:not-allowed !important;
+   }
+   .hf-premissas-body .hf-slider-wrap{
+    display:none !important;
+   }
+   /* Rodapé limpo — zero linhas horizontais acima de Restaurar padrão */
+   #hfPremissasModal .hf-premissas-foot{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    padding:6px 14px 9px !important;
+    border:0 !important;
+    border-top:0 !important;
+    background:#FFFFFF !important;
+    box-shadow:none !important;
+   }
+   #hfPremissasModal .hf-premissas-foot .acoes-cenario{
+    display:flex !important;
+    align-items:center !important;
+    gap:8px !important;
+    margin:0 !important;
+    padding:0 !important;
+    border:0 !important;
+    border-top:0 !important;
+    background:transparent !important;
+    box-shadow:none !important;
+    min-width:0;
+   }
+   #hfPremissasModal .hf-premissas-foot #reset{
+    min-height:24px !important;
+    height:24px !important;
+    padding:0 2px !important;
+    margin:0 !important;
+    border:0 !important;
+    border-radius:5px;
+    background:transparent !important;
+    box-shadow:none !important;
+    color:#5A717E;
+    font-size:.73rem;
+    font-weight:620;
+    cursor:pointer;
+    transition:color .14s ease;
+   }
+   #hfPremissasModal .hf-premissas-foot #reset:hover{
+    color:#B84A27;
+   }
+   #hfPremissasModal .hf-premissas-foot #status{
+    font-size:.7rem;
+    font-weight:600;
+    color:#0D8576;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    max-width:155px;
+   }
+   #hfPremissasModal .hf-premissas-foot #hfPremissasAplicarBtn{
+    min-height:27px !important;
+    height:27px !important;
+    padding:0 13px !important;
+    border-radius:7px;
+    font-size:.75rem;
+    background:#0D8576;
+    border-color:#0D8576;
+   }
+   #hfPremissasModal .hf-premissas-foot #hfPremissasAplicarBtn:hover{
+    background:#0A6E61;
+    border-color:#0A6E61;
+   }
+   @media (max-width:420px){
+    .hf-prem-block-inline{
+     flex-wrap:wrap;
+    }
    }
 
    /* === BLOCOS EDITORIAIS ABERTOS DOS CAPÍTULOS (FUNDO BRANCO CONTÍNUO) === */
@@ -349,8 +700,8 @@
     letter-spacing:-.015em;
     color:#0F1F2D;
    }
-   .hf-ed-headline .is-gain{color:#007F73;}
-   .hf-ed-headline .is-loss{color:#B84A27;}
+   .hf-ed-headline .is-gain{color:#008A5B;}
+   .hf-ed-headline .is-loss{color:#D94624;}
    .hf-ed-headline .is-neutral{color:#007F73;}
    .hf-ed-prose-cols{
     display:grid;
@@ -359,7 +710,7 @@
    }
    .hf-ed-prose-item{
     min-width:0;
-    padding:0 18px;
+    padding:0 16px;
     border-left:1px solid #EEF3F6;
    }
    .hf-ed-prose-item:first-child{
@@ -371,21 +722,57 @@
    }
    .hf-ed-prose-kicker{
     display:block;
-    margin:0 0 5px;
-    font-size:.71rem;
-    font-weight:760;
-    line-height:1.25;
+    margin:0 0 4px;
+    font-size:.69rem;
+    font-weight:750;
+    line-height:1.2;
     text-transform:uppercase;
     letter-spacing:.06em;
-    color:#007F73;
+    color:#0F766E;
    }
    .hf-ed-prose{
     margin:0;
-    font-size:14px;
+    font-size:13px;
     font-weight:400;
+    line-height:1.48;
+    color:#475569;
+    text-align:left;
+   }
+   .hf-ed-analise-detalhes{
+    margin-top:10px;
+   }
+   .hf-ed-analise-detalhes > summary{
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    list-style:none;
+    cursor:pointer;
+    font-family:'Inter',sans-serif;
+    font-size:.76rem;
+    font-weight:600;
+    color:#0F766E;
+    padding:2px 0;
+   }
+   .hf-ed-analise-detalhes > summary::-webkit-details-marker{display:none;}
+   .hf-ed-analise-detalhes > summary::after{
+    content:'▾';
+    font-size:.75rem;
+    transition:transform .16s ease;
+   }
+   .hf-ed-analise-detalhes[open] > summary::after{
+    transform:rotate(180deg);
+   }
+   .hf-ed-analise-full{
+    margin-top:10px;
+    padding:12px 14px;
+    background:#F8FAFC;
+    border:1px solid #E8EFF3;
+    border-radius:8px;
+   }
+   .hf-ed-analise-full .hf-ed-prose{
+    font-size:13.5px;
     line-height:1.58;
     color:#2E4654;
-    text-align:left;
    }
    .hf-ed-ch1-bottom{
     display:grid;
@@ -393,37 +780,87 @@
     gap:0;
     align-items:stretch;
    }
+   /* Tabela resumida 2026–2033 abaixo do gráfico + link Consultar valores anuais */
+   .hf-ed-ch1-table-wrap{
+    margin-top:12px;
+    background:#FFFFFF;
+    overflow-x:auto;
+   }
+   .hf-ed-ch1-mini-tbl{
+    width:100%;
+    border-collapse:collapse;
+    font-family:'Inter',sans-serif;
+    font-size:.74rem;
+    font-variant-numeric:tabular-nums;
+    color:#102C3A;
+    background:#FFFFFF;
+   }
+   .hf-ed-ch1-mini-tbl th{
+    padding:6px 8px;
+    font-weight:600;
+    font-size:.71rem;
+    color:#526A78;
+    text-align:right;
+    border-bottom:1.5px solid #DCE5EB;
+    white-space:nowrap;
+   }
+   .hf-ed-ch1-mini-tbl th:first-child,
+   .hf-ed-ch1-mini-tbl td:first-child{
+    text-align:left;
+    padding-left:2px;
+    font-weight:600;
+    color:#102C3A;
+   }
+   .hf-ed-ch1-mini-tbl td{
+    padding:5px 8px;
+    text-align:right;
+    border-bottom:1px solid #EEF3F6;
+    white-space:nowrap;
+   }
+   .hf-ed-ch1-mini-tbl td.is-total{
+    font-weight:600;
+    color:#102C3A;
+   }
+   .hf-ed-ch1-mini-tbl tr.is-marco td{
+    background:#F8FBFC;
+   }
    .hf-ed-ch1-foot{
-    display:grid;
-    grid-template-columns:minmax(0,2fr) minmax(0,1fr);
-    gap:0;
-    align-items:start;
-    margin-top:4px;
-    padding-top:8px;
-    border-top:1px solid #EEF3F6;
-   }
-   .hf-ed-ch1-foot-left{
-    padding-right:24px;
-    min-width:0;
-   }
-   .hf-ed-ch1-foot-right{
-    padding-left:24px;
-    min-width:0;
     display:flex;
     align-items:center;
     justify-content:flex-start;
+    margin-top:8px;
+    padding-top:2px;
+    border-top:0;
+   }
+   .hf-ed-valores-link{
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+    padding:2px 0;
+    border:0;
+    background:transparent;
+    font-family:'Inter',sans-serif;
+    font-size:.79rem;
+    font-weight:600;
+    color:#007F73;
+    text-decoration:underline;
+    text-underline-offset:3px;
+    cursor:pointer;
+   }
+   .hf-ed-valores-link:hover{
+    color:#005F56;
    }
 
-   /* Coluna Esquerda (66%): Gráfico aberto sem caixa/borda/sombra */
+   /* Coluna Esquerda (66%): Gráfico Impostos sobre Consumo aberto em fundo branco puro, sem caixa nem borda */
    .hf-ed-ch1-chart{
     display:flex;
     flex-direction:column;
     min-width:0;
-    background:transparent;
+    background:#FFFFFF;
     border:0;
     border-right:1px solid #EEF3F6;
     border-radius:0;
-    padding:0 24px 0 0;
+    padding:0 14px 0 0;
     box-shadow:none;
    }
    .hf-ed-chart-head{
@@ -432,60 +869,57 @@
     align-items:center;
     justify-content:space-between;
     gap:8px 14px;
-    padding-bottom:9px;
-    margin-bottom:7px;
-    border-bottom:1px solid #EEF3F6;
-   }
-   .hf-ed-chart-title-wrap{
-    display:flex;
-    flex-direction:column;
-    gap:2px;
-    min-width:0;
-   }
-   .hf-ed-chart-title{
-    font-size:.98rem;
-    font-weight:800;
-    letter-spacing:-.015em;
-    color:#0F1F2D;
-   }
-   .hf-ed-chart-unit{
-    font-size:.74rem;
-    font-weight:550;
-    color:var(--ed-muted);
+    padding:0 0 8px;
+    margin-bottom:4px;
+    background:#FFFFFF;
+    border:0;
+    border-radius:0;
+    box-shadow:none;
    }
    .hf-ed-chart-tools{
     display:flex;
     flex-wrap:wrap;
     align-items:center;
-    gap:7px;
+    gap:6px;
+    flex:0 0 auto;
+    margin-left:auto;
    }
    .hf-ed-ch1-chart .hf-ed-seg{
     background:#F3F6F8;
     border:0;
-    border-radius:8px;
-    padding:3px;
+    border-radius:7px;
+    padding:2px;
    }
    .hf-ed-ch1-chart .hf-ed-seg-btn{
-    min-height:27px;
-    padding:4px 10px;
-    font-size:.75rem;
-    font-weight:700;
-    color:#48606E;
+    font-family:'Inter',sans-serif;
+    min-height:25px;
+    padding:3px 9px;
+    font-size:.72rem;
+    font-weight:500;
+    color:#526A78;
+    border-radius:5px;
+    box-shadow:none;
+   }
+   .hf-ed-ch1-chart .hf-ed-seg-btn:hover{
+    background:#E8EFF3;
+    color:#102C3A;
    }
    .hf-ed-ch1-chart .hf-ed-seg-btn.is-active{
     background:#FFFFFF;
-    color:#0F1F2D;
-    box-shadow:0 1px 3px rgba(15,31,45,.12);
+    color:#102C3A;
+    font-weight:600;
+    box-shadow:0 1px 2px rgba(16,44,58,.12);
    }
    .hf-ed-ch1-legend{
     display:flex;
     flex-wrap:wrap;
     align-items:center;
-    gap:8px 18px;
-    margin:0 0 4px;
-    font-size:.77rem;
-    font-weight:400;
-    color:#2E4654;
+    gap:6px 14px;
+    margin:2px 0 6px;
+    font-family:'Inter',sans-serif;
+    font-size:.73rem;
+    font-weight:500;
+    color:#475569;
    }
    .hf-ed-ch1-leg-item{
     display:inline-flex;
@@ -497,31 +931,56 @@
     width:17px;
     height:3px;
     border-radius:2px;
-    background:#B84A27;
+    background:#0C1530;
    }
    .hf-ed-ch1-leg-item i.is-dashed{
     display:inline-block;
     width:17px;
     height:0;
-    border-top:2.5px dashed #64748B;
+    border-top:2.5px dashed #5E4B3C;
+   }
+   .hf-ed-ch1-leg-item i.is-swatch{
+    display:inline-block;
+    width:11px;
+    height:11px;
+    border-radius:2px;
+    opacity:.88;
    }
    .hf-ed-ch1-leg-item i.is-area{
     display:inline-block;
     width:12px;
     height:10px;
     border-radius:2px;
-    background:#F6DCD3;
-    border:1px solid #DFB2A1;
+    background:#FCECE8;
+    border:1px solid #E3D5BE;
    }
    .hf-ed-svg-slot{
     width:100%;
     padding:0;
-    margin-top:auto;
+    margin:0;
+    background:#FFFFFF;
+    border:0;
+    border-radius:0;
+    box-shadow:none;
    }
    .hf-ed-svg-slot svg{
     width:100%;
     height:auto;
     display:block;
+    background:#FFFFFF;
+   }
+   /* Garante paridade de tamanho dos rótulos dos eixos com #ibsMunSvgVal sem override do app.css */
+   #projecao #hfEdSvgSlot svg text.hf-ed-axis-tick{
+    font-family:'Inter',sans-serif !important;
+    font-size:var(--hf-axis-fs, 9.5px) !important;
+   }
+   #projecao #hfEdSvgSlot svg text.hf-ed-axis-sub{
+    font-family:'Inter',sans-serif !important;
+    font-size:var(--hf-axis-sub-fs, 8.2px) !important;
+   }
+   #projecao #hfEdSvgSlot svg text.hf-ed-axis-tag{
+    font-family:'Raleway',sans-serif !important;
+    font-size:8.5px !important;
    }
 
    /* Gaveta recolhível para decomposição de séries individuais (sem contornos e sem quadrados de checkbox) */
@@ -616,8 +1075,8 @@
    .hf-ed-ch1-side{
     display:flex;
     flex-direction:column;
-    justify-content:space-between;
-    padding-left:24px;
+    justify-content:flex-start;
+    padding-left:18px;
     min-width:0;
    }
    .hf-ed-kpi-stack{
@@ -632,7 +1091,7 @@
     margin:0;
    }
    .hf-ed-kpi-block.is-gain-accent{
-    border-left-color:#9AC9C3;
+    border-left-color:#008A5B;
    }
    .hf-ed-kpi-block.is-navy{
     border-left-color:#CBD6DD;
@@ -665,8 +1124,8 @@
     white-space:nowrap;
    }
    .hf-ed-kpi-pill.is-gain{
-    background:#EDF7F5;
-    color:#1E6F66;
+    background:#E2F5EE;
+    color:#00603F;
    }
    .hf-ed-kpi-pill.is-neutral{
     background:#F1F5F7;
@@ -708,7 +1167,7 @@
     width:100%;
     height:4px;
     border-radius:999px;
-    background:#EEF2F5;
+    background:#F9F4EB;
     overflow:hidden;
     margin-top:3px;
    }
@@ -717,10 +1176,13 @@
     border-radius:999px;
     transition:width .25s ease;
    }
-   /* Barra seletora de horizonte alinhada ao centro vertical dos números do eixo X (y≈265/296 => 31px da base; metade do slider 8px => padding-bottom: 23px) */
+   /* Barra seletora de horizonte posicionada acima do gráfico, à esquerda dos botões */
    .hf-ed-hor-compact{
-    margin-top:auto;
-    padding:8px 0 23px;
+    margin:0;
+    padding:0;
+    flex:1 1 200px;
+    min-width:170px;
+    max-width:270px;
     display:flex;
     flex-direction:column;
     gap:4px;
@@ -731,7 +1193,7 @@
     justify-content:space-between;
    }
    .hf-ed-hor-compact-head label{
-    font-size:.77rem;
+    font-size:.75rem;
     font-weight:500;
     color:#536B78;
     display:inline-flex;
@@ -742,8 +1204,6 @@
    }
    .hf-ed-hor-compact-head strong{
     font-weight:600;
-   }
-   .hf-ed-hor-compact-head strong{
     color:#0F1F2D;
     font-variant-numeric:tabular-nums;
    }
@@ -799,7 +1259,8 @@
      padding-top:14px;
     }
     .hf-ed-hor-compact{
-     padding-bottom:8px;
+     max-width:none;
+     padding-bottom:2px;
     }
     .hf-ed-ch1-foot-left,
     .hf-ed-ch1-foot-right{
@@ -1359,7 +1820,7 @@
     vertical-align:middle;
    }
 
-   /* Tooltip flutuante limpo */
+   /* Tooltip escuro translúcido com backdrop-filter (@editorial_fiscal) */
    .hf-tooltip{
     position:fixed;
     z-index:120;
@@ -1367,20 +1828,33 @@
     opacity:0;
     transform:translateY(4px);
     transition:opacity .12s ease, transform .12s ease;
-    background:var(--ed-navy);
-    color:#F3FAFC;
+    font-family:'Inter',sans-serif;
+    font-weight:400;
+    background:rgba(12,21,48,.94);
+    backdrop-filter:blur(10px);
+    -webkit-backdrop-filter:blur(10px);
+    border:1px solid rgba(227,213,190,.28);
+    color:#F9F4EB;
     padding:10px 13px;
-    border-radius:10px;
-    font-size:.79rem;
-    min-width:195px;
-    box-shadow:0 12px 28px rgba(15,31,45,.28);
+    border-radius:8px;
+    font-size:.78rem;
+    min-width:225px;
+    max-width:330px;
+    box-shadow:0 8px 20px rgba(12,21,48,.18);
    }
    .hf-tooltip.is-visible{opacity:1;transform:translateY(0);}
-   .hf-tooltip-ano{font-weight:750;margin-bottom:5px;color:#89E0D4;font-size:.82rem;}
-   .hf-tooltip-row{display:flex;justify-content:space-between;gap:14px;margin:2px 0;}
-   .hf-tooltip-row span{color:#B8CDD8;}
-   .hf-tooltip-diff{margin-top:6px;padding-top:5px;border-top:1px solid rgba(255,255,255,.14);font-weight:700;color:#6EE7B7;}
-   .hf-tooltip-diff.is-loss{color:#FDA4AF;}
+   .hf-tooltip-ano{font-family:'Raleway',sans-serif;font-weight:700;margin-bottom:6px;color:#E6C280;font-size:.82rem;}
+   .hf-tooltip-row{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:3px 0;}
+   .hf-tooltip-row span{display:inline-flex;align-items:center;gap:6px;color:#E3D5BE;min-width:0;}
+   .hf-tooltip-row b{white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums;}
+   .hf-tooltip-dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;}
+   .hf-tooltip-dot.is-dash{width:11px;height:0;border-radius:0;border-top:2px dashed currentColor;background:transparent !important;}
+   .hf-tooltip-dot.is-swatch{width:9px;height:9px;border-radius:2px;}
+   .hf-tooltip-row.is-layer{padding-left:8px;font-size:.76rem;}
+   .hf-tooltip-row.is-layer span{color:#E3D5BE;}
+   .hf-tooltip-row.is-layer b small{opacity:.72;font-weight:400;margin-left:3px;}
+   .hf-tooltip-diff{margin-top:6px;padding-top:5px;border-top:1px solid rgba(227,213,190,.22);font-weight:600;color:#E2F5EE;}
+   .hf-tooltip-diff.is-loss{color:#E6C280;}
 
 
    /* === Capítulo 4 · Comparação entre Municípios (Design Analítico Limpo) === */
@@ -1611,17 +2085,17 @@
     max-width:260px;
     padding:9px 12px;
     border-radius:10px;
-    background:rgba(15,31,45,.96);
-    color:#F3FAFC;
+    background:rgba(12,21,48,.95);
+    color:#F9F4EB;
     font-size:.77rem;
-    box-shadow:0 12px 26px rgba(15,31,45,.26);
+    box-shadow:0 12px 26px rgba(12,21,48,.26);
    }
    .cmp-tooltip-yr{
     display:flex;
     justify-content:space-between;
     gap:10px;
     font-weight:750;
-    color:#89E0D4;
+    color:#E6C280;
     padding-bottom:4px;
     margin-bottom:5px;
     border-bottom:1px solid rgba(255,255,255,.14);
@@ -1633,14 +2107,14 @@
     gap:10px;
     margin:3px 0;
    }
-   .cmp-tooltip-name{display:inline-flex;align-items:center;gap:6px;color:#E2EEF2;}
+   .cmp-tooltip-name{display:inline-flex;align-items:center;gap:6px;color:#E3D5BE;}
    .cmp-tooltip-dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;}
    .cmp-tooltip-hint{
     margin-top:6px;
     padding-top:5px;
     border-top:1px solid rgba(255,255,255,.12);
     font-size:.7rem;
-    color:#B8CDD8;
+    color:#E3D5BE;
    }
    .cmp-horizon-bar{
     margin-top:8px;
@@ -1802,7 +2276,7 @@
    .cmp-city-name{font-weight:660;color:var(--ed-navy);}
    .cmp-city-pop{font-size:.72rem;color:var(--ed-muted);}
    .cmp-bar-cell{display:inline-flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:108px;}
-   .cmp-micro-track{width:100px;height:5px;border-radius:999px;background:#EAF0F3;overflow:hidden;}
+   .cmp-micro-track{width:100px;height:5px;border-radius:999px;background:#F9F4EB;overflow:hidden;}
    .cmp-micro-fill{height:100%;border-radius:999px;}
    .cmp-pill{
     display:inline-flex;
@@ -1814,8 +2288,8 @@
     font-variant-numeric:tabular-nums;
     white-space:nowrap;
    }
-   .cmp-pill.is-gain{background:#E4F5EE;color:#0F7A54;}
-   .cmp-pill.is-loss{background:#FCEEE8;color:#B84A27;}
+   .cmp-pill.is-gain{background:#E2F5EE;color:#00603F;}
+   .cmp-pill.is-loss{background:#FCECE8;color:#D94624;}
    .cmp-pill.is-neutral{background:#EDF2F5;color:#526775;}
 
    /* Responsividade iPad & Mobile */
@@ -1967,7 +2441,8 @@
     const partes = [
      document.getElementById('modoValores')?.value || '',
      document.getElementById('modoPopulacao')?.value || '',
-     document.getElementById('baseDestino')?.value || ''
+     document.getElementById('baseDestino')?.value || '',
+     document.getElementById('modoCrescimentoNacional')?.value || 'constante'
     ];
     document.querySelectorAll('input[data-param]').forEach(inp => {
      const num = parseFloat(String(inp.value || '').trim().replace(',', '.'));
@@ -2027,15 +2502,12 @@
     modal.innerHTML = `
      <div class="modal-card hf-premissas-card">
       <div class="hf-premissas-head">
-       <div>
-        <h3 id="hfPremissasTitulo">Premissas da Projeção</h3>
-        <small>Ajuste taxas e participação no destino — qualquer alteração recalcula automaticamente todas as abas do site.</small>
-       </div>
+       <span id="hfPremissasTitulo" class="hf-premissas-title" role="heading" aria-level="3" style="color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;opacity:1 !important;display:block !important;">Premissas da Projeção</span>
        <button type="button" class="hf-modal-serie-close" id="hfPremissasFecharX" aria-label="Fechar janela de premissas">×</button>
       </div>
       <div class="hf-premissas-body" id="hfPremissasBody"></div>
       <div class="hf-premissas-foot">
-       <button type="button" class="hf-ed-btn is-primary" id="hfPremissasAplicarBtn">Aplicar e fechar</button>
+       <button type="button" class="hf-ed-btn is-primary" id="hfPremissasAplicarBtn">Aplicar</button>
       </div>
      </div>`;
     document.body.appendChild(modal);
@@ -2043,6 +2515,12 @@
     const paramsInner = ajustarCenario.querySelector('.parametros');
     const modalBody = document.getElementById('hfPremissasBody');
     if(paramsInner && modalBody) modalBody.appendChild(paramsInner);
+    const acoesRow = modalBody?.querySelector('.acoes-cenario');
+    const modalFoot = modal.querySelector('.hf-premissas-foot');
+    const aplicarBtn = document.getElementById('hfPremissasAplicarBtn');
+    if(acoesRow && modalFoot && aplicarBtn){
+     modalFoot.insertBefore(acoesRow, aplicarBtn);
+    }
     ajustarCenario.classList.add('hf-legacy-hidden');
 
     let assinaturaAoAbrir = '';
@@ -2052,14 +2530,90 @@
      });
     };
 
+    const modalCard = modal.querySelector('.hf-premissas-card');
+    const modalHead = modal.querySelector('.hf-premissas-head');
+
+    const sincronizarCorCabecalhoSite = () => {
+     const topHdr = document.getElementById('hfTopHeader') || document.querySelector('.topbar');
+     if(!topHdr || !modalHead) return;
+     const cs = getComputedStyle(topHdr);
+     if(cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent'){
+      modalHead.style.setProperty('background-color', cs.backgroundColor, 'important');
+     }
+     if(cs.backgroundImage && cs.backgroundImage !== 'none'){
+      modalHead.style.setProperty('background-image', cs.backgroundImage, 'important');
+     } else {
+      modalHead.style.setProperty('background-image', 'none', 'important');
+     }
+    };
+
+    // Movimentação livre da janela pela área do browser arrastando o cabeçalho
+    let arrastando = false, moveuArraste = false, dragStartX = 0, dragStartY = 0, cardStartL = 0, cardStartT = 0;
+    const limitarPosicaoCard = () => {
+     if(!modalCard || modalCard.style.position !== 'fixed') return;
+     const r = modalCard.getBoundingClientRect();
+     const maxL = Math.max(8, window.innerWidth - r.width - 8);
+     const maxT = Math.max(8, window.innerHeight - 40);
+     const curL = parseFloat(modalCard.style.left) || r.left;
+     const curT = parseFloat(modalCard.style.top) || r.top;
+     modalCard.style.left = Math.min(maxL, Math.max(8, curL)) + 'px';
+     modalCard.style.top = Math.min(maxT, Math.max(8, curT)) + 'px';
+    };
+    if(modalHead && modalCard){
+     modalHead.addEventListener('pointerdown', e => {
+      if(e.button !== 0 && e.pointerType === 'mouse') return;
+      if(e.target.closest('button')) return;
+      const r = modalCard.getBoundingClientRect();
+      modalCard.style.position = 'fixed';
+      modalCard.style.margin = '0';
+      modalCard.style.left = r.left + 'px';
+      modalCard.style.top = r.top + 'px';
+      modalCard.style.transform = 'none';
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      cardStartL = r.left;
+      cardStartT = r.top;
+      arrastando = true;
+      moveuArraste = false;
+      modalHead.classList.add('is-dragging');
+      try { modalHead.setPointerCapture(e.pointerId); } catch(_){}
+      e.preventDefault();
+     });
+     modalHead.addEventListener('pointermove', e => {
+      if(!arrastando) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      if(Math.abs(dx) > 2 || Math.abs(dy) > 2) moveuArraste = true;
+      const w = modalCard.offsetWidth || 385;
+      const maxL = Math.max(8, window.innerWidth - w - 8);
+      const maxT = Math.max(8, window.innerHeight - 40);
+      modalCard.style.left = Math.min(maxL, Math.max(8, cardStartL + dx)) + 'px';
+      modalCard.style.top = Math.min(maxT, Math.max(8, cardStartT + dy)) + 'px';
+     });
+     const encerrarArraste = e => {
+      if(!arrastando) return;
+      arrastando = false;
+      modalHead.classList.remove('is-dragging');
+      try { modalHead.releasePointerCapture(e.pointerId); } catch(_){}
+      if(moveuArraste){
+       setTimeout(() => { moveuArraste = false; }, 60);
+      }
+     };
+     modalHead.addEventListener('pointerup', encerrarArraste);
+     modalHead.addEventListener('pointercancel', encerrarArraste);
+     window.addEventListener('resize', limitarPosicaoCard);
+    }
+
     const abrirPremissas = () => {
      if(window.hfProjState?.categoria !== 'projetado'){
       window.hfProjApi?.setCategoria?.('projetado');
      }
      window.hfProjApi?.sincronizarUiDestino?.();
      syncSlidersFromInputs();
+     sincronizarCorCabecalhoSite();
      assinaturaAoAbrir = assinaturaPremissasAtual();
      modal.classList.add('open');
+     limitarPosicaoCard();
      setExpandedPremissas(true);
     };
 
@@ -2078,6 +2632,7 @@
     document.getElementById('hfPremissasFecharX').addEventListener('click', () => fecharPremissas(true));
     document.getElementById('hfPremissasAplicarBtn').addEventListener('click', () => fecharPremissas(false));
     modal.addEventListener('click', e => {
+     if(moveuArraste) return;
      if(e.target === modal) fecharPremissas(true);
     });
     document.addEventListener('keydown', e => {
@@ -2135,26 +2690,45 @@
      <h3 class="hf-ed-headline" id="hfEdHeadline">Calculando projeção fiscal…</h3>
      <div class="hf-ed-prose-cols">
       <div class="hf-ed-prose-item">
-       <span class="hf-ed-prose-kicker">Até 2033 · Extinção de ISS e ICMS</span>
-       <p class="hf-ed-prose" id="hfEdParagrafo1"></p>
+       <span class="hf-ed-prose-kicker">Até 2033 · Extinção</span>
+       <p class="hf-ed-prose" id="hfEdResumo1"></p>
       </div>
       <div class="hf-ed-prose-item">
-       <span class="hf-ed-prose-kicker">Tendência até 2040 · Transição</span>
-       <p class="hf-ed-prose" id="hfEdParagrafo2"></p>
+       <span class="hf-ed-prose-kicker">2034–2040 · Transição</span>
+       <p class="hf-ed-prose" id="hfEdResumo2"></p>
       </div>
       <div class="hf-ed-prose-item">
-       <span class="hf-ed-prose-kicker">Após 2040 · Horizonte estrutural</span>
-       <p class="hf-ed-prose" id="hfEdParagrafo3"></p>
+       <span class="hf-ed-prose-kicker">Após 2040 · Longo prazo</span>
+       <p class="hf-ed-prose" id="hfEdResumo3"></p>
       </div>
      </div>
+     <details class="hf-ed-analise-detalhes" id="hfEdAnaliseDetalhes">
+      <summary>Ler análise completa</summary>
+      <div class="hf-ed-analise-full hf-ed-prose-cols">
+       <div class="hf-ed-prose-item">
+        <span class="hf-ed-prose-kicker">Até 2033 · Extinção de ISS e ICMS</span>
+        <p class="hf-ed-prose" id="hfEdParagrafo1"></p>
+       </div>
+       <div class="hf-ed-prose-item">
+        <span class="hf-ed-prose-kicker">Tendência até 2040 · Transição</span>
+        <p class="hf-ed-prose" id="hfEdParagrafo2"></p>
+       </div>
+       <div class="hf-ed-prose-item">
+        <span class="hf-ed-prose-kicker">Após 2040 · Horizonte estrutural</span>
+        <p class="hf-ed-prose" id="hfEdParagrafo3"></p>
+       </div>
+      </div>
+     </details>
     </div>
 
     <div class="hf-ed-ch1-bottom">
      <div class="hf-ed-ch1-chart">
       <div class="hf-ed-chart-head">
-       <div class="hf-ed-chart-title-wrap">
-        <span class="hf-ed-chart-title">Horizonte Fiscal · Impostos sobre Consumo</span>
-        <span class="hf-ed-chart-unit" id="hfEdChartUnitSub">R$ milhões · valores reais de dez/2026</span>
+       <div class="hf-ed-hor-compact" role="region" aria-label="Horizonte de visualização do gráfico">
+        <div class="hf-ed-hor-compact-head">
+         <label for="hfEdHorSlider">Horizonte: até <strong id="hfEdHorVal">2033</strong></label>
+        </div>
+        <input id="hfEdHorSlider" class="cmp-slider" type="range" min="2026" max="2100" value="2033" step="1" aria-label="Ano limite do gráfico Impostos sobre Consumo">
        </div>
        <div class="hf-ed-chart-tools">
         <div class="hf-ed-seg" role="group" aria-label="Base monetária" id="hfEdSegModoValor">
@@ -2168,17 +2742,11 @@
        </div>
       </div>
 
-      <div class="hf-ed-ch1-legend" id="hfEdCh1Legend" aria-label="Legenda do gráfico">
-       <span class="hf-ed-ch1-leg-item"><i class="is-solid" id="hfEdLegComLine"></i>Com reforma</span>
-       <span class="hf-ed-ch1-leg-item"><i class="is-dashed"></i><span id="hfEdLegSemTxt">Sem reforma (até 2100)</span></span>
-       <span class="hf-ed-ch1-leg-item"><i class="is-area" id="hfEdLegDiffChip"></i>Diferença acumulada</span>
-      </div>
-
       <div class="hf-ed-svg-slot" id="hfEdSvgSlot"></div>
       <div id="hfEdHiddenMetaSlot" hidden aria-hidden="true"></div>
      </div>
 
-     <aside class="hf-ed-ch1-side" aria-label="Indicadores-chave e horizonte da transição">
+     <aside class="hf-ed-ch1-side" aria-label="Indicadores-chave da transição">
       <div class="hf-ed-kpi-stack">
        <div class="hf-ed-kpi-block" id="hfEdKpiBlock1">
         <div class="hf-ed-kpi-top">
@@ -2189,11 +2757,11 @@
         <div class="hf-ed-mb-list">
          <div>
           <div class="hf-ed-mb-row"><span>Sem reforma (2033)</span><b id="hfEdSem33Val">—</b></div>
-          <div class="hf-ed-mb-track"><div class="hf-ed-mb-fill" id="hfEdSem33Bar" style="width:100%;background:#94A3B8;"></div></div>
+          <div class="hf-ed-mb-track"><div class="hf-ed-mb-fill" id="hfEdSem33Bar" style="width:100%;background:#C48B58;"></div></div>
          </div>
          <div>
           <div class="hf-ed-mb-row"><span>Com reforma (2033)</span><b id="hfEdCom33Val">—</b></div>
-          <div class="hf-ed-mb-track"><div class="hf-ed-mb-fill" id="hfEdCom33Bar" style="width:92%;background:#C47B63;"></div></div>
+          <div class="hf-ed-mb-track"><div class="hf-ed-mb-fill" id="hfEdCom33Bar" style="width:92%;background:#D94624;"></div></div>
          </div>
         </div>
        </div>
@@ -2207,45 +2775,39 @@
         <div class="hf-ed-mb-list">
          <div>
           <div class="hf-ed-mb-row"><span>Base pré-transição (2028)</span><b id="hfEdPart28Val">—</b></div>
-          <div class="hf-ed-mb-track"><div class="hf-ed-mb-fill" id="hfEdPart28Bar" style="width:100%;background:#94A3B8;"></div></div>
+          <div class="hf-ed-mb-track"><div class="hf-ed-mb-fill" id="hfEdPart28Bar" style="width:100%;background:#C48B58;"></div></div>
          </div>
          <div>
           <div class="hf-ed-mb-row"><span id="hfEdPartFimRowLbl">Horizonte exibido (2033)</span><b id="hfEdPartFimVal">—</b></div>
-          <div class="hf-ed-mb-track"><div class="hf-ed-mb-fill" id="hfEdPartFimBar" style="width:88%;background:#C47B63;"></div></div>
+          <div class="hf-ed-mb-track"><div class="hf-ed-mb-fill" id="hfEdPartFimBar" style="width:88%;background:#D94624;"></div></div>
          </div>
         </div>
        </div>
-      </div>
-
-      <div class="hf-ed-hor-compact" role="region" aria-label="Horizonte de visualização do gráfico">
-       <div class="hf-ed-hor-compact-head">
-        <label for="hfEdHorSlider">Horizonte: até <strong id="hfEdHorVal">2033</strong></label>
-       </div>
-       <input id="hfEdHorSlider" class="cmp-slider" type="range" min="2026" max="2100" value="2033" step="1" aria-label="Ano limite do gráfico Horizonte Fiscal">
       </div>
      </aside>
     </div>
 
+    <div class="hf-ed-ch1-table-wrap" aria-label="Valores anuais de 2026 a 2033">
+     <table class="hf-ed-ch1-mini-tbl" id="hfEdMiniTbl2633">
+      <thead>
+       <tr>
+        <th>Ano</th>
+        <th>ISS</th>
+        <th>ICMS</th>
+        <th>Transição</th>
+        <th>IBS Mun.</th>
+        <th>IBS Est.</th>
+        <th>Seguro</th>
+        <th>Total com reforma</th>
+        <th>Sem reforma</th>
+       </tr>
+      </thead>
+      <tbody id="hfEdMiniTbl2633Body"></tbody>
+     </table>
+    </div>
+
     <div class="hf-ed-ch1-foot">
-     <div class="hf-ed-ch1-foot-left">
-      <div class="hf-ed-series-drawer">
-       <button type="button" class="hf-ed-series-toggle" id="hfEdSeriesToggle" aria-expanded="false" aria-controls="hfEdSeriesPanel">
-        <span id="hfEdSeriesToggleLbl">▸ Decompor séries no gráfico (ISS, ICMS, Transição, IBS, Seguro)</span>
-        <span class="hf-ed-series-count" id="hfEdSeriesCount">2 de 10 séries ativas</span>
-       </button>
-       <div class="hf-ed-series-direct" id="hfEdSeriesPanel" aria-label="Selecionar séries exibidas no gráfico" hidden>
-        <div class="hf-ed-series-col">
-         <div id="hfEdSlotComReforma"></div>
-        </div>
-        <div class="hf-ed-series-col">
-         <div id="hfEdSlotSemReforma"></div>
-        </div>
-       </div>
-      </div>
-     </div>
-     <div class="hf-ed-ch1-foot-right">
-      <button type="button" class="hf-ed-cta-full" id="hfEdValoresAnuaisBtn">▤ Consultar Valores Anuais (2019–2100)</button>
-     </div>
+     <a href="#valores-anuais" class="hf-ed-valores-link" id="hfEdValoresAnuaisBtn">Consultar valores anuais</a>
     </div>`;
 
    const anchorAfterGate = document.getElementById('hfScenarioDivider') || document.getElementById('hfScenarioGate') || document.getElementById('hfPerfilMunicipio');
@@ -2255,50 +2817,19 @@
     projecao.insertBefore(ch1, projecao.firstChild);
    }
 
-   // Move o SVG real e posiciona as caixas de seleção dentro da gaveta recolhível
+   // Move o SVG real e mantém controles legados ocultos (todas as receitas sempre ativas e empilhadas)
    const svgSlot = document.getElementById('hfEdSvgSlot');
    if(svgGraf && svgSlot) svgSlot.appendChild(svgGraf);
 
-   const slotCom = document.getElementById('hfEdSlotComReforma');
-   const slotSem = document.getElementById('hfEdSlotSemReforma');
    const slotHidden = document.getElementById('hfEdHiddenMetaSlot');
-   const elSeriesCom = document.getElementById('seriesGrafico');
-   const elSeriesSem = document.getElementById('seriesComparacao');
-   if(slotCom && elSeriesCom) slotCom.appendChild(elSeriesCom);
-   if(slotSem && elSeriesSem) slotSem.appendChild(elSeriesSem);
    if(slotHidden){
-    ['resumoAnoGrafico','valoresGrafico','projLegenda'].forEach(id => {
+    ['seriesGrafico','seriesComparacao','resumoAnoGrafico','valoresGrafico','projLegenda'].forEach(id => {
      const node = document.getElementById(id);
      if(node) slotHidden.appendChild(node);
     });
    }
 
    if(projFig) projFig.classList.add('hf-legacy-hidden');
-
-   const atualizarContagemSeries = () => {
-    const panel = document.getElementById('hfEdSeriesPanel');
-    const cntEl = document.getElementById('hfEdSeriesCount');
-    if(!panel || !cntEl) return;
-    const all = panel.querySelectorAll('input[type="checkbox"]');
-    const checked = panel.querySelectorAll('input[type="checkbox"]:checked');
-    cntEl.textContent = `${checked.length} de ${all.length} séries ativas`;
-   };
-   document.getElementById('hfEdSeriesPanel')?.addEventListener('change', atualizarContagemSeries);
-   setTimeout(atualizarContagemSeries, 80);
-
-   const toggleSeriesBtn = document.getElementById('hfEdSeriesToggle');
-   const toggleSeriesLbl = document.getElementById('hfEdSeriesToggleLbl');
-   const seriesPanel = document.getElementById('hfEdSeriesPanel');
-   if(toggleSeriesBtn && seriesPanel){
-    toggleSeriesBtn.addEventListener('click', () => {
-     const aberto = seriesPanel.hidden;
-     seriesPanel.hidden = !aberto;
-     toggleSeriesBtn.setAttribute('aria-expanded', String(aberto));
-     if(toggleSeriesLbl){
-      toggleSeriesLbl.textContent = (aberto ? '▾ ' : '▸ ') + 'Decompor séries no gráfico (ISS, ICMS, Transição, IBS, Seguro)';
-     }
-    });
-   }
 
    const horSlider = document.getElementById('hfEdHorSlider');
    if(horSlider){
@@ -2319,7 +2850,8 @@
     const btn = e.target.closest('[data-hf-escala]');
     if(btn) window.hfProjApi?.setEscala?.(btn.dataset.hfEscala);
    });
-   document.getElementById('hfEdValoresAnuaisBtn').addEventListener('click', () => {
+   document.getElementById('hfEdValoresAnuaisBtn').addEventListener('click', e => {
+    e.preventDefault();
     const tit = document.getElementById('tituloModalSerieAnual');
     if(tit && typeof municipio !== 'undefined'){
      const uf = typeof ufAtiva === 'function' ? ufAtiva() : (municipio.uf || '');
@@ -2339,10 +2871,10 @@
    const ch2 = document.createElement('section');
    ch2.id = 'hfEdCh2Card';
    ch2.className = 'hf-ed-card';
-   ch2.setAttribute('aria-label', 'O funcionamento do motor tributário na arrecadação');
+   ch2.setAttribute('aria-label', 'O motor tributário na arrecadação');
    ch2.innerHTML = `
     <div class="hf-ed-ch2-head">
-     <p class="hf-ed-eyebrow">O funcionamento do motor tributário na arrecadação</p>
+     <p class="hf-ed-eyebrow">O motor tributário na arrecadação</p>
      <span class="hf-ed-ch2-sub" id="hfEdSankeySub">R$ milhões corrigidos até dez/2026</span>
     </div>
     <div class="hf-ed-sankey-layout">
@@ -2394,9 +2926,9 @@
         <span id="hfEdSkResTitle">Receita bruta (2033)</span>
        </div>
        <div class="hf-ed-sk-sum-rows">
-        <div class="hf-ed-sk-sum-row"><span class="hf-ed-sk-sum-lbl"><i style="background:#8D609A"></i>Origem (ISS/ICMS)</span><span class="hf-ed-sk-sum-pct" id="hfEdSkPctOrigem">0,0%</span></div>
-        <div class="hf-ed-sk-sum-row"><span class="hf-ed-sk-sum-lbl"><i style="background:#007F73"></i>Transição (Fundo/Seg.)</span><span class="hf-ed-sk-sum-pct" id="hfEdSkPctTrans">0,0%</span></div>
-        <div class="hf-ed-sk-sum-row"><span class="hf-ed-sk-sum-lbl"><i style="background:#2B83BA"></i>Destino (IBS Mun./Est.)</span><span class="hf-ed-sk-sum-pct" id="hfEdSkPctDest">0,0%</span></div>
+        <div class="hf-ed-sk-sum-row"><span class="hf-ed-sk-sum-lbl"><i style="background:#C48B58"></i>Origem (ISS/ICMS)</span><span class="hf-ed-sk-sum-pct" id="hfEdSkPctOrigem">0,0%</span></div>
+        <div class="hf-ed-sk-sum-row"><span class="hf-ed-sk-sum-lbl"><i style="background:#008A5B"></i>Transição (Fundo/Seg.)</span><span class="hf-ed-sk-sum-pct" id="hfEdSkPctTrans">0,0%</span></div>
+        <div class="hf-ed-sk-sum-row"><span class="hf-ed-sk-sum-lbl"><i style="background:#1D4ED8"></i>Destino (IBS Mun./Est.)</span><span class="hf-ed-sk-sum-pct" id="hfEdSkPctDest">0,0%</span></div>
        </div>
       </div>
      </aside>
@@ -2748,7 +3280,7 @@
    const total = sk.total;
 
    if(!(total > 0) || !pilaresAtivos.length || !compsAtivos.length || !destsAtivos.length){
-    svg.innerHTML = `<text x="410" y="225" text-anchor="middle" fill="#536B78" font-size="14">Composição indisponível para o ano ${comp.ano}.</text>`;
+    svg.innerHTML = `<text x="410" y="225" text-anchor="middle" fill="#5E4B3C" font-size="14">Composição indisponível para o ano ${comp.ano}.</text>`;
     return;
    }
 
@@ -2813,9 +3345,9 @@
 
    const partes = [];
    partes.push(
-    `<text x="${col1X}" y="20" font-size="10.5" font-weight="750" letter-spacing="0.04em" fill="#536B78">1. PILAR DO SISTEMA</text>`,
-    `<text x="${col2X + barW / 2}" y="20" text-anchor="middle" font-size="10.5" font-weight="750" letter-spacing="0.04em" fill="#536B78">2. TRIBUTOS E REPASSES</text>`,
-    `<text x="${col3X + barW}" y="20" text-anchor="end" font-size="10.5" font-weight="750" letter-spacing="0.04em" fill="#536B78">3. DESTINO NO ORÇAMENTO</text>`
+    `<text x="${col1X}" y="20" font-size="10.5" font-weight="750" letter-spacing="0.04em" fill="#5E4B3C">1. PILAR DO SISTEMA</text>`,
+    `<text x="${col2X + barW / 2}" y="20" text-anchor="middle" font-size="10.5" font-weight="750" letter-spacing="0.04em" fill="#5E4B3C">2. TRIBUTOS E REPASSES</text>`,
+    `<text x="${col3X + barW}" y="20" text-anchor="end" font-size="10.5" font-weight="750" letter-spacing="0.04em" fill="#5E4B3C">3. DESTINO NO ORÇAMENTO</text>`
    );
 
    // Faixas Bézier: Coluna 1 -> Coluna 2
@@ -2879,9 +3411,9 @@
     partes.push(
      `<g data-sk-node="pilar:${esc(n.id)}" data-sk-title="${esc(n.nome)} (${esc(n.sub)})" data-sk-val="${esc(n.valFmt)}" data-sk-pct="${esc(fmtPctBR(n.share))}">` +
       `<rect x="${col1X}" y="${n.yTop.toFixed(1)}" width="${barW}" height="${n.h.toFixed(1)}" rx="4" fill="${n.cor}"/>` +
-      `<text x="${col1X + barW + 10}" y="${(ly - 8).toFixed(1)}" font-size="12" font-weight="750" fill="#102C3A">${esc(n.nome)}</text>` +
+      `<text x="${col1X + barW + 10}" y="${(ly - 8).toFixed(1)}" font-size="12" font-weight="750" fill="#0C1530">${esc(n.nome)}</text>` +
       `<text x="${col1X + barW + 10}" y="${(ly + 7).toFixed(1)}" font-size="11.5" font-weight="700" fill="${n.cor}">(${esc(n.sub)})</text>` +
-      `<text x="${col1X + barW + 10}" y="${(ly + 22).toFixed(1)}" font-size="11" font-weight="600" fill="#536B78">${esc(metricTxt)}</text>` +
+      `<text x="${col1X + barW + 10}" y="${(ly + 22).toFixed(1)}" font-size="11" font-weight="600" fill="#5E4B3C">${esc(metricTxt)}</text>` +
      `</g>`
     );
    });
@@ -2892,7 +3424,7 @@
     partes.push(
      `<g data-sk-node="comp:${esc(n.id)}" data-sk-title="${esc(n.nome)}" data-sk-val="${esc(n.valFmt)}" data-sk-pct="${esc(fmtPctBR(n.share))}">` +
       `<rect x="${col2X}" y="${n.yTop.toFixed(1)}" width="${barW}" height="${n.h.toFixed(1)}" rx="4" fill="${n.cor}"/>` +
-      `<text x="${col2X + barW + 9}" y="${(ly + 4).toFixed(1)}" font-size="11.5" font-weight="700" fill="#102C3A">${esc(n.nome)} · ${esc(fmtPctBR(n.share))}</text>` +
+      `<text x="${col2X + barW + 9}" y="${(ly + 4).toFixed(1)}" font-size="11.5" font-weight="700" fill="#0C1530">${esc(n.nome)} · ${esc(fmtPctBR(n.share))}</text>` +
      `</g>`
     );
    });
@@ -2903,9 +3435,9 @@
     const compacto = n.h < 22;
     const metricTxt = isPctOnly ? fmtPctBR(n.share) : `${n.valFmt} (${fmtPctBR(n.share)})`;
     const textoHtml = compacto
-     ? `<text x="${col3X - 9}" y="${(ly + 4).toFixed(1)}" text-anchor="end" font-size="11" font-weight="700" fill="#102C3A">${esc(n.nome)} · ${esc(metricTxt)}</text>`
-     : `<text x="${col3X - 9}" y="${(ly - 4).toFixed(1)}" text-anchor="end" font-size="11.5" font-weight="750" fill="#102C3A">${esc(n.nome)}</text>` +
-       `<text x="${col3X - 9}" y="${(ly + 11).toFixed(1)}" text-anchor="end" font-size="10.8" font-weight="600" fill="#536B78">${esc(metricTxt)}</text>`;
+     ? `<text x="${col3X - 9}" y="${(ly + 4).toFixed(1)}" text-anchor="end" font-size="11" font-weight="700" fill="#0C1530">${esc(n.nome)} · ${esc(metricTxt)}</text>`
+     : `<text x="${col3X - 9}" y="${(ly - 4).toFixed(1)}" text-anchor="end" font-size="11.5" font-weight="750" fill="#0C1530">${esc(n.nome)}</text>` +
+       `<text x="${col3X - 9}" y="${(ly + 11).toFixed(1)}" text-anchor="end" font-size="10.8" font-weight="600" fill="#5E4B3C">${esc(metricTxt)}</text>`;
     partes.push(
      `<g data-sk-node="dest:${esc(n.id)}" data-sk-title="${esc(n.nome)} (${esc(n.sub)})" data-sk-val="${esc(n.valFmt)}" data-sk-pct="${esc(fmtPctBR(n.share))}">` +
       `<rect x="${col3X}" y="${n.yTop.toFixed(1)}" width="${barW}" height="${n.h.toFixed(1)}" rx="4" fill="${n.cor}"/>` +
@@ -3027,47 +3559,96 @@
    tip.setAttribute('aria-hidden', 'true');
    document.body.appendChild(tip);
 
+   const escTip = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
    let raf = 0;
    svgGraf.addEventListener('pointermove', e => {
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => {
-     const ano = document.getElementById('projAno')?.value;
-     const com = document.getElementById('projCom')?.textContent?.trim();
-     const sem = document.getElementById('projSem')?.textContent?.trim();
+     const snap = window.hfProjApi?.getSnapshot?.();
+     const ano = snap?.ano ?? document.getElementById('projAno')?.value;
      const pctEl = document.getElementById('projPercentual');
      const mont = document.getElementById('projMontante')?.textContent?.trim();
-     if(!ano || !com) return;
+     if(!ano) return;
 
      const anoNum = Number(ano);
+     const limSem = window.hfProjState?.categoria === 'base' ? 2100 : 2033;
      const isLoss = pctEl?.dataset?.sinal === 'queda';
-     if(anoNum <= 2026){
-      const sit = anoNum <= 2025 ? 'Realizado' : 'Base 2026';
-      tip.innerHTML = `
-       <div class="hf-tooltip-ano">Ano ${ano} · ${sit}</div>
-       <div class="hf-tooltip-row"><span>ISS + Cota ICMS</span><b>${com}</b></div>`;
-     }else if(anoNum <= (window.hfProjState?.categoria === 'base' ? 2100 : 2033)){
-      tip.innerHTML = `
-       <div class="hf-tooltip-ano">Ano ${ano}</div>
-       <div class="hf-tooltip-row"><span>Com reforma</span><b>${com}</b></div>
-       <div class="hf-tooltip-row"><span>Sem reforma</span><b>${sem}</b></div>
-       <div class="hf-tooltip-diff ${isLoss ? 'is-loss' : ''}">${pctEl?.textContent?.trim() || ''} (${mont || ''})</div>`;
-     }else{
+
+     let itens = Array.isArray(snap?.seriesVisiveis) ? snap.seriesVisiveis : null;
+     if(!itens){
+      const valList = document.getElementById('valoresGrafico');
+      if(valList){
+       itens = Array.from(valList.children).map(div => {
+        const dt = div.querySelector('dt')?.textContent?.trim() || '';
+        const ddVal = div.querySelector('dd .montante, dd .pay')?.textContent?.trim() || div.querySelector('dd')?.textContent?.trim() || '—';
+        const cor = div.style.getPropertyValue('--cor').trim() || '#008A5B';
+        return { campo: '', nome: dt, cor, valor: ddVal !== '—' ? 1 : null, valorFmt: ddVal };
+       });
+      }
+     }
+
+     const validos = (itens || []).filter(it => Number.isFinite(it.valor));
+     if(!validos.length){
+      tip.classList.remove('is-visible');
+      return;
+     }
+
+     const temBruto = validos.some(it => it.campo === 'bruto');
+     const temSem = validos.some(it => it.campo === 'somaSimulada');
+     const linhasExibir = validos.filter(it => !(anoNum <= 2026 && temBruto && it.campo === 'somaSimulada'));
+
+     const tituloAno = anoNum <= 2025
+      ? `Ano ${ano} · Realizado`
+      : anoNum === 2026
+       ? `Ano ${ano} · Base 2026`
+       : anoNum <= limSem
+        ? `Ano ${ano}`
+        : `Ano ${ano} · Projeção IBS`;
+
+     const nomeLinha = it => {
+      if(anoNum <= 2026 && it.campo === 'bruto') return 'Total (ISS + Cota ICMS)';
+      if(it.campo === 'issIntegral') return 'ISS (sem reforma)';
+      if(it.campo === 'icmsIntegral') return 'ICMS cota-parte (sem reforma)';
+      return it.nome;
+     };
+
+     const rowsHtml = linhasExibir.map(it => {
+      const ehDash = it.campo === 'somaSimulada' || String(it.campo || '').endsWith('Integral');
+      const dot = ehDash
+       ? `<i class="hf-tooltip-dot is-dash" style="color:${escTip(it.cor)}"></i>`
+       : it.ehCamada
+        ? `<i class="hf-tooltip-dot is-swatch" style="background:${escTip(it.cor)}"></i>`
+        : `<i class="hf-tooltip-dot" style="background:${escTip(it.cor)}"></i>`;
+      const shareHtml = it.ehCamada && Number.isFinite(it.share) && it.share > 0.0005
+       ? `<small>(${(it.share * 100).toFixed(1).replace('.', ',')}%)</small>`
+       : '';
+      const rowCls = it.ehCamada ? 'hf-tooltip-row is-layer' : 'hf-tooltip-row';
+      return `<div class="${rowCls}"><span>${dot}${escTip(nomeLinha(it))}</span><b>${escTip(it.valorFmt)}${shareHtml}</b></div>`;
+     }).join('');
+
+     let diffHtml = '';
+     if(anoNum > 2026 && anoNum <= limSem && temBruto && temSem){
+      const pctTxt = pctEl?.textContent?.trim() || '';
+      if(pctTxt && pctTxt !== '—'){
+       diffHtml = `<div class="hf-tooltip-diff ${isLoss ? 'is-loss' : ''}">${escTip(pctTxt)} (${escTip(mont || '')})</div>`;
+      }
+     }else if(anoNum > limSem && temBruto){
       const pn = window.hfProjApi?.getParticipacaoNacionalAno?.(anoNum);
       const pnLoss = pn && pn.varPct != null && pn.varPct < -0.002;
-      const pnHtml = pn && pn.varPctStr && pn.varPctStr !== '—'
-       ? `<div class="hf-tooltip-diff ${pnLoss ? 'is-loss' : ''}">${pn.varPctStr} de part. na receita nacional</div>`
-       : '';
-      tip.innerHTML = `
-       <div class="hf-tooltip-ano">Ano ${ano} · Projeção IBS</div>
-       <div class="hf-tooltip-row"><span>Com reforma</span><b>${com}</b></div>
-       ${pnHtml}`;
+      if(pn && pn.varPctStr && pn.varPctStr !== '—'){
+       diffHtml = `<div class="hf-tooltip-diff ${pnLoss ? 'is-loss' : ''}">${escTip(pn.varPctStr)} de part. na receita nacional</div>`;
+      }
      }
+
+     tip.innerHTML = `<div class="hf-tooltip-ano">${escTip(tituloAno)}</div>${rowsHtml}${diffHtml}`;
      tip.classList.add('is-visible');
 
      const pad = 16, rect = tip.getBoundingClientRect();
      let left = e.clientX + pad, top = e.clientY - rect.height - 12;
-     if(left + rect.width > window.innerWidth - 10) left = e.clientX - rect.width - pad;
+     if(left + rect.width > window.innerWidth - 10) left = Math.max(10, e.clientX - rect.width - pad);
      if(top < 10) top = e.clientY + pad;
+     if(top + rect.height > window.innerHeight - 10) top = Math.max(10, window.innerHeight - rect.height - 10);
      tip.style.left = left + 'px';
      tip.style.top = top + 'px';
     });
@@ -3075,69 +3656,67 @@
    svgGraf.addEventListener('pointerleave', () => tip.classList.remove('is-visible'));
   }
 
-  // === SLIDERS NO MODAL DE PREMISSAS (excluindo variacaoMunicipal e variacaoEstadual) ===
+  // === CONTROLES DE BOTÕES NO MODAL DE PREMISSAS (sem barras deslizantes horizontais) ===
   const paramsBox = document.querySelector('#hfPremissasBody .parametros') || document.querySelector('#ajustarCenario .parametros');
-  const slidersMap = new Map();
-  const parseNum = v => parseFloat(String(v).replace(',', '.'));
-  const fmtBR = (n, dec) => Number(n).toFixed(dec).replace('.', ',');
-  const aplicarCenarioViaEnter = inp => {
-   inp.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true}));
-  };
   function syncSlidersFromInputs(){
    setTimeout(() => {
-    slidersMap.forEach(({inp, rng}) => {
-     const v = parseNum(inp.value);
-     if(!isNaN(v)) rng.value = v;
-     rng.disabled = inp.disabled;
+    const selModo = document.getElementById('modoValores');
+    const modoAtivo = selModo?.value || 'real';
+    document.querySelectorAll('#hfPremModoValoresSeg [data-prem-modo]').forEach(btn => {
+     const on = btn.dataset.premModo === modoAtivo;
+     btn.classList.toggle('is-active', on);
+     btn.setAttribute('aria-pressed', String(on));
     });
-   }, 40);
+    const selCresc = document.getElementById('modoCrescimentoNacional');
+    const crescAtivo = selCresc?.value || 'constante';
+    const crescDis = Boolean(selCresc?.disabled);
+    document.querySelectorAll('#hfPremDinamicaSeg [data-prem-cresc]').forEach(btn => {
+     const on = btn.dataset.premCresc === crescAtivo;
+     btn.classList.toggle('is-active', on);
+     btn.setAttribute('aria-pressed', String(on));
+     btn.disabled = crescDis;
+    });
+    const inpIpca = document.getElementById('param-ipca');
+    if(inpIpca){
+     const disIpca = Boolean(inpIpca.disabled);
+     inpIpca.closest('.entrada-cenario')?.classList.toggle('is-disabled-box', disIpca);
+     const lblIpca = document.querySelector('label[for="param-ipca"]');
+     if(lblIpca) lblIpca.classList.toggle('is-disabled-lbl', disIpca);
+    }
+   }, 30);
   }
+  window.hfSyncPremissasUi = syncSlidersFromInputs;
 
-  if(paramsBox && !paramsBox.dataset.hfSlidersInit){
-   paramsBox.dataset.hfSlidersInit = '1';
-   const configSliders = {
-    ipca: {min:0, max:12, step:0.1},
-    receitaNacional: {min:0, max:7, step:0.05},
-    iss: {min:-10, max:10, step:0.1},
-    icms: {min:-10, max:10, step:0.1},
-    participacao: {min:70, max:130, step:0.5}
-   };
-   let debounceTimer = 0;
-   paramsBox.querySelectorAll('input[data-param]').forEach(inp => {
-    const key = inp.dataset.param;
-    const cfg = configSliders[key];
-    if(!cfg) return;
-    const parentRow = inp.closest('.entrada-cenario');
-    if(!parentRow || parentRow.hidden) return;
-    const dec = key === 'receitaNacional' ? 2 : 1;
-    const wrap = document.createElement('div');
-    wrap.className = 'hf-slider-wrap';
-    const rng = document.createElement('input');
-    rng.type = 'range';
-    rng.min = cfg.min; rng.max = cfg.max; rng.step = cfg.step;
-    rng.value = isNaN(parseNum(inp.value)) ? 0 : parseNum(inp.value);
-    rng.disabled = inp.disabled;
-    rng.setAttribute('aria-label', `Ajuste deslizante de ${key}`);
-    wrap.appendChild(rng);
-    parentRow.parentNode.insertBefore(wrap, parentRow.nextSibling);
-    slidersMap.set(key, {inp, rng, dec});
-
-    rng.addEventListener('input', () => {
-     inp.value = fmtBR(rng.value, dec);
-     clearTimeout(debounceTimer);
-     debounceTimer = setTimeout(() => aplicarCenarioViaEnter(inp), 150);
-    });
-    rng.addEventListener('change', () => {
-     clearTimeout(debounceTimer);
-     inp.value = fmtBR(rng.value, dec);
-     aplicarCenarioViaEnter(inp);
-    });
-    inp.addEventListener('change', () => {
-     const v = parseNum(inp.value);
-     if(!isNaN(v)) rng.value = v;
-    });
+  if(paramsBox && !paramsBox.dataset.hfPremControlsInit){
+   paramsBox.dataset.hfPremControlsInit = '1';
+   document.getElementById('hfPremModoValoresSeg')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-prem-modo]');
+    if(!btn) return;
+    const novo = btn.dataset.premModo;
+    const sel = document.getElementById('modoValores');
+    if(sel && (novo === 'real' || novo === 'nominal')){
+     if(sel.value !== novo){
+      sel.value = novo;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+     }
+     syncSlidersFromInputs();
+    }
+   });
+   document.getElementById('hfPremDinamicaSeg')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-prem-cresc]');
+    if(!btn || btn.disabled) return;
+    const novo = btn.dataset.premCresc;
+    const sel = document.getElementById('modoCrescimentoNacional');
+    if(sel && novo){
+     if(sel.value !== novo){
+      sel.value = novo;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+     }
+     syncSlidersFromInputs();
+    }
    });
    document.getElementById('modoValores')?.addEventListener('change', syncSlidersFromInputs);
+   document.getElementById('modoCrescimentoNacional')?.addEventListener('change', syncSlidersFromInputs);
    document.getElementById('reset')?.addEventListener('click', syncSlidersFromInputs);
   }
 
@@ -3285,8 +3864,6 @@
    }
    const horValEl = document.getElementById('hfEdHorVal');
    if(horValEl) horValEl.textContent = String(horAtivoNum);
-   const legSemTxt = document.getElementById('hfEdLegSemTxt');
-   if(legSemTxt) legSemTxt.textContent = ehBase ? 'Sem reforma (até 2100)' : 'Sem reforma (até 2033)';
    document.querySelectorAll('#hfEdSegModoValor [data-hf-modoval]').forEach(b => {
     const on = b.dataset.hfModoval === modoValAtivo;
     b.classList.toggle('is-active', on);
@@ -3315,21 +3892,19 @@
    const diag = snap.diagnostico;
    if(diag){
     const hl = document.getElementById('hfEdHeadline');
+    const r1 = document.getElementById('hfEdResumo1');
+    const r2 = document.getElementById('hfEdResumo2');
+    const r3 = document.getElementById('hfEdResumo3');
     const p1 = document.getElementById('hfEdParagrafo1');
     const p2 = document.getElementById('hfEdParagrafo2');
     const p3 = document.getElementById('hfEdParagrafo3');
     if(hl) hl.innerHTML = diag.mancheteHtml;
+    if(r1) r1.textContent = diag.resumo1 || diag.paragrafo1;
+    if(r2) r2.textContent = diag.resumo2 || diag.paragrafo2;
+    if(r3) r3.textContent = diag.resumo3 || diag.paragrafo3 || '';
     if(p1) p1.textContent = diag.paragrafo1;
     if(p2) p2.textContent = diag.paragrafo2;
     if(p3) p3.textContent = diag.paragrafo3 || '';
-
-    // Cores dinâmicas na legenda acima do gráfico
-    const corAtiva = diag.ehQueda ? '#B84A27' : '#007F73';
-    const areaAtiva = diag.ehQueda ? '#F6DCD3' : '#DCEDE9';
-    const legCom = document.getElementById('hfEdLegComLine');
-    const legArea = document.getElementById('hfEdLegDiffChip');
-    if(legCom) legCom.style.background = corAtiva;
-    if(legArea) legArea.style.background = areaAtiva;
 
     // Bloco 1: Impacto na extinção · 2033
     const b1 = document.getElementById('hfEdKpiBlock1');
@@ -3362,7 +3937,7 @@
     if(sem33Bar) sem33Bar.style.width = (diag.ratioSem33 ?? 100).toFixed(1) + '%';
     if(com33Bar){
      com33Bar.style.width = (diag.ratioCom33 ?? 92).toFixed(1) + '%';
-     com33Bar.style.background = diag.sinal33 > 0 ? '#559E95' : (diag.sinal33 < 0 ? '#C47B63' : '#94A3B8');
+     com33Bar.style.background = diag.sinal33 > 0 ? '#008A5B' : (diag.sinal33 < 0 ? '#D94624' : '#5E4B3C');
     }
 
     // Bloco 2: Peso na receita nacional
@@ -3388,8 +3963,32 @@
     if(p28Bar) p28Bar.style.width = (diag.ratioPart28 ?? 100).toFixed(1) + '%';
     if(pFimBar){
      pFimBar.style.width = (diag.ratioPartFim ?? 88).toFixed(1) + '%';
-     pFimBar.style.background = diag.sinalPartFim > 0 ? '#559E95' : (diag.sinalPartFim < 0 ? '#C47B63' : '#94A3B8');
+     pFimBar.style.background = diag.sinalPartFim > 0 ? '#008A5B' : (diag.sinalPartFim < 0 ? '#D94624' : '#5E4B3C');
     }
+   }
+
+   // Tabela resumida de valores anuais (2026–2033) abaixo do gráfico Impostos sobre Consumo
+   const miniBody = document.getElementById('hfEdMiniTbl2633Body');
+   const linhas2633 = window.hfProjApi?.getSerieAnualResumo?.(2026, 2033);
+   if(miniBody && Array.isArray(linhas2633)){
+    const casas = escalaAtiva === 'percapita' ? 0 : 1;
+    const fmtCel = v => Number.isFinite(v)
+     ? v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })
+     : '—';
+    miniBody.innerHTML = linhas2633.map(r => {
+     const cls = (r.y === 2029 || r.y === 2033) ? ' class="is-marco"' : '';
+     return `<tr${cls}>` +
+      `<td>${r.y}</td>` +
+      `<td>${fmtCel(r.iss)}</td>` +
+      `<td>${fmtCel(r.icms)}</td>` +
+      `<td>${fmtCel(r.hist)}</td>` +
+      `<td>${fmtCel(r.ibsMunicipal)}</td>` +
+      `<td>${fmtCel(r.cotaEstadual)}</td>` +
+      `<td>${fmtCel(r.pay)}</td>` +
+      `<td class="is-total">${fmtCel(r.bruto)}</td>` +
+      `<td>${fmtCel(r.somaSimulada)}</td>` +
+     `</tr>`;
+    }).join('');
    }
 
    // Capítulo 2: Composição sincronizada com slider 2019–2100 + explicação dinâmica
@@ -3462,6 +4061,7 @@
   window.addEventListener('hf:projecao-atualizada', e => {
    atualizarPainelEditorial(e.detail);
    atualizarRazaoAmigavel();
+   syncSlidersFromInputs();
    window.hfProjApi?.atualizarComparador?.();
   });
   window.addEventListener('hf:pesos-consumo-disponivel', () => {
