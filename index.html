@@ -2,11 +2,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/h-ibaldo/Raleway_Fixed_Numerals@master/css/rawline.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Raleway:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Raleway:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap">
 
 <body class="is-landing-mode hf-scenario-unlocked">
-<link id="hfAppCss" rel="stylesheet" href="css/app.css?v=138" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.href='app.css?v=138';}else if(this.dataset.fb==='1'){this.dataset.fb='2';this.href='js/app.css?v=138';}">
-<link id="hfTokensCss" rel="stylesheet" href="css/tokens.css?v=138" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.href='tokens.css?v=138';}else if(this.dataset.fb==='1'){this.dataset.fb='2';this.href='js/tokens.css?v=138';}">
+<link id="hfAppCss" rel="stylesheet" href="css/app.css?v=205" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.href='app.css?v=205';}else if(this.dataset.fb==='1'){this.dataset.fb='2';this.href='js/app.css?v=205';}">
+<link id="hfTokensCss" rel="stylesheet" href="css/tokens.css?v=185" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.href='tokens.css?v=185';}else if(this.dataset.fb==='1'){this.dataset.fb='2';this.href='js/tokens.css?v=185';}">
+<link id="hfTypeCss" rel="stylesheet" href="css/tipografia.css?v=185" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.href='tipografia.css?v=185';}else if(this.dataset.fb==='1'){this.dataset.fb='2';this.href='js/tipografia.css?v=185';}">
+<link rel="stylesheet" href="css/trilha.css?v=211">
+<link rel="stylesheet" href="css/compilados.css?v=197">
 <style id="hfGlobalModalsCss">
 /* === Design Moderno Unificado das Janelas (alinhado ao Painel Inicial · Observatório IBS) === */
 @keyframes hfModalIn{
@@ -42,22 +45,22 @@
 #modalLogin .modal-card,
 #modalCheckout .modal-card,
 #modalProposta .modal-card{
- border-top:4px solid #0D8576 !important;
+ border-top:4px solid #116358 !important;
  padding:26px 28px 24px !important;
 }
 #modalLogin .modal-card h3,
 #modalCheckout .modal-card h3,
 #modalProposta .modal-card h3{
  color:#0F1F2E !important;
- font-size:1.22rem !important;
- font-weight:760 !important;
+ font-size:var(--hf-fs-janela) !important;
+ font-weight:700 !important;
  letter-spacing:-.015em;
 }
 #modalLogin .modal-sub,
 #modalCheckout .modal-sub,
 #modalProposta .modal-sub{
  color:#536B78 !important;
- font-size:.86rem !important;
+ font-size:var(--hf-fs-texto) !important;
  line-height:1.5;
 }
 #modalLogin .modal-close,
@@ -88,7 +91,7 @@
 #modalCheckout select:focus,
 #modalProposta input:focus{
  outline:none;
- border-color:#0D8576 !important;
+ border-color:#116358 !important;
  background:#FFFFFF !important;
  box-shadow:0 0 0 3px rgba(13,133,118,.15) !important;
 }
@@ -97,7 +100,7 @@
 .hf-aviso-head,
 dialog#dgLista > header{
  background:linear-gradient(135deg,#0F1F2E 0%,#153143 100%) !important;
- border-bottom:2px solid #0D8576 !important;
+ border-bottom:2px solid #116358 !important;
  color:#FFFFFF !important;
  padding:13px 18px !important;
 }
@@ -118,27 +121,23 @@ dialog#dgLista > header h3{
  opacity:1 !important;
  visibility:visible !important;
  display:block !important;
- font-size:1.02rem !important;
- font-weight:730 !important;
+ font-size:var(--hf-fs-janela) !important;
+ font-weight:700 !important;
  letter-spacing:-.01em;
  margin:0 !important;
  line-height:1.25 !important;
-}
-body .modal-backdrop .hf-premissas-head #hfPremissasTitulo,
-body .modal-backdrop .hf-premissas-head h3{
- font-size:.95rem !important;
 }
 .hf-premissas-head small,
 .hf-modal-serie-head small,
 dialog#dgLista > header small{
  color:#B8D4DE !important;
- font-size:.79rem !important;
+ font-size:var(--hf-fs-controle) !important;
  margin-top:3px;
  display:block;
 }
 #hfLegModalMeta{
  color:#7CE5D8 !important;
- font-size:.74rem !important;
+ font-size:var(--hf-fs-nota) !important;
  text-transform:uppercase;
  letter-spacing:.04em;
  margin-bottom:2px;
@@ -154,7 +153,7 @@ dialog#dgLista .dg-modal-close{
  display:inline-flex !important;
  align-items:center !important;
  justify-content:center !important;
- font-size:1.2rem !important;
+ font-size:var(--hf-fs-secao) !important;
  line-height:1 !important;
  cursor:pointer;
  transition:all .15s ease;
@@ -170,13 +169,13 @@ dialog#dgLista .dg-modal-close:hover{
  border:1px solid rgba(255,255,255,.22) !important;
  color:#FFFFFF !important;
  border-radius:9px !important;
- font-weight:650 !important;
+ font-weight:600 !important;
  transition:all .15s ease;
 }
 .hf-modal-serie-head .hf-modal-print-btn:hover,
 .hf-modal-serie-head .hf-modal-csv-btn:hover{
- background:#0D8576 !important;
- border-color:#0D8576 !important;
+ background:#116358 !important;
+ border-color:#116358 !important;
  color:#FFFFFF !important;
 }
 .hf-modal-serie-foot,
@@ -200,15 +199,15 @@ dialog#dgLista .dg-modal-close:hover{
  color:#2B4352 !important;
  padding:18px 22px !important;
  margin:0 !important;
- font-size:.9rem !important;
+ font-size:var(--hf-fs-texto) !important;
  line-height:1.58 !important;
 }
 .hf-aviso-ciente-btn{
- background:#0D8576 !important;
- border:1px solid #0D8576 !important;
+ background:#116358 !important;
+ border:1px solid #116358 !important;
  color:#FFFFFF !important;
  border-radius:9px !important;
- font-weight:680 !important;
+ font-weight:700 !important;
  padding:8px 20px !important;
  cursor:pointer;
 }
@@ -261,20 +260,20 @@ dialog#dgLista::backdrop{
  align-items:flex-start;
 }
 #equilibrioFiscal .fp-sf-pair .fp-rl-chart-title{
- font-size:.98rem;
+ font-size:var(--hf-fs-secao);
  line-height:1.25;
 }
 #equilibrioFiscal .fp-sf-pair .fp-rl-chart-sub{
- font-size:.77rem;
+ font-size:var(--hf-fs-controle);
  line-height:1.35;
 }
 #equilibrioFiscal .fp-sf-pair .fp-rl-seg button{
  padding:4px 10px;
- font-size:.76rem;
+ font-size:var(--hf-fs-nota);
 }
 #equilibrioFiscal .fp-sf-pair .fp-rl-fundeb-intro{
  margin:8px 0 10px;
- font-size:.83rem;
+ font-size:var(--hf-fs-texto);
  line-height:1.5;
 }
 #equilibrioFiscal .fp-sf-pair .fp-rl-fundeb-intro p{
@@ -287,11 +286,34 @@ dialog#dgLista::backdrop{
  margin-top:2px;
  margin-bottom:6px;
  gap:6px 12px;
- font-size:.77rem;
+ font-size:var(--hf-fs-nota);
 }
 #equilibrioFiscal .fp-sf-pair .fp-plot{
  margin-top:auto;
  position:relative;
+}
+#equilibrioFiscal #fpAnaliseRendimentos{
+ margin-bottom:0;
+}
+#equilibrioFiscal #fpRlGraficoRendimentos{
+ margin-top:0;
+}
+#equilibrioFiscal #fpRlGraficoRendimentos .fp-tooltip{
+ box-sizing:border-box;
+ max-width:calc(100% - 12px);
+ pointer-events:none;
+}
+#fpAnaliseRendimentos .fp-rend-fonte{
+ white-space:nowrap;
+}
+#fpAnaliseRendimentos .fp-rend-fonte::before{
+ content:"";
+ display:inline-block;
+ width:.65em;
+ height:.65em;
+ margin-right:.32em;
+ border-radius:2px;
+ background:var(--cor-rend);
 }
 #equilibrioFiscal .fp-sf-pair .fp-plot svg{
  display:block;
@@ -339,7 +361,7 @@ dialog#dgLista::backdrop{
  bottom:-5px;
  width:2px;
  transform:translateX(-50%);
- background:#0C1530;
+ background:#0F2942;
  opacity:.44;
  border-radius:1px;
  box-shadow:0 0 0 1px rgba(255,255,255,.82);
@@ -359,7 +381,6 @@ dialog#dgLista::backdrop{
  display:block !important;
  min-height:36px;
  margin-top:8px;
- font-size:.74rem;
 }
 #equilibrioFiscal .fp-percentil-escala > span{
  position:absolute;
@@ -372,10 +393,6 @@ dialog#dgLista::backdrop{
  line-height:1.25;
  white-space:nowrap;
 }
-#equilibrioFiscal .fp-sf-pair .fp-percentil-escala strong,
-#equilibrioFiscal .fp-percentil-escala strong{
- font-size:.78rem;
-}
 @media (max-width:920px){
  #equilibrioFiscal .fp-sf-pair{
   grid-template-columns:1fr;
@@ -384,7 +401,7 @@ dialog#dgLista::backdrop{
 #equilibrioFiscal .fp-rl-fundeb-intro{
  margin:10px 0 14px;
  color:#2B4352;
- font-size:.92rem;
+ font-size:var(--hf-fs-texto);
  line-height:1.62;
 }
 #equilibrioFiscal .fp-rl-fundeb-intro p{
@@ -394,11 +411,11 @@ dialog#dgLista::backdrop{
  margin-bottom:0;
 }
 #equilibrioFiscal .fp-rl-fundeb-intro .fp-an-hi{
- color:#0C1530;
+ color:#0F2942;
  font-weight:700;
 }
 #equilibrioFiscal .fp-rl-fundeb-intro .fp-an-gain{
- color:#00603F;
+ color:#1F5E47;
  font-weight:700;
 }
 #equilibrioFiscal .fp-rl-fundeb-intro .fp-an-warn{
@@ -421,23 +438,12 @@ dialog#dgLista::backdrop{
  align-items:center;
  margin:4px 0 10px;
 }
-#fpRlEduSimulador,
-#fpRlSaudeSimulador{
- margin-top:12px;
-}
-#fpRlEduSimulador .fp-rl-sim-dot,
-#fpRlSaudeSimulador .fp-rl-sim-dot{
- width:8px;
- height:8px;
- border-radius:2px;
- flex:none;
-}
 #fpRlEduTabela th.col-proj,
 #fpRlEduTabela td.col-proj,
 #fpRlSaudeTabela th.col-proj,
 #fpRlSaudeTabela td.col-proj{
  background:#F2F8F5;
- color:#00603F;
+ color:#1F5E47;
  font-weight:700;
 }
 #fpRlEducacaoLrf,
@@ -455,7 +461,8 @@ dialog#dgLista::backdrop{
  z-index:45;
  bottom:auto;
 }
-/* === Link e Janela Arrastável do Simulador de Educação (padrão Editar Premissas) === */
+/* Links comuns aos três gráficos e janelas das planilhas anuais. */
+.fp-edu-sim-trigger-bar [hidden]{display:none!important}
 .fp-edu-sim-trigger-bar{
  display:flex;
  flex-wrap:wrap;
@@ -463,19 +470,13 @@ dialog#dgLista::backdrop{
  gap:10px 18px;
  margin:10px 0 4px;
 }
-.fp-edu-sim-trigger-group{
- display:inline-flex;
- flex-wrap:wrap;
- align-items:center;
- gap:8px 12px;
-}
 .fp-edu-sim-link{
  display:inline-flex;
  align-items:center;
  gap:6px;
- color:#0D8576;
- font-size:.88rem;
- font-weight:680;
+ color:#116358;
+ font-size:var(--hf-fs-texto);
+ font-weight:700;
  text-decoration:none;
  border-bottom:1.5px solid rgba(13,133,118,.35);
  padding:2px 0;
@@ -487,39 +488,6 @@ dialog#dgLista::backdrop{
  color:#09695D;
  border-bottom-color:#09695D;
  outline:none;
-}
-#fpRlEduSimModal,
-#fpRlSaudeSimModal{
- background:rgba(15,31,46,.12) !important;
- backdrop-filter:none !important;
- -webkit-backdrop-filter:none !important;
- pointer-events:none;
- z-index:1200;
-}
-#fpRlEduSimModal .fp-edu-sim-card,
-#fpRlSaudeSimModal .fp-edu-sim-card{
- pointer-events:auto;
- width:min(640px, calc(100vw - 24px)) !important;
- max-width:640px !important;
- padding:0 !important;
- display:flex;
- flex-direction:column;
-}
-#fpRlEduSimGrid,
-#fpRlSaudeSimGrid{
- display:grid;
- grid-template-columns:repeat(2, minmax(0, 1fr));
- gap:10px 14px;
-}
-@media (max-width:580px){
- #fpRlEduSimGrid,
- #fpRlSaudeSimGrid{
-  grid-template-columns:1fr;
- }
-}
-#fpRlEduSimModal .fp-edu-sim-card.is-dragged,
-#fpRlSaudeSimModal .fp-edu-sim-card.is-dragged{
- animation:none !important;
 }
 .fp-edu-sim-head{
  display:flex;
@@ -542,22 +510,10 @@ dialog#dgLista::backdrop{
 }
 .fp-edu-sim-grip{
  color:rgba(255,255,255,.55);
- font-size:.95rem;
+ font-size:var(--hf-fs-texto);
  letter-spacing:-2px;
  line-height:1;
  flex:none;
-}
-.fp-edu-sim-body{
- padding:12px 14px 10px;
- max-height:calc(82vh - 96px);
- overflow-y:auto;
- background:#FFFFFF;
-}
-.fp-edu-sim-body .fp-rl-sim-cols{
- margin-top:0;
-}
-.fp-edu-sim-body .fp-rl-sim-foot{
- margin-top:8px;
 }
 .fp-edu-sim-foot{
  display:flex;
@@ -573,12 +529,12 @@ dialog#dgLista::backdrop{
  margin-left:auto;
 }
 .fp-edu-sim-done-btn{
- background:#0D8576;
- border:1px solid #0D8576;
+ background:#116358;
+ border:1px solid #116358;
  color:#FFFFFF;
  border-radius:8px;
- font-size:.82rem;
- font-weight:680;
+ font-size:var(--hf-fs-controle);
+ font-weight:700;
  padding:6px 14px;
  cursor:pointer;
  transition:background .15s ease, border-color .15s ease;
@@ -587,14 +543,8 @@ dialog#dgLista::backdrop{
  background:#0A6E61;
  border-color:#0A6E61;
 }
-#fpRlEduSimModal .fp-rl-sim-dot,
-#fpRlSaudeSimModal .fp-rl-sim-dot{
- width:8px;
- height:8px;
- border-radius:2px;
- flex:none;
-}
 #fpRlEduTblModal,
+#fpRlPlanilhaModal,
 #fpRlSaudeTblModal{
  background:rgba(15,31,46,.12) !important;
  backdrop-filter:none !important;
@@ -604,6 +554,7 @@ dialog#dgLista::backdrop{
  z-index:1205;
 }
 #fpRlEduTblModal .fp-edu-tbl-card,
+#fpRlPlanilhaModal .fp-edu-tbl-card,
 #fpRlSaudeTblModal .fp-edu-tbl-card{
  pointer-events:auto;
  width:min(1080px, calc(100vw - 24px)) !important;
@@ -615,10 +566,12 @@ dialog#dgLista::backdrop{
  overflow:hidden !important;
 }
 #fpRlEduTblModal .fp-edu-tbl-card.is-dragged,
+#fpRlPlanilhaModal .fp-edu-tbl-card.is-dragged,
 #fpRlSaudeTblModal .fp-edu-tbl-card.is-dragged{
  animation:none !important;
 }
 #fpRlEduTblModal .fp-edu-tbl-body,
+#fpRlPlanilhaModal .fp-edu-tbl-body,
 #fpRlSaudeTblModal .fp-edu-tbl-body{
  padding:12px 14px !important;
  flex:1 1 auto !important;
@@ -630,6 +583,7 @@ dialog#dgLista::backdrop{
  background:#FFFFFF;
 }
 #fpRlEduTblModal .fp-rl-tbl-wrap,
+#fpRlPlanilhaModal .fp-rl-tbl-wrap,
 #fpRlSaudeTblModal .fp-rl-tbl-wrap{
  margin:0 !important;
  width:100% !important;
@@ -644,6 +598,7 @@ dialog#dgLista::backdrop{
  box-sizing:border-box !important;
 }
 #fpRlEduTblModal #fpRlEduTabela,
+#fpRlPlanilhaModal #fpRlPlanilhaTabela,
 #fpRlSaudeTblModal #fpRlSaudeTabela{
  display:table !important;
  width:max-content !important;
@@ -656,7 +611,9 @@ dialog#dgLista::backdrop{
 }
 #fpRlEduTblModal #fpRlEduTabela th:first-child,
 #fpRlEduTblModal #fpRlEduTabela td:first-child,
+#fpRlPlanilhaModal #fpRlPlanilhaTabela th:first-child,
 #fpRlSaudeTblModal #fpRlSaudeTabela th:first-child,
+#fpRlPlanilhaModal #fpRlPlanilhaTabela td:first-child,
 #fpRlSaudeTblModal #fpRlSaudeTabela td:first-child{
  position:sticky !important;
  left:0 !important;
@@ -672,7 +629,9 @@ dialog#dgLista::backdrop{
 }
 #fpRlEduTblModal #fpRlEduTabela th:nth-child(n+2),
 #fpRlEduTblModal #fpRlEduTabela td:nth-child(n+2),
+#fpRlPlanilhaModal #fpRlPlanilhaTabela th:nth-child(n+2),
 #fpRlSaudeTblModal #fpRlSaudeTabela th:nth-child(n+2),
+#fpRlPlanilhaModal #fpRlPlanilhaTabela td:nth-child(n+2),
 #fpRlSaudeTblModal #fpRlSaudeTabela td:nth-child(n+2){
  min-width:64px !important;
  width:auto !important;
@@ -683,6 +642,7 @@ dialog#dgLista::backdrop{
  font-variant-numeric:tabular-nums !important;
 }
 #fpRlEduTblModal #fpRlEduTabela thead th,
+#fpRlPlanilhaModal #fpRlPlanilhaTabela thead th,
 #fpRlSaudeTblModal #fpRlSaudeTabela thead th{
  position:sticky;
  top:0;
@@ -690,31 +650,50 @@ dialog#dgLista::backdrop{
  background:#F4F8FA;
 }
 #fpRlEduTblModal #fpRlEduTabela thead th.col-proj,
+#fpRlPlanilhaModal #fpRlPlanilhaTabela thead th.col-proj,
 #fpRlSaudeTblModal #fpRlSaudeTabela thead th.col-proj{
  background:#ECF7F2;
- color:#00603F;
+ color:#1F5E47;
  font-weight:700;
 }
 #fpRlEduTblModal #fpRlEduTabela thead th:first-child,
+#fpRlPlanilhaModal #fpRlPlanilhaTabela thead th:first-child,
 #fpRlSaudeTblModal #fpRlSaudeTabela thead th:first-child{
  z-index:5;
  background:#F4F8FA;
 }
 #fpRlEduTblModal #fpRlEduTabela td.col-proj,
+#fpRlPlanilhaModal #fpRlPlanilhaTabela td.col-proj,
 #fpRlSaudeTblModal #fpRlSaudeTabela td.col-proj{
  background:#F2F8F5;
- color:#00603F;
+ color:#1F5E47;
  font-weight:700;
 }
 #fpRlEduTblModal #fpRlEduTabela tfoot td:first-child,
+#fpRlPlanilhaModal #fpRlPlanilhaTabela tfoot td:first-child,
 #fpRlSaudeTblModal #fpRlSaudeTabela tfoot td:first-child{
  z-index:3;
  background:#F4F8FA;
  font-weight:700;
 }
 #fpRlEduTblModal #fpRlEduTabela tfoot tr.is-mde-min td:first-child,
+#fpRlPlanilhaModal #fpRlPlanilhaTabela tfoot tr.is-mde-min td:first-child,
 #fpRlSaudeTblModal #fpRlSaudeTabela tfoot tr.is-mde-min td:first-child{
  background:#ECF7F2;
+}
+#fpRlPlanilhaModal #fpRlPlanilhaTabela thead th:not(.col-proj){color:#334C5B}
+#fpRlPlanilhaModal #fpRlPlanilhaTabela td.is-neg{color:#AB2647}
+#fpRlPlanilhaModal #fpRlPlanilhaTabela .is-incluso td{
+ font-size:var(--hf-fs-nota);color:#526775;font-weight:500;padding-block:4px !important
+}
+#fpRlPlanilhaModal #fpRlPlanilhaTabela .is-incluso td:first-child{padding-left:26px !important}
+#fpRlPlanilhaModal .fp-edu-tbl-unid{flex:1 1 190px}
+#fpRlPlanilhaModal .fp-edu-tbl-name i{width:9px;height:9px;border-radius:2px;flex:none}
+@media (max-width:34rem){
+ #fpRlPlanilhaModal #fpRlPlanilhaTabela :is(th,td):first-child{
+  min-width:110px !important;max-width:140px !important;white-space:normal !important
+ }
+ #fpRlPlanilhaModal .fp-edu-tbl-name{white-space:normal}
 }
 .fp-edu-tbl-name{
  display:inline-flex;
@@ -723,7 +702,7 @@ dialog#dgLista::backdrop{
  white-space:nowrap;
 }
 .fp-edu-tbl-unid{
- font-size:.78rem;
+ font-size:var(--hf-fs-controle);
  color:#536B78;
  font-weight:600;
 }
@@ -758,7 +737,7 @@ dialog#dgLista::backdrop{
     </div>
   </header>
 
-  <!-- Hero + Demonstração Interativa -->
+  <!-- Hero Institucional -->
   <section class="hero">
     <div class="hero-grid">
       <div>
@@ -769,67 +748,12 @@ dialog#dgLista::backdrop{
           dados do Tesouro Nacional (SICONFI) e dinâmica demográfica do IBGE para os 5.570 municípios brasileiros.
         </p>
         <div class="hero-ctas">
-          <button type="button" class="btn btn-primary" onclick="abrirCheckout('Corporativo')">Assinar Online Agora</button>
+          <button type="button" class="btn btn-primary" onclick="abrirCheckout('Corporativo')">Solicitar assinatura</button>
           <button type="button" class="btn btn-outline-light" onclick="abrirModal('modalProposta')">Falar com Especialista</button>
         </div>
         <div class="hero-meta">
           <span>✓ EC 132/2023, LC 214/2025 e LC 227/2026</span>
           <span>✓ Série histórica e projeção 2024–2100</span>
-        </div>
-      </div>
-
-      <!-- Mini Painel de Demonstração -->
-      <div class="demo-card" aria-label="Demonstração interativa de municípios">
-        <div class="demo-header">
-          <strong>Prévia Interativa · Equilíbrio &amp; Transição IBS</strong>
-          <span class="demo-pill">Amostra 2040</span>
-        </div>
-
-        <div class="demo-cities" role="group" aria-label="Selecionar município de exemplo">
-          <button type="button" class="demo-city-btn active" onclick="selecionarDemo('itajai', this)">Itajaí · SC</button>
-          <button type="button" class="demo-city-btn" onclick="selecionarDemo('navegantes', this)">Navegantes · SC</button>
-          <button type="button" class="demo-city-btn" onclick="selecionarDemo('florianopolis', this)">Florianópolis · SC</button>
-        </div>
-
-        <div class="demo-kpis">
-          <div class="demo-kpi">
-            <small>Variação IBS (2040)</small>
-            <strong id="demoVar" class="loss">-8,4%</strong>
-          </div>
-          <div class="demo-kpi">
-            <small>Receita Projetada</small>
-            <strong id="demoRec">R$ 742,8 mi</strong>
-          </div>
-          <div class="demo-kpi">
-            <small>Índice LRF (2040)</small>
-            <strong id="demoLrf">47,2%</strong>
-          </div>
-        </div>
-
-        <div class="demo-bars">
-          <div class="demo-bar-row">
-            <div class="demo-bar-label">
-              <span>Com Reforma (IBS + Fundo + Seguro)</span>
-              <span id="demoComTxt">R$ 742,8 mi</span>
-            </div>
-            <div class="demo-bar-track">
-              <div id="demoComBar" class="demo-bar-fill" style="width: 84%; background: var(--teal);"></div>
-            </div>
-          </div>
-          <div class="demo-bar-row">
-            <div class="demo-bar-label">
-              <span>Sem Reforma (ISS + Cota ICMS)</span>
-              <span id="demoSemTxt">R$ 810,9 mi</span>
-            </div>
-            <div class="demo-bar-track">
-              <div id="demoSemBar" class="demo-bar-fill" style="width: 92%; background: var(--navy);"></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="demo-lock-cta">
-          <span>Desbloqueie os <strong>5.570 municípios</strong> e simulações até 2100.</span>
-          <button type="button" class="btn btn-primary" style="padding: 6px 12px; font-size: 12.5px;" onclick="abrirModal('modalLogin')">Acessar Painel</button>
         </div>
       </div>
     </div>
@@ -901,7 +825,7 @@ dialog#dgLista::backdrop{
         <ul class="segment-list">
           <li><strong>Inteligência de Mercado e Expansão:</strong> identifique municípios e regiões com maior crescimento projetado de consumo no destino.</li>
           <li><strong>Análise Tributária Regional:</strong> compare até 5 municípios lado a lado e exporte séries anuais auditáveis em CSV/PDF.</li>
-          <li><strong>Ativação Online Imediata:</strong> contratação digital via PIX ou Cartão com liberação rápida de acesso ao painel.</li>
+          <li><strong>Ativação do plano</strong> após a confirmação da contratação pela equipe do Observatório IBS.</li>
         </ul>
         <button type="button" class="btn btn-primary" onclick="abrirCheckout('Corporativo')">Contratar Plano Corporativo</button>
       </div>
@@ -929,7 +853,7 @@ dialog#dgLista::backdrop{
             <li>Mapas de diagnóstico e Fila Nacional</li>
           </ul>
         </div>
-        <button type="button" class="btn btn-outline-dark" style="width:100%;" onclick="abrirCheckout('Profissional')">Assinar Online</button>
+        <button type="button" class="btn btn-outline-dark" style="width:100%;" onclick="abrirCheckout('Profissional')">Solicitar assinatura</button>
       </div>
 
       <div class="plan-card featured">
@@ -945,7 +869,7 @@ dialog#dgLista::backdrop{
             <li>Comparativo multi-municípios ilimitado</li>
           </ul>
         </div>
-        <button type="button" class="btn btn-primary" style="width:100%;" onclick="abrirCheckout('Corporativo')">Assinar Online</button>
+        <button type="button" class="btn btn-primary" style="width:100%;" onclick="abrirCheckout('Corporativo')">Solicitar assinatura</button>
       </div>
 
       <div class="plan-card">
@@ -1053,38 +977,18 @@ dialog#dgLista::backdrop{
   <div id="modalCheckout" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tituloModalCheckout">
     <div class="modal-card">
       <button type="button" class="modal-close" aria-label="Fechar janela" onclick="fecharModal('modalCheckout')">×</button>
-      <h3 id="tituloModalCheckout">Assinatura Online</h3>
-      <p class="modal-sub">Liberação imediata do painel após confirmação via PIX ou Cartão.</p>
-
-      <form id="hfCheckoutForm" method="post" action="#checkout" autocomplete="on">
-        <div class="form-group">
-          <label for="chkPlano">Plano selecionado</label>
-          <select id="chkPlano" name="plano">
-            <option value="Profissional">Profissional — R$ 290/mês (1 usuário)</option>
-            <option value="Corporativo" selected>Corporativo — R$ 690/mês (até 5 usuários + CSV/PDF)</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label for="chkNome">Nome completo ou Razão Social</label>
-          <input id="chkNome" name="name" type="text" autocomplete="name" required placeholder="Ex.: Consultoria Fiscal Ltda" />
-        </div>
-        <div class="form-group">
-          <label for="chkEmail">E-mail de acesso (será seu login)</label>
-          <input id="chkEmail" name="username" type="email" autocomplete="username" required placeholder="acesso@empresa.com.br" />
-        </div>
-        <div class="form-group">
-          <label for="chkSenha">Crie uma senha de acesso</label>
-          <input id="chkSenha" name="new-password" type="password" autocomplete="new-password" required minlength="6" placeholder="Mínimo de 6 caracteres" />
-        </div>
-        <div class="form-group">
-          <label for="chkPagamento">Forma de pagamento</label>
-          <select id="chkPagamento" name="pagamento">
-            <option value="pix">PIX (aprovação instantânea)</option>
-            <option value="cartao">Cartão de Crédito</option>
-          </select>
-        </div>
-        <button type="submit" class="btn btn-primary" style="width: 100%; padding: 11px;">Concluir e Acessar Painel</button>
-      </form>
+      <h3 id="tituloModalCheckout">Solicitar assinatura</h3>
+      <p class="modal-sub">A equipe confirma a contratação e ativa o plano na sua conta. Se já tem uma assinatura ativa, entre com seu e-mail e senha.</p>
+      <div class="form-group">
+        <label for="chkPlano">Plano de interesse</label>
+        <select id="chkPlano" name="plano">
+          <option value="Profissional">Profissional — R$ 290/mês (1 usuário)</option>
+          <option value="Corporativo" selected>Corporativo — R$ 690/mês (até 5 usuários + CSV/PDF)</option>
+        </select>
+      </div>
+      <p>Envie o pedido para contato@observatorioibs.com.br. Não inclua sua senha ou dados do cartão.</p>
+      <a class="btn btn-primary" id="hfContatoAssinatura" href="mailto:contato@observatorioibs.com.br">Preparar e-mail de solicitação</a>
+      <button type="button" class="btn btn-outline-dark" onclick="abrirModal('modalLogin')">Já sou assinante</button>
     </div>
   </div>
 
@@ -1142,7 +1046,44 @@ dialog#dgLista::backdrop{
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
         <span class="hf-nav-label">Painel Inicial</span>
       </button>
-      <nav class="abas-principais" aria-label="Capítulos do Diagnóstico Municipal"><div class="hf-sidebar-sep-label hf-sb-group-first" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M4 10h16"/><path d="M6 10v8"/><path d="M10 10v8"/><path d="M14 10v8"/><path d="M18 10v8"/><path d="M12 3 3 7v3h18V7l-9-4Z"/></svg><span>Reforma Tributária</span></div><button data-pane="projecao" aria-selected="true" title="Projeção"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg><span class="hf-nav-label">Projeção</span></button><button data-pane="issIcms" aria-selected="false" aria-controls="issIcms" title="ISS e ICMS"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg><span class="hf-nav-label">ISS e ICMS</span></button><button data-pane="transicaoReceita" aria-selected="false" aria-controls="transicaoReceita" title="Transição da Receita"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg><span class="hf-nav-label">Transição da Receita</span></button><button data-pane="ibsMunicipal" aria-selected="false" aria-controls="ibsMunicipal" title="IBS Municipal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/><path d="M9 18v.01"/></svg><span class="hf-nav-label">IBS Municipal</span></button><button data-pane="cotaIbsEstadual" aria-selected="false" aria-controls="cotaIbsEstadual" title="Cota-Parte IBS estadual"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg><span class="hf-nav-label">Cota-Parte IBS estadual</span></button><button data-pane="fila" aria-selected="false" aria-controls="fila" title="Seguro Receita"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span class="hf-nav-label">Seguro Receita</span></button><div class="hf-sidebar-sep-label" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><rect x="7" y="13" width="3" height="5" rx="0.5"/><rect x="12" y="9" width="3" height="9" rx="0.5"/><rect x="17" y="5" width="3" height="13" rx="0.5"/></svg><span>População e Finanças</span></div><button data-pane="demografia" aria-selected="false" aria-controls="demografia" title="Demografia"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="hf-nav-label">Demografia</span></button><button data-pane="evolucaoReceita" aria-selected="false" aria-controls="evolucaoReceita" title="Evolução da Receita"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg><span class="hf-nav-label">Evolução da Receita</span></button><button data-pane="evolucaoDespesa" aria-selected="false" aria-controls="evolucaoDespesa" title="Evolução da Despesa"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg><span class="hf-nav-label">Evolução da Despesa</span></button><button data-pane="equilibrioFiscal" aria-selected="false" aria-controls="equilibrioFiscal" title="Equilíbrio Fiscal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg><span class="hf-nav-label">Equilíbrio Fiscal</span></button></nav>
+      <button type="button" id="hfTrilhaMenu" aria-expanded="false" aria-controls="hfTrilhaLateral">Trilha da Reforma</button>
+      <nav class="abas-principais" id="hfTrilhaLateral" aria-label="Trilha da Reforma">
+        <div class="hf-sidebar-sep-label hf-sb-group-first"><span>Trilha da Reforma</span></div>
+        <div class="trilha-submenu" id="hfSub-demografia" hidden>
+          <button type="button" data-pane="demografia" aria-selected="false" aria-controls="demografia" title="Dados gerais do município">Dados gerais do município</button>
+          <button type="button" data-trilha-destino="demImportanciaTitulo" aria-controls="demImportanciaTitulo" title="Por que entender a demografia é importante?">Demografia e arrecadação</button>
+          <button type="button" data-trilha-destino="tituloDemografia" aria-controls="tituloDemografia" title="Evolução da população">Evolução da população</button>
+          <button type="button" data-trilha-destino="demPiramideTitulo" aria-controls="demPiramideTitulo" title="Pirâmide etária">Pirâmide etária</button>
+          <button type="button" data-trilha-destino="demConsumoTitulo" aria-controls="demConsumoTitulo" title="Poder de Consumo">Poder de Consumo</button>
+          <button type="button" data-trilha-destino="demMetodoTitulo" aria-controls="demMetodoTitulo" title="Metodologia e impactos no IBS">Metodologia e impactos no IBS</button>
+        </div>
+        <div class="trilha-submenu" id="hfSub-ibs" hidden>
+          <button type="button" data-pane="issIcms" aria-selected="true" aria-controls="issIcms" title="ISS e ICMS">ISS e ICMS</button>
+          <button type="button" data-pane="ibsMunicipal" aria-selected="false" aria-controls="ibsMunicipal" title="IBS destino">IBS destino</button>
+          <button type="button" data-pane="cotaIbsEstadual" aria-selected="false" aria-controls="cotaIbsEstadual" title="IBS cota-parte estadual">IBS cota-parte estadual</button>
+          <button type="button" data-pane="transicaoReceita" aria-selected="false" aria-controls="transicaoReceita" title="Transição">Transição</button>
+          <button type="button" data-pane="fila" aria-selected="false" aria-controls="fila" title="Seguro Receita">Seguro Receita</button>
+          <button type="button" data-pane="projecao" aria-selected="false" aria-controls="projecao" title="Projeção">Projeção</button>
+        </div>
+        <div class="trilha-submenu" id="hfSub-receitas" hidden>
+          <button type="button" data-pane="evolucaoReceita" aria-selected="false" aria-controls="evolucaoReceita" title="Evolução da Receita">Evolução da Receita</button>
+          <button type="button" data-trilha-destino="recEstTitulo" aria-controls="recEstTitulo" title="Estrutura da receita">Estrutura da receita</button>
+          <button type="button" data-trilha-destino="recTribTitulo" aria-controls="recTribTitulo" title="Tributos e transferências">Tributos e transferências</button>
+          <button type="button" data-trilha-destino="recPerCapita2025Card" aria-controls="recPerCapita2025Card" title="Receita per capita">Receita per capita</button>
+          <button type="button" data-trilha-destino="hfTrilhaSubdivisoes" aria-controls="hfTrilhaSubdivisoes" title="Subdivisões das demais receitas">Subdivisões das demais receitas</button>
+        </div>
+        <div class="trilha-submenu" id="hfSub-equilibrio" hidden>
+          <button type="button" data-pane="evolucaoDespesa" aria-selected="false" aria-controls="evolucaoDespesa" title="Evolução da Despesa">Evolução da Despesa</button>
+          <button type="button" data-pane="equilibrioFiscal" aria-selected="false" aria-controls="equilibrioFiscal" title="Equilíbrio Fiscal">Equilíbrio Fiscal</button>
+        </div>
+        <div class="trilha-submenu" id="hfSub-dados" hidden>
+        </div>
+        <div class="trilha-submenu" id="hfSub-diagnostico" hidden>
+          <button type="button" data-trilha-destino="hfTrilhaAnalise" aria-controls="hfTrilhaAnalise" title="Situação fiscal e demográfica">Situação fiscal e demográfica</button>
+          <button type="button" data-trilha-destino="hfTrilhaMedidas" aria-controls="hfTrilhaMedidas" title="Medidas de equilíbrio fiscal">Medidas de equilíbrio fiscal</button>
+          <button type="button" data-trilha-destino="hfTrilhaConclusao" aria-controls="hfTrilhaConclusao" title="Conclusão e prioridades">Conclusão e prioridades</button>
+        </div>
+      </nav>
       <div class="hf-sidebar-scenario" id="hfSidebarScenario" role="region" aria-label="Cenário ativo do painel">
         <div class="hf-sb-cen-head">
           <span class="hf-sb-cen-eyebrow"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span>Cenário do Painel</span></span>
@@ -1186,303 +1127,27 @@ dialog#dgLista::backdrop{
     
 
 
-<section id="projecao" data-hf-flow="scroll">
-<section id="hfPerfilMunicipio" class="hf-perfil-mun" aria-labelledby="hfPerfilCidade">
- <div class="hf-perfil-head">
-  <h1 id="hfPerfilCidade" class="hf-perfil-title">Itajaí - SC</h1>
- </div>
- <dl class="hf-perfil-grid">
-  <div class="hf-perfil-item">
-   <dt>Território</dt>
-   <dd id="hfPerfilTerritorio">289,2 km²</dd>
+<div id="hfTrilhaBarra" hidden>
+ <nav aria-label="Trilha da Reforma" id="hfTrilhaNav"></nav>
+ <div class="trilha-cab">
+  <div>
+   <span id="hfTrilhaLocal"></span>
+   <h2 id="hfTrilhaTitulo" tabindex="-1"></h2>
   </div>
-  <div class="hf-perfil-item">
-   <dt>População (2026)</dt>
-   <dd id="hfPerfilPopulacao">—</dd>
-  </div>
-  <div class="hf-perfil-item">
-   <dt>PIB (2023)</dt>
-   <dd id="hfPerfilPib">—</dd>
-  </div>
-  <div class="hf-perfil-item">
-   <dt id="hfPerfilCagedLbl">Empregos formais</dt>
-   <dd id="hfPerfilCaged">—</dd>
-  </div>
-  <div class="hf-perfil-item">
-   <dt id="hfPerfilReceitasLbl">Receitas Correntes (2025)</dt>
-   <dd id="hfPerfilReceitas">—</dd>
-  </div>
-  <div class="hf-perfil-item">
-   <dt id="hfPerfilDespesasLbl">Despesas Correntes (2025)</dt>
-   <dd id="hfPerfilDespesas">—</dd>
-  </div>
- </dl>
-</section>
-
-<section id="hfScenarioGate" class="hf-scenario-gate" aria-labelledby="hfSgHeadline">
- <div class="hf-sg-split">
-  <div class="hf-sg-lead">
-   <h2 id="hfSgHeadline" class="hf-sg-headline">Para entender a reforma tributária, é preciso entender os cenários.</h2>
-   <p class="hf-sg-lead-copy">Projetar o futuro das receitas municipais exige separar dois movimentos distintos: o <strong>efeito estrutural puro das novas regras tributárias</strong> e a <strong>evolução futura da economia e da população</strong>. Por isso, o Observatório IBS organiza todas as análises em duas lentes complementares.</p>
-  </div>
-
-  <div class="hf-sg-branches" aria-label="Explicação dos dois cenários">
-   <article class="hf-sg-branch is-base" data-hf-branch="base">
-    <div class="hf-sg-branch-top">
-     <span class="hf-sg-branch-badge">Vertente 1 · Efeito Estrutural Puro</span>
-     <h3>Cenário Base (2026)</h3>
-    </div>
-    <p>É o ponto de partida ideal para compreender o <strong>verdadeiro efeito do novo sistema diante da realidade atual da cidade</strong>. Como congela as variáveis externas, mede com precisão a <strong>perda ou o ganho relativo</strong> causado exclusivamente pela mudança de ISS e ICMS para o IBS.</p>
-    <ul class="hf-sg-criteria">
-     <li><strong>Fotografia de 2026</strong> aplicada para todo o horizonte futuro</li>
-     <li><strong>População e participação na arrecadação de 2026 fixas</strong> (sem deslocamento demográfico)</li>
-     <li><strong>Inflação futura = 0%</strong> e <strong>crescimento econômico real = 0%</strong></li>
-     <li><strong>Isola apenas as regras da reforma:</strong> IBS no destino, Fundo de Transição e Seguro-Receita</li>
-    </ul>
-   </article>
-
-   <article class="hf-sg-branch is-proj" data-hf-branch="projetado">
-    <div class="hf-sg-branch-top">
-     <span class="hf-sg-branch-badge">Vertente 2 · Trajetória Dinâmica &amp; Editável</span>
-     <h3>Cenário Projetado</h3>
-    </div>
-    <p>Indicado para quem deseja projetar valores considerando a <strong>evolução futura da população, do consumo, da atividade econômica e da inflação</strong>. Além da premissa central calibrada, <strong>pode ser editado a qualquer momento</strong> no botão <strong>⚙ Premissas</strong>, recalculando todo o painel em tempo real.</p>
-    <ul class="hf-sg-criteria">
-     <li><strong>Demografia dinâmica (IBGE):</strong> tendência 2024–2026 ponderada recalibrando destino e cota estadual</li>
-     <li><strong>Crescimento real da receita nacional</strong> (padrão 2,5% a.a. a partir de 2029) e <strong>variações de ISS/ICMS em 2027–2028</strong></li>
-     <li><strong>Inflação (IPCA Focus 2026–2029 + longo prazo)</strong> aplicada no modo nominal</li>
-     <li><strong>Personalizável:</strong> ajuste taxas, participação no destino e inflação em <strong>⚙ Premissas</strong></li>
-    </ul>
-   </article>
+  <div class="trilha-acoes">
+   <button type="button" data-hf-open-premissas aria-haspopup="dialog" aria-controls="hfPremissasModal" aria-expanded="false">Editar premissas</button>
+   <button type="button" id="hfTrilhaRestaurar" hidden>Restaurar simulação</button>
+   <button type="button" id="hfTrilhaSalvar" class="trilha-primario">Salvar simulação</button>
   </div>
  </div>
-
- <div class="hf-sg-decision">
-  <p class="hf-sg-question">Com base nestas informações, você quer ler o painel a partir de qual cenário?</p>
-  <div class="hf-sg-picker" role="group" aria-label="Escolher cenário para carregar o painel">
-   <button type="button" class="hf-sg-pick-btn is-base" data-hf-gate-pick="base" aria-pressed="false">
-    <span class="hf-sg-pick-icon" aria-hidden="true">
-     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>
-    </span>
-    <span class="hf-sg-pick-text">
-     <strong>Cenário Base (2026)</strong>
-     <small>Medir o efeito puro da reforma sobre a realidade atual</small>
-    </span>
-    <span class="hf-sg-btn-cta">Abrir painel neste cenário →</span>
-   </button>
-
-   <button type="button" class="hf-sg-pick-btn is-proj" data-hf-gate-pick="projetado" aria-pressed="false">
-    <span class="hf-sg-pick-icon" aria-hidden="true">
-     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-    </span>
-    <span class="hf-sg-pick-text">
-     <strong>Cenário Projetado</strong>
-     <small>Simular com demografia, consumo, crescimento e inflação editáveis</small>
-    </span>
-    <span class="hf-sg-btn-cta">Abrir painel neste cenário →</span>
-   </button>
-  </div>
-  <small class="hf-sg-hint">Você poderá alternar entre Cenário Base e Cenário Projetado a qualquer momento pelo menu lateral esquerdo.</small>
- </div>
-</section>
-<div id="hfScenarioDivider" class="hf-scenario-divider" aria-hidden="true"></div>
-<p id="coberturaMunicipal" class="nota-precos" hidden></p>
-<div id="hfScenarioRibbon" class="hf-scenario-ribbon" aria-label="Resumo do cenário ativo" hidden>
- <div class="hf-ribbon-pills">
-  <span class="hf-ribbon-pill" id="hfPillModo">Valor real · dez/2026</span>
-  <span class="hf-ribbon-pill" id="hfPillPop">População: Tendência 2024–2026 (20 anos)</span>
- </div>
- <div class="hf-ribbon-actions">
-  <button type="button" class="hf-ribbon-btn" id="hfBtnAbrirCenario">⚙ Ajustar cenário</button>
-  <button type="button" class="hf-ribbon-btn" id="hfBtnAbrirSerie">▤ Consultar Valores Anuais</button>
- </div>
+ <div id="hfTrilhaStatus" role="status"></div>
 </div>
-<figure class="grafico-anual proj-fig" aria-labelledby="tituloGraficoHorizonte">
- <div class="proj-grade">
-  <div class="proj-cartao proj-evolucao">
-   <div class="proj-topo">
-    <div><h3 id="tituloGraficoHorizonte">Impostos sobre Consumo</h3><small>R$ milhões <span data-unidade>de dez/2026</span></small></div>
-    <div class="proj-topo-controles">
-     <div id="projLegenda" aria-label="Cenários exibidos">
-      <label><input type="checkbox" value="bruto" checked><i></i>Com reforma</label>
-      <label><input type="checkbox" value="somaSimulada" checked><i></i>Sem reforma</label>
-     </div>
-     <label class="proj-horizonte-wrap"><span class="proj-sr">Período do gráfico</span>
-      <select id="horizonteGrafico" aria-label="Período do gráfico"><option value="2033" selected>Até 2033</option><option value="2040">Até 2040</option><option value="2060">Até 2060</option><option value="2080">Até 2080</option><option value="2100">Até 2100</option></select>
-     </label>
-    </div>
-   </div>
-   <svg id="linhasReceita" role="img" tabindex="0" aria-describedby="instrucaoGrafico"></svg>
-   <p id="instrucaoGrafico">Escolha o ano no gráfico com o cursor, com um toque ou com as setas do teclado.</p>
-  </div>
-  <aside class="proj-diferenca" aria-labelledby="projRotuloAno">
-   <label id="projRotuloAno" for="projAno">Diferença em <select id="projAno" aria-label="Ano da comparação"></select></label>
-   <strong id="projPercentual"></strong>
-   <p id="projMontante"></p><small>em relação ao cenário sem reforma.</small>
-   <dl class="proj-totais-dl"><div><dt>Com reforma</dt><dd id="projCom"></dd></div><div><dt>Sem reforma</dt><dd id="projSem"></dd></div></dl>
-   <div class="proj-series-internas" aria-label="Séries e valores do gráfico">
-    <div class="proj-series-titulo">Séries e valores do gráfico</div>
-    <div class="composicao-receita">
-     <fieldset><legend>Sem reforma</legend><div id="seriesComparacao" class="series"></div></fieldset>
-     <fieldset><legend>Com reforma</legend><div id="seriesGrafico" class="series"></div></fieldset>
-    </div>
-    <div class="detalhe-anual"><strong id="resumoAnoGrafico"></strong><dl id="valoresGrafico"></dl></div>
-   </div>
-  </aside>
-  <section class="proj-cartao proj-composicao" aria-labelledby="projTituloComp">
-   <div class="proj-topo"><h3 id="projTituloComp">Composição da receita</h3><small>Cenário com reforma</small></div>
-   <div id="projFaixa" aria-hidden="true"></div><dl id="projParcelas"></dl>
-  </section>
- </div>
- <figcaption>Fonte: Observatório IBS · Simulação de Itajaí · Valores antes das vinculações orçamentárias.</figcaption>
-</figure>
-
-
-<details class="painel-consulta" id="ajustarCenario"><summary>Ajustar cenário</summary> <div class="parametros" role="group" aria-labelledby="titulo-parametros">
- <h3 id="titulo-parametros">Parâmetros da projeção</h3>
- <div class="hf-prem-top-stack">
-  <div class="hf-prem-block">
-   <span class="hf-prem-block-lbl" id="lblPremDinamica">Dinâmica demográfica da receita nacional (2029–2100)</span>
-   <div class="hf-prem-choice-grid" id="hfPremDinamicaSeg" role="group" aria-labelledby="lblPremDinamica">
-    <button type="button" class="hf-prem-choice-btn" data-prem-cresc="constante" aria-pressed="false" title="Taxa fixa de 2029 a 2100, sem freio demográfico">Taxa constante</button>
-    <button type="button" class="hf-prem-choice-btn is-active" data-prem-cresc="demografico" aria-pressed="true" title="Freio demográfico · PIA (IBGE 2024) + Cesta IBS/Saúde (POF/LC 214)">PIA + Cesta IBS</button>
-   </div>
-   <select id="modoCrescimentoNacional" hidden aria-hidden="true" aria-describedby="ajuda-crescimento-nacional">
-    <option value="constante">Taxa constante (sem freio demográfico)</option>
-    <option value="demografico" selected>Freio demográfico · PIA + Cesta IBS/Saúde (IBGE/POF)</option>
-   </select>
-   <small id="ajuda-crescimento-nacional" class="hf-prem-demo-note"></small>
-  </div>
-
-  <div class="hf-prem-block-inline">
-   <span class="hf-prem-row-lbl" id="lblPremModoValores">Valores da série</span>
-   <div class="hf-prem-seg" id="hfPremModoValoresSeg" role="group" aria-labelledby="lblPremModoValores">
-    <button type="button" class="hf-prem-seg-btn is-active" data-prem-modo="real" aria-pressed="true">Real (dez/2026)</button>
-    <button type="button" class="hf-prem-seg-btn" data-prem-modo="nominal" aria-pressed="false">Nominal</button>
-   </div>
-  </div>
- </div>
-
- <div class="controle-modo" hidden aria-hidden="true">
-  <label for="modoValores">Valores da série</label>
-  <select id="modoValores"><option value="real" selected>Valor real</option><option value="nominal">Valor nominal</option></select>
-  <label for="baseDestino" hidden>Base de destino do IBS</label>
-  <select id="baseDestino" hidden><option value="ipea">IPEA / Planilha Unificada (legado)</option><option value="consumo" selected>Pilares v3 · POF/Censo/SICONFI/RAIS/PIX (integrado)</option></select>
-  <button type="button" id="btnImportarPesosConsumo" hidden>Importar JSON</button>
-  <input type="file" id="inputPesosConsumo" accept=".json,application/json" hidden>
-  <label for="modoPopulacao" hidden>Projeção populacional</label>
-  <select id="modoPopulacao" hidden><option value="ponderada-20" selected>Tendência 2024–2026 ponderada (meia-vida 20 anos)</option><option value="ponderada-15">Tendência 2024–2026 ponderada (meia-vida 15 anos)</option><option value="ponderada-30">Tendência 2024–2026 ponderada (meia-vida 30 anos)</option><option value="fixa">Participação fixa de 2026 (modelo anterior)</option></select>
- </div>
- <p id="statusBaseDestino" class="nota-precos" role="status" hidden></p>
- <div class="campos-cenario">
-   <label for="param-ipca">IPCA (2030 em diante)</label>
-   <div class="entrada-cenario"><input type="text" inputmode="decimal" role="spinbutton" id="param-ipca" disabled data-param="ipca" data-min="-99.9" aria-valuemin="-99.9" aria-valuenow="4.0" value="4,0" autocomplete="off"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="ipca" disabled aria-label="Aumentar IPCA previsto de 2030 em diante em 0,1 ponto percentual">▲</button><button type="button" data-passo="-1" data-campo="ipca" disabled aria-label="Diminuir IPCA previsto de 2030 em diante em 0,1 ponto percentual">▼</button></div></div>
-   <label for="param-receitaNacional">Receita nacional · base 2029 (real)</label>
-   <div class="entrada-cenario"><input type="text" inputmode="decimal" role="spinbutton" id="param-receitaNacional" data-param="receitaNacional" data-min="-99.9" aria-valuemin="-99.9" aria-valuenow="2.50" value="2,50" autocomplete="off"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="receitaNacional" aria-label="Aumentar Crescimento real da receita nacional a partir de 2029 em 0,1 ponto percentual">▲</button><button type="button" data-passo="-1" data-campo="receitaNacional" aria-label="Diminuir Crescimento real da receita nacional a partir de 2029 em 0,1 ponto percentual">▼</button></div></div>
-   <label for="param-iss">ISS municipal · 2027–2028 (real)</label>
-   <div class="entrada-cenario"><input type="text" inputmode="decimal" role="spinbutton" id="param-iss" data-param="iss" data-min="-99.9" aria-valuemin="-99.9" aria-valuenow="4.0" value="4,0" autocomplete="off"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="iss" aria-label="Aumentar Variação real da arrecadação de ISS no Município entre 2027 e 2028 em 0,1 ponto percentual">▲</button><button type="button" data-passo="-1" data-campo="iss" aria-label="Diminuir Variação real da arrecadação de ISS no Município entre 2027 e 2028 em 0,1 ponto percentual">▼</button></div></div>
-   <label for="param-icms">ICMS municipal · 2027–2028 (real)</label>
-   <div class="entrada-cenario"><input type="text" inputmode="decimal" role="spinbutton" id="param-icms" data-param="icms" data-min="-99.9" aria-valuemin="-99.9" aria-valuenow="2.5" value="2,5" autocomplete="off"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="icms" aria-label="Aumentar Variação real da arrecadação de ICMS no Município entre 2027 e 2028 em 0,1 ponto percentual">▲</button><button type="button" data-passo="-1" data-campo="icms" aria-label="Diminuir Variação real da arrecadação de ICMS no Município entre 2027 e 2028 em 0,1 ponto percentual">▼</button></div></div>
-   <label for="param-variacaoMunicipal" hidden>Variação da referência nacional municipal</label>
-   <div class="entrada-cenario" hidden><input type="text" inputmode="decimal" role="spinbutton" id="param-variacaoMunicipal" data-param="variacaoMunicipal" data-min="-100" aria-valuemin="-100" aria-valuenow="0.0" value="0,0" autocomplete="off" aria-describedby="ajuda-aliquotas"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="variacaoMunicipal" aria-label="Aumentar Variação da referência nacional municipal">▲</button><button type="button" data-passo="-1" data-campo="variacaoMunicipal" aria-label="Diminuir Variação da referência nacional municipal">▼</button></div></div>
-   <label for="param-localMunicipal" hidden>Variação da alíquota própria de Itajaí</label>
-   <div class="entrada-cenario" hidden><input type="text" inputmode="decimal" role="spinbutton" id="param-localMunicipal" data-param="localMunicipal" data-min="-100" aria-valuemin="-100" aria-valuenow="0.0" value="0,0" autocomplete="off" aria-describedby="ajuda-aliquotas"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="localMunicipal" aria-label="Aumentar Variação da alíquota própria de Itajaí">▲</button><button type="button" data-passo="-1" data-campo="localMunicipal" aria-label="Diminuir Variação da alíquota própria de Itajaí">▼</button></div></div>
-   <label for="param-variacaoEstadual" hidden>Variação da referência nacional estadual</label>
-   <div class="entrada-cenario" hidden><input type="text" inputmode="decimal" role="spinbutton" id="param-variacaoEstadual" data-param="variacaoEstadual" data-min="-100" aria-valuemin="-100" aria-valuenow="0.0" value="0,0" autocomplete="off" aria-describedby="ajuda-aliquotas"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="variacaoEstadual" aria-label="Aumentar Variação da referência nacional estadual">▲</button><button type="button" data-passo="-1" data-campo="variacaoEstadual" aria-label="Diminuir Variação da referência nacional estadual">▼</button></div></div>
-   <label for="param-localEstadual" hidden>Variação da alíquota própria de SC</label>
-   <div class="entrada-cenario" hidden><input type="text" inputmode="decimal" role="spinbutton" id="param-localEstadual" data-param="localEstadual" data-min="-100" aria-valuemin="-100" aria-valuenow="0.0" value="0,0" autocomplete="off" aria-describedby="ajuda-aliquotas"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="localEstadual" aria-label="Aumentar Variação da alíquota própria de SC">▲</button><button type="button" data-passo="-1" data-campo="localEstadual" aria-label="Diminuir Variação da alíquota própria de SC">▼</button></div></div>
-   <small id="ajuda-aliquotas" hidden>As variações são relativas (ex.: +10% eleva a referência em 10%). Piso anual aplicado às decisões locais de 2029 a 2077. Referências nacionais plenas somadas: <strong id="totalAliquotas">18,7%</strong>. <span id="aliquotas2029"></span></small>
-   <label for="param-participacao">Participação no IBS destino (% do índice)</label>
-   <div class="entrada-cenario"><input type="text" inputmode="decimal" role="spinbutton" id="param-participacao" data-param="participacao" data-min="0" aria-valuemin="0" aria-valuenow="100.0" value="100,0" autocomplete="off"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="participacao" aria-label="Aumentar Participação de Itajaí na receita do IBS no destino (% do índice recalibrado) em 0,1 ponto percentual">▲</button><button type="button" data-passo="-1" data-campo="participacao" aria-label="Diminuir Participação de Itajaí na receita do IBS no destino (% do índice recalibrado) em 0,1 ponto percentual">▼</button></div></div>
-   <small id="ajuda-participacao">Fatia de <span id="nomeMunAjuda">Itajaí</span> no IBS próprio dos municípios: <strong id="indiceIpea"></strong>. Fatia de <span id="nomeUfAjuda">Santa Catarina</span> no IBS dos estados: <strong id="pesoSCIpea"></strong>.</small>
- </div>
- <div class="acoes-cenario"><button id="reset" type="button">Restaurar padrão</button><span role="status" id="status"></span></div>
- </div>
-</details>
-
-<section id="hfEdCh4Comparar" class="hf-ed-card cmp-section" aria-labelledby="eyebrowComparar">
- <div class="cmp-head-row">
-  <p id="eyebrowComparar" class="hf-ed-eyebrow">Comparação entre Municípios</p>
- </div>
-
- <div class="cmp-main-layout">
-  <div class="cmp-chart-card">
-   <div class="cmp-chart-head">
-    <span id="cmpChartSub" class="cmp-chart-sub">Total (R$ milhões · de dez/2026 · inflação futura 0%)</span>
-    <div id="cmpViewControls" class="cmp-view-controls" role="toolbar" aria-label="Opções de visualização do gráfico comparativo">
-     <div id="cmpEscalaSeg" class="hf-ed-seg" role="group" aria-label="Total ou Per Capita">
-      <button type="button" class="hf-ed-seg-btn is-active" data-cmp-met="abs" aria-pressed="true">Total</button>
-      <button type="button" class="hf-ed-seg-btn" data-cmp-met="percapita" aria-pressed="false">Per Capita</button>
-     </div>
-     <div id="cmpDerivSeg" class="hf-ed-seg" role="group" aria-label="Variação Anual ou Base 100">
-      <button type="button" class="hf-ed-seg-btn" data-cmp-met="varAnual" aria-pressed="false">Variação Anual (%)</button>
-      <button type="button" class="hf-ed-seg-btn" data-cmp-met="base100" aria-pressed="false">Base 100</button>
-     </div>
-     <div id="cmpModoValSeg" class="hf-ed-seg" role="group" aria-label="Real ou Nominal">
-      <button type="button" class="hf-ed-seg-btn is-active" data-cmp-modoval="real" aria-pressed="true">Real</button>
-      <button type="button" class="hf-ed-seg-btn" data-cmp-modoval="nominal" aria-pressed="false">Nominal</button>
-     </div>
-    </div>
-   </div>
-
-   <div class="cmp-svg-wrap">
-    <svg id="graficoComparar" role="img" aria-label="Comparação anual das receitas municipais"></svg>
-    <div id="cmpTooltip" class="cmp-tooltip" hidden></div>
-   </div>
-  </div>
-
-  <aside class="cmp-left-rail" aria-label="Seleção de municípios e controle de horizonte">
-   <div class="cmp-workspace">
-    <div id="formComparar" class="adicionar-comparacao" role="search" aria-label="Adicionar município à comparação">
-     <div class="campo-busca-nacional">
-      <label for="buscaComparar">Adicionar município</label>
-      <input id="buscaComparar" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="opcoesComparar" autocomplete="off" spellcheck="false" placeholder="Nome ou código IBGE">
-      <ul id="opcoesComparar" class="opcoes-busca-nacional" role="listbox" aria-label="Municípios do Brasil" hidden></ul>
-     </div>
-     <button type="button" id="adicionarComparar" class="hf-ed-btn is-primary">Adicionar</button>
-    </div>
-
-    <div class="cmp-sugestoes-row">
-     <span id="cmpSugLbl" class="cmp-sug-lbl">População equivalente na UF:</span>
-     <div id="cmpSugestoes" class="cmp-sugestoes"></div>
-    </div>
-
-    <div class="cmp-selected-wrap">
-     <div class="cmp-selected-head">
-      <span class="cmp-sug-lbl">Selecionados</span>
-      <span id="quantidadeComparar" class="cmp-count-pill" aria-label="Quantidade de municípios selecionados">1/5</span>
-     </div>
-     <ul id="cidadesComparar" aria-label="Municípios selecionados"></ul>
-    </div>
-    <p id="avisoComparar" role="status"></p>
-   </div>
-
-   <div class="cmp-horizon-bar cmp-horizon-compact">
-    <div class="cmp-horizon-head">
-     <label for="limiteComparar">Horizonte: até <strong id="cmpHorizonVal">2040</strong></label>
-    </div>
-    <input id="limiteComparar" class="cmp-slider" type="range" min="2026" max="2100" value="2040" step="1" aria-label="Ano limite da comparação">
-   </div>
-  </aside>
- </div>
-
- <div class="cmp-table-card">
-  <div id="cmpTblWrap" class="tbl cmp-tbl-wrap">
-   <table aria-label="Receitas dos municípios no ano selecionado">
-    <thead id="cabComparar"></thead>
-    <tbody id="valoresComparar"></tbody>
-    <tfoot id="rodapeComparar"></tfoot>
-   </table>
-  </div>
- </div>
-</section>
-</section>
 
 <section id="issIcms" class="nt-section" aria-labelledby="tituloIssIcms" data-hf-flow="scroll">
  <div class="nt-page-head">
   <div>
    <span class="nt-eyebrow">Tributos em Extinção · EC 132/2023</span>
-   <h2 id="tituloIssIcms">ISS e ICMS · Da origem à extinção</h2>
+   <h2 id="tituloIssIcms">ISS e ICMS</h2>
    <p class="nt-sub" id="issIcmsSub">Histórico, características e arrecadação</p>
   </div>
   <div class="nt-head-actions"></div>
@@ -1542,8 +1207,8 @@ dialog#dgLista::backdrop{
     </div>
    </div>
    <div class="nt-legend" id="issIcmsLegCresc">
-    <span><i style="background:#008A5B"></i>ISS (variação real %)</span>
-    <span><i style="background:#1D4ED8"></i>Cota-Parte ICMS (variação real %)</span>
+    <span><i style="background:#B3822F"></i>ISS (variação real %)</span>
+    <span><i style="background:#8C5029"></i>Cota-Parte ICMS (variação real %)</span>
    </div>
    <svg id="issIcmsSvgCresc" class="nt-svg" role="img" aria-label="Crescimento real anual do ISS e da cota-parte do ICMS de 2018 a 2032"></svg>
   </article>
@@ -1556,9 +1221,9 @@ dialog#dgLista::backdrop{
     </div>
    </div>
    <div class="nt-legend">
-    <span><i style="background:#008A5B"></i>ISS efetivo</span>
-    <span><i style="background:#1D4ED8"></i>Cota ICMS efetiva</span>
-    <span><i class="dashed" style="--c:#5E4B3C"></i>Total sem redução (100%)</span>
+    <span><i style="background:#B3822F"></i>ISS efetivo</span>
+    <span><i style="background:#8C5029"></i>Cota ICMS efetiva</span>
+    <span><i class="dashed" style="--c:#5E6E82"></i>Total sem redução (100%)</span>
    </div>
    <svg id="issIcmsSvgArrec" class="nt-svg" role="img" aria-label="Arrecadação real de ISS e cota-parte do ICMS de 2018 a 2032"></svg>
   </article>
@@ -1608,127 +1273,11 @@ dialog#dgLista::backdrop{
  </article>
 </section>
 
-<section id="transicaoReceita" class="nt-section" aria-labelledby="tituloTransicaoRec" data-hf-flow="scroll">
- <div class="nt-page-head">
-  <div>
-   <span class="nt-eyebrow">Transição Federativa · 2029 a 2078 (50 Anos)</span>
-   <h2 id="tituloTransicaoRec">Transição da Receita · Base Histórica 2019–2026 e Participação Nacional</h2>
-   <p class="nt-sub" id="transicaoSub">Métricas legais da Receita Média de Referência (RMR), evolução de ISS e ICMS entre 2019 e 2026 e composição do coeficiente no Fundo de Transição.</p>
-  </div>
-  <div class="nt-head-actions"></div>
- </div>
-
- <article class="nt-card nt-rules-card">
-  <span class="nt-eyebrow">Regras e Métricas Legais</span>
-  <h3>Como funciona a Transição da Receita</h3>
-  <div class="nt-two-col">
-   <div>
-    <p>Para evitar choques abruptos nas finanças municipais e estaduais com a passagem da origem para o destino, a EC 132/2023 (ADCT, arts. 131 e 132) e a LC 227/2026 (arts. 109 e 114–116) instituíram uma <strong>transição federativa de 50 anos (2029 a 2078)</strong>. Parte expressiva da arrecadação nacional do IBS é retida em um <strong>Fundo de Transição</strong> e devolvida a cada ente na proporção de sua <strong>Receita Média de Referência (RMR)</strong>.</p>
-    <ul class="nt-list">
-     <li><strong>Período de apuração da base histórica:</strong> média dos <strong>8 exercícios de 2019 a 2026</strong>, corrigidos para a mesma base monetária pela evolução nominal da arrecadação nacional de ISS e ICMS.</li>
-     <li><strong>Rubricas computadas para municípios:</strong> soma anual do <strong>ISS arrecadado</strong> e da <strong>cota-parte bruta do ICMS</strong> (antes da dedução do Fundeb).</li>
-     <li><strong>Coeficiente de participação:</strong> razão entre a RMR do município e a soma das RMRs de todos os 5.596 entes federativos (5.569 municípios + 26 estados + DF).</li>
-    </ul>
-   </div>
-   <div>
-    <div class="nt-mini-timeline">
-     <div class="nt-mt-row"><strong>2029–2032</strong><span><strong>80%</strong> do IBS nacional retido no Fundo de Transição (enquanto ISS e ICMS recuam de 90% a 60%).</span></div>
-     <div class="nt-mt-row is-peak"><strong>2033</strong><span><strong>90%</strong> do IBS nacional retido no Fundo de Transição (1º ano de extinção de ISS e ICMS).</span></div>
-     <div class="nt-mt-row"><strong>2034–2077</strong><span>Redução linear de <strong>2 pontos percentuais ao ano</strong> (88% em 2034 até 2% em 2077).</span></div>
-     <div class="nt-mt-row is-done"><strong>2078+</strong><span><strong>0%</strong> no Fundo de Transição — encerramento completo da partilha histórica.</span></div>
-    </div>
-   </div>
-  </div>
- </article>
-
- <div id="transicaoKpis" class="nt-kpi-grid"></div>
-
- <div class="nt-two-col">
-  <article class="nt-card">
-   <div class="nt-card-head">
-    <div>
-     <h3>Arrecadação de ISS e Cota-Parte do ICMS</h3>
-     <small id="transGrafArrecSub">Valores anuais do município que compõem a média de referência</small>
-    </div>
-   </div>
-   <div class="nt-legend">
-    <span><i style="background:#008A5B"></i>ISS</span>
-    <span><i style="background:#1D4ED8"></i>Cota-Parte Bruta do ICMS</span>
-   </div>
-   <svg id="transSvgArrec" class="nt-svg" role="img" aria-label="Arrecadação de ISS e cota-parte do ICMS de 2019 a 2026"></svg>
-  </article>
-
-  <article class="nt-card">
-   <div class="nt-card-head">
-    <div>
-     <h3>Participação no Montante Nacional</h3>
-     <small>Fatia ano a ano da soma ISS + Cota ICMS do município no montante nacional municipal</small>
-    </div>
-   </div>
-   <div class="nt-legend">
-    <span><i style="background:#008A5B"></i>Participação anual (%)</span>
-    <span><i class="dashed" style="--c:#D94624"></i>Média 2019–2026 (referência)</span>
-   </div>
-   <svg id="transSvgShare" class="nt-svg" role="img" aria-label="Participação anual de ISS e ICMS do município no montante nacional entre 2019 e 2026"></svg>
-  </article>
- </div>
-
- <article class="nt-card hf-sec-details-card">
-  <details class="hf-sec-details">
-   <summary>Ver memória anual de composição da participação na transição (2019–2026) <small id="transTblSub">ISS, Cota ICMS e fatia nacional</small></summary>
-   <div class="tbl">
-   <table aria-label="Arrecadação de ISS e ICMS de 2019 a 2026 e participação nacional">
-    <thead>
-     <tr>
-      <th>Ano</th>
-      <th>Situação</th>
-      <th>ISS (R$ mi)</th>
-      <th>Cota-Parte ICMS (R$ mi)</th>
-      <th>Soma ISS+ICMS (R$ mi)</th>
-      <th>Total Nacional Mun. (R$ bi)</th>
-      <th>Part. Nacional Mun. (%)</th>
-      <th>Part. Total Entes · Fundo (%)</th>
-     </tr>
-    </thead>
-    <tbody id="transTblBody"></tbody>
-    <tfoot id="transTblFoot"></tfoot>
-   </table>
-   </div>
-   <p class="nt-footnote" id="transNotaMedia"></p>
-  </details>
- </article>
-
- <article class="nt-card nt-sources-card">
-  <span class="nt-eyebrow">Arcabouço Legal &amp; Fontes Oficiais de Dados</span>
-  <h3>Referências Normativas da Transição e Bases do SICONFI</h3>
-  <div class="nt-two-col">
-   <div>
-    <h4>Legislação da Transição Federativa</h4>
-    <ul class="nt-links-list">
-     <li><strong>Emenda Constitucional nº 132/2023 (ADCT, arts. 131 e 132):</strong> institui a transição de 50 anos (2029–2078), a retenção decrescente e a apuração da receita média de 2019–2026. <a href="https://www.planalto.gov.br/ccivil_03/constituicao/emendas/emc/emc132.htm" target="_blank" rel="noopener">Texto oficial ↗</a></li>
-     <li><strong>Lei Complementar nº 214/2025:</strong> regulamenta a instituição do IBS e da CBS e o cronograma de transição de alíquotas (arts. 343–371). <a href="https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214compilado.htm" target="_blank" rel="noopener">Texto oficial ↗</a></li>
-     <li><strong>Lei Complementar nº 227/2026 (arts. 109 e 114–116):</strong> define o Comitê Gestor do IBS (CGIBS), a metodologia da Receita Média de Referência (RMR) 2019–2026, a atualização monetária e o rateio do Fundo de Transição. <a href="https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp227.htm" target="_blank" rel="noopener">Texto oficial ↗</a></li>
-     <li><strong>Resolução CGIBS nº 14/2026:</strong> parâmetros operacionais iniciais de arrecadação e distribuição do IBS. <a href="https://cgibs.gov.br/upload/arquivos/202607/31144942-resoluc-ao-cgibs-n-14-de-29-de-julho-de-2026-proposta-percentual-ibs-cgibs-2027.pdf" target="_blank" rel="noopener">Resolução ↗</a></li>
-    </ul>
-   </div>
-   <div>
-    <h4>Fontes de Dados Fiscais (SICONFI / STN)</h4>
-    <ul class="nt-links-list">
-     <li><strong>SICONFI — Declaração de Contas Anuais (DCA · Anexo I-C):</strong> receitas orçamentárias realizadas de ISS e cota-parte bruta do ICMS (2019–2025). <a href="https://apidatalake.tesouro.gov.br/docs/siconfi/" target="_blank" rel="noopener">API Dados Abertos STN ↗</a></li>
-     <li><strong>SICONFI — RREO (Anexo 3 · 6º bimestre e cortes parciais de 2026):</strong> validação cruzada da série histórica e projeção de fechamento de 2026 por rubrica.</li>
-     <li><strong>SICONFI — Matriz de Saldos Contábeis (MSC):</strong> conciliação complementar de divergências e lacunas de ISS e ICMS bruto.</li>
-     <li><strong>IBGE — IPCA (SIDRA Tabela 1737) &amp; BCB Focus:</strong> índices oficiais utilizados na atualização monetária para valores reais de dezembro de 2026. <a href="https://sidra.ibge.gov.br/tabela/1737" target="_blank" rel="noopener">SIDRA 1737 ↗</a></li>
-    </ul>
-   </div>
-  </div>
- </article>
-</section>
-
 <section id="ibsMunicipal" class="nt-section" aria-labelledby="tituloIbsMun" data-hf-flow="scroll">
  <div class="nt-page-head">
   <div>
    <span class="nt-eyebrow">Princípio do Destino · Arrecadação Própria Municipal</span>
-   <h2 id="tituloIbsMun">Imposto sobre Bens e Serviços - IBS</h2>
+   <h2 id="tituloIbsMun">IBS destino</h2>
    <p class="nt-sub" id="ibsMunSub">Como foi calculada a participação de <span data-nt-cidade>Itajaí</span> no IBS no Destino</p>
   </div>
   <div class="nt-head-actions"></div>
@@ -1858,7 +1407,7 @@ dialog#dgLista::backdrop{
  <div class="nt-page-head">
   <div>
    <span class="nt-eyebrow">Repartição Constitucional</span>
-   <h2 id="tituloCotaEst">Cota-Parte IBS Estadual</h2>
+   <h2 id="tituloCotaEst">IBS cota-parte estadual</h2>
    <p class="nt-sub" id="cotaEstSub">Como é apurada a fatia do estado no IBS no destino e como os 25% pertencentes aos municípios são divididos entre População (80%), Educação (10%), Meio Ambiente (5%) e Igualitário (5%).</p>
   </div>
   <div class="nt-head-actions"></div>
@@ -1923,10 +1472,10 @@ dialog#dgLista::backdrop{
    </div>
   </div>
   <div class="nt-legend">
-   <span><i style="background:#008A5B"></i>População (80%)</span>
-   <span><i style="background:#1D4ED8"></i>Educação (10%)</span>
-   <span><i style="background:#0284C7"></i>Meio Ambiente (5%)</span>
-   <span><i style="background:#D97706"></i>Igualitário (5%)</span>
+   <span><i style="background:#116358"></i>População (80%)</span>
+   <span><i style="background:#3B749B"></i>Educação (10%)</span>
+   <span><i style="background:#2D7A5E"></i>Meio Ambiente (5%)</span>
+   <span><i style="background:#465E7A"></i>Igualitário (5%)</span>
   </div>
   <svg id="cotaEstSvgStack" class="nt-svg" role="img" aria-label="Projeção dos quatro componentes da cota-parte estadual de 2027 a 2100 para o município selecionado"></svg>
  </article>
@@ -1948,7 +1497,7 @@ dialog#dgLista::backdrop{
  <article class="nt-card">
   <details id="cotaEstTodasSefaz">
    <summary class="nt-details-sum">Consultar critérios de Educação (10%) e Meio Ambiente (5%) nas Secretarias da Fazenda dos 26 Estados</summary>
-   <p style="font-size:.86rem;color:#48606E;margin:8px 0 12px">Mapeamento das leis estaduais vigentes (ICMS Educacional — EC 108/2020 — e ICMS Ecológico/Ambiental) e status de aplicação dos índices no motor do Observatório IBS. Nos estados que ainda não publicaram índice específico para o IBS (vigência da cota a partir de 2029), aplica-se proxy técnica auditável enquanto a respectiva SEFAZ regulamenta o índice definitivo.</p>
+   <p style="font-size:var(--hf-fs-texto);color:#48606E;margin:8px 0 12px">Mapeamento das leis estaduais vigentes (ICMS Educacional — EC 108/2020 — e ICMS Ecológico/Ambiental) e status de aplicação dos índices no motor do Observatório IBS. Nos estados que ainda não publicaram índice específico para o IBS (vigência da cota a partir de 2029), aplica-se proxy técnica auditável enquanto a respectiva SEFAZ regulamenta o índice definitivo.</p>
    <div class="tbl">
     <table aria-label="Critérios estaduais de Educação e Meio Ambiente nas 26 SEFAZs">
      <thead>
@@ -1973,6 +1522,122 @@ dialog#dgLista::backdrop{
    <li><strong>Lei Complementar nº 227/2026 (arts. 118 e 128):</strong> disciplina a apuração da base estadual distribuível, deduções legais e o repasse da cota-parte municipal pelo CGIBS.</li>
    <li><strong>EC 108/2020 &amp; Legislações Estaduais (SEFAZs):</strong> marcos estaduais do ICMS Educacional e do ICMS Ecológico utilizados como base de transição para os índices de Educação e Meio Ambiente do IBS.</li>
   </ul>
+ </article>
+</section>
+
+<section id="transicaoReceita" class="nt-section" aria-labelledby="tituloTransicaoRec" data-hf-flow="scroll">
+ <div class="nt-page-head">
+  <div>
+   <span class="nt-eyebrow">Transição Federativa · 2029 a 2078 (50 Anos)</span>
+   <h2 id="tituloTransicaoRec">Transição</h2>
+   <p class="nt-sub" id="transicaoSub">Métricas legais da Receita Média de Referência (RMR), evolução de ISS e ICMS entre 2019 e 2026 e composição do coeficiente no Fundo de Transição.</p>
+  </div>
+  <div class="nt-head-actions"></div>
+ </div>
+
+ <article class="nt-card nt-rules-card">
+  <span class="nt-eyebrow">Regras e Métricas Legais</span>
+  <h3>Como funciona a Transição da Receita</h3>
+  <div class="nt-two-col">
+   <div>
+    <p>Para evitar choques abruptos nas finanças municipais e estaduais com a passagem da origem para o destino, a EC 132/2023 (ADCT, arts. 131 e 132) e a LC 227/2026 (arts. 109 e 114–116) instituíram uma <strong>transição federativa de 50 anos (2029 a 2078)</strong>. Parte expressiva da arrecadação nacional do IBS é retida em um <strong>Fundo de Transição</strong> e devolvida a cada ente na proporção de sua <strong>Receita Média de Referência (RMR)</strong>.</p>
+    <ul class="nt-list">
+     <li><strong>Período de apuração da base histórica:</strong> média dos <strong>8 exercícios de 2019 a 2026</strong>, corrigidos para a mesma base monetária pela evolução nominal da arrecadação nacional de ISS e ICMS.</li>
+     <li><strong>Rubricas computadas para municípios:</strong> soma anual do <strong>ISS arrecadado</strong> e da <strong>cota-parte bruta do ICMS</strong> (antes da dedução do Fundeb).</li>
+     <li><strong>Coeficiente de participação:</strong> razão entre a RMR do município e a soma das RMRs de todos os 5.596 entes federativos (5.569 municípios + 26 estados + DF).</li>
+    </ul>
+   </div>
+   <div>
+    <div class="nt-mini-timeline">
+     <div class="nt-mt-row"><strong>2029–2032</strong><span><strong>80%</strong> do IBS nacional retido no Fundo de Transição (enquanto ISS e ICMS recuam de 90% a 60%).</span></div>
+     <div class="nt-mt-row is-peak"><strong>2033</strong><span><strong>90%</strong> do IBS nacional retido no Fundo de Transição (1º ano de extinção de ISS e ICMS).</span></div>
+     <div class="nt-mt-row"><strong>2034–2077</strong><span>Redução linear de <strong>2 pontos percentuais ao ano</strong> (88% em 2034 até 2% em 2077).</span></div>
+     <div class="nt-mt-row is-done"><strong>2078+</strong><span><strong>0%</strong> no Fundo de Transição — encerramento completo da partilha histórica.</span></div>
+    </div>
+   </div>
+  </div>
+ </article>
+
+ <div id="transicaoKpis" class="nt-kpi-grid"></div>
+
+ <div class="nt-two-col">
+  <article class="nt-card">
+   <div class="nt-card-head">
+    <div>
+     <h3>Arrecadação de ISS e Cota-Parte do ICMS</h3>
+     <small id="transGrafArrecSub">Valores anuais do município que compõem a média de referência</small>
+    </div>
+   </div>
+   <div class="nt-legend">
+    <span><i style="background:#B3822F"></i>ISS</span>
+    <span><i style="background:#8C5029"></i>Cota-Parte Bruta do ICMS</span>
+   </div>
+   <svg id="transSvgArrec" class="nt-svg" role="img" aria-label="Arrecadação de ISS e cota-parte do ICMS de 2019 a 2026"></svg>
+  </article>
+
+  <article class="nt-card">
+   <div class="nt-card-head">
+    <div>
+     <h3>Participação no Montante Nacional</h3>
+     <small>Fatia ano a ano da soma ISS + Cota ICMS do município no montante nacional municipal</small>
+    </div>
+   </div>
+   <div class="nt-legend">
+    <span><i style="background:#465E7A"></i>Participação anual (%)</span>
+    <span><i class="dashed" style="--c:#942A2A"></i>Média 2019–2026 (referência)</span>
+   </div>
+   <svg id="transSvgShare" class="nt-svg" role="img" aria-label="Participação anual de ISS e ICMS do município no montante nacional entre 2019 e 2026"></svg>
+  </article>
+ </div>
+
+ <article class="nt-card hf-sec-details-card">
+  <details class="hf-sec-details">
+   <summary>Ver memória anual de composição da participação na transição (2019–2026) <small id="transTblSub">ISS, Cota ICMS e fatia nacional</small></summary>
+   <div class="tbl">
+   <table aria-label="Arrecadação de ISS e ICMS de 2019 a 2026 e participação nacional">
+    <thead>
+     <tr>
+      <th>Ano</th>
+      <th>Situação</th>
+      <th>ISS (R$ mi)</th>
+      <th>Cota-Parte ICMS (R$ mi)</th>
+      <th>Soma ISS+ICMS (R$ mi)</th>
+      <th>Total Nacional Mun. (R$ bi)</th>
+      <th>Part. Nacional Mun. (%)</th>
+      <th>Part. Total Entes · Fundo (%)</th>
+     </tr>
+    </thead>
+    <tbody id="transTblBody"></tbody>
+    <tfoot id="transTblFoot"></tfoot>
+   </table>
+   </div>
+   <p class="nt-footnote" id="transNotaMedia"></p>
+  </details>
+ </article>
+
+ <article class="nt-card nt-sources-card">
+  <span class="nt-eyebrow">Arcabouço Legal &amp; Fontes Oficiais de Dados</span>
+  <h3>Referências Normativas da Transição e Bases do SICONFI</h3>
+  <div class="nt-two-col">
+   <div>
+    <h4>Legislação da Transição Federativa</h4>
+    <ul class="nt-links-list">
+     <li><strong>Emenda Constitucional nº 132/2023 (ADCT, arts. 131 e 132):</strong> institui a transição de 50 anos (2029–2078), a retenção decrescente e a apuração da receita média de 2019–2026. <a href="https://www.planalto.gov.br/ccivil_03/constituicao/emendas/emc/emc132.htm" target="_blank" rel="noopener">Texto oficial ↗</a></li>
+     <li><strong>Lei Complementar nº 214/2025:</strong> regulamenta a instituição do IBS e da CBS e o cronograma de transição de alíquotas (arts. 343–371). <a href="https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214compilado.htm" target="_blank" rel="noopener">Texto oficial ↗</a></li>
+     <li><strong>Lei Complementar nº 227/2026 (arts. 109 e 114–116):</strong> define o Comitê Gestor do IBS (CGIBS), a metodologia da Receita Média de Referência (RMR) 2019–2026, a atualização monetária e o rateio do Fundo de Transição. <a href="https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp227.htm" target="_blank" rel="noopener">Texto oficial ↗</a></li>
+     <li><strong>Resolução CGIBS nº 14/2026:</strong> parâmetros operacionais iniciais de arrecadação e distribuição do IBS. <a href="https://cgibs.gov.br/upload/arquivos/202607/31144942-resoluc-ao-cgibs-n-14-de-29-de-julho-de-2026-proposta-percentual-ibs-cgibs-2027.pdf" target="_blank" rel="noopener">Resolução ↗</a></li>
+    </ul>
+   </div>
+   <div>
+    <h4>Fontes de Dados Fiscais (SICONFI / STN)</h4>
+    <ul class="nt-links-list">
+     <li><strong>SICONFI — Declaração de Contas Anuais (DCA · Anexo I-C):</strong> receitas orçamentárias realizadas de ISS e cota-parte bruta do ICMS (2019–2025). <a href="https://apidatalake.tesouro.gov.br/docs/siconfi/" target="_blank" rel="noopener">API Dados Abertos STN ↗</a></li>
+     <li><strong>SICONFI — RREO (Anexo 3 · 6º bimestre e cortes parciais de 2026):</strong> validação cruzada da série histórica e projeção de fechamento de 2026 por rubrica.</li>
+     <li><strong>SICONFI — Matriz de Saldos Contábeis (MSC):</strong> conciliação complementar de divergências e lacunas de ISS e ICMS bruto.</li>
+     <li><strong>IBGE — IPCA (SIDRA Tabela 1737) &amp; BCB Focus:</strong> índices oficiais utilizados na atualização monetária para valores reais de dezembro de 2026. <a href="https://sidra.ibge.gov.br/tabela/1737" target="_blank" rel="noopener">SIDRA 1737 ↗</a></li>
+    </ul>
+   </div>
+  </div>
  </article>
 </section>
 
@@ -2088,7 +1753,357 @@ dialog#dgLista::backdrop{
   </div>
  </article></section>
 
+<section id="projecao" data-hf-flow="scroll" aria-label="Projeção">
+<section id="hfScenarioGate" class="hf-scenario-gate" aria-labelledby="hfSgHeadline">
+ <div class="hf-sg-split">
+  <div class="hf-sg-lead">
+   <h2 id="hfSgHeadline" class="hf-sg-headline">Para entender a reforma tributária, é preciso entender os cenários.</h2>
+   <p class="hf-sg-lead-copy">Projetar o futuro das receitas municipais exige separar dois movimentos distintos: o <strong>efeito estrutural puro das novas regras tributárias</strong> e a <strong>evolução futura da economia e da população</strong>. Por isso, o Observatório IBS organiza todas as análises em duas lentes complementares.</p>
+  </div>
+
+  <div class="hf-sg-branches" aria-label="Explicação dos dois cenários">
+   <article class="hf-sg-branch is-base" data-hf-branch="base">
+    <div class="hf-sg-branch-top">
+     <span class="hf-sg-branch-badge">Vertente 1 · Efeito Estrutural Puro</span>
+     <h3>Cenário Base (2026)</h3>
+    </div>
+    <p>É o ponto de partida ideal para compreender o <strong>verdadeiro efeito do novo sistema diante da realidade atual da cidade</strong>. Como congela as variáveis externas, mede com precisão a <strong>perda ou o ganho relativo</strong> causado exclusivamente pela mudança de ISS e ICMS para o IBS.</p>
+    <ul class="hf-sg-criteria">
+     <li><strong>Fotografia de 2026</strong> aplicada para todo o horizonte futuro</li>
+     <li><strong>População e participação na arrecadação de 2026 fixas</strong> (sem deslocamento demográfico)</li>
+     <li><strong>Inflação futura = 0%</strong> e <strong>crescimento econômico real = 0%</strong></li>
+     <li><strong>Isola apenas as regras da reforma:</strong> IBS no destino, Fundo de Transição e Seguro-Receita</li>
+    </ul>
+   </article>
+
+   <article class="hf-sg-branch is-proj" data-hf-branch="projetado">
+    <div class="hf-sg-branch-top">
+     <span class="hf-sg-branch-badge">Vertente 2 · Trajetória Dinâmica &amp; Editável</span>
+     <h3>Cenário Projetado</h3>
+    </div>
+    <p>Indicado para quem deseja projetar valores considerando a <strong>evolução futura da população, do consumo, da atividade econômica e da inflação</strong>. Além da premissa central calibrada, <strong>pode ser editado a qualquer momento</strong> no botão <strong>⚙ Premissas</strong>, recalculando todo o painel em tempo real.</p>
+    <ul class="hf-sg-criteria">
+     <li><strong>Demografia dinâmica (IBGE):</strong> tendência 2024–2026 ponderada recalibrando destino e cota estadual</li>
+     <li><strong>Crescimento real da receita nacional</strong> (taxa inicial padrão de 3% em 2029) e <strong>variações de ISS/ICMS de 2027 a 2032</strong></li>
+     <li><strong>Inflação (IPCA Focus 2026–2029 + longo prazo)</strong> aplicada no modo nominal</li>
+     <li><strong>Personalizável:</strong> ajuste taxas, participação no destino e inflação em <strong>⚙ Premissas</strong></li>
+    </ul>
+   </article>
+  </div>
+ </div>
+
+ <div class="hf-sg-decision">
+  <p class="hf-sg-question">Com base nestas informações, você quer ler o painel a partir de qual cenário?</p>
+  <div class="hf-sg-picker" role="group" aria-label="Escolher cenário para carregar o painel">
+   <button type="button" class="hf-sg-pick-btn is-base" data-hf-gate-pick="base" aria-pressed="false">
+    <span class="hf-sg-pick-icon" aria-hidden="true">
+     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>
+    </span>
+    <span class="hf-sg-pick-text">
+     <strong>Cenário Base (2026)</strong>
+     <small>Medir o efeito puro da reforma sobre a realidade atual</small>
+    </span>
+    <span class="hf-sg-btn-cta">Abrir painel neste cenário →</span>
+   </button>
+
+   <button type="button" class="hf-sg-pick-btn is-proj" data-hf-gate-pick="projetado" aria-pressed="false">
+    <span class="hf-sg-pick-icon" aria-hidden="true">
+     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+    </span>
+    <span class="hf-sg-pick-text">
+     <strong>Cenário Projetado</strong>
+     <small>Simular com demografia, consumo, crescimento e inflação editáveis</small>
+    </span>
+    <span class="hf-sg-btn-cta">Abrir painel neste cenário →</span>
+   </button>
+  </div>
+  <small class="hf-sg-hint">Você poderá alternar entre Cenário Base e Cenário Projetado a qualquer momento pelo menu lateral esquerdo.</small>
+ </div>
+</section>
+<div id="hfScenarioDivider" class="hf-scenario-divider" aria-hidden="true"></div>
+<p id="coberturaMunicipal" class="nota-precos" hidden></p>
+<div id="hfScenarioRibbon" class="hf-scenario-ribbon" aria-label="Resumo do cenário ativo" hidden>
+ <div class="hf-ribbon-pills">
+  <span class="hf-ribbon-pill" id="hfPillModo">Valor real · dez/2026</span>
+  <span class="hf-ribbon-pill" id="hfPillPop">População: Tendência 2024–2026 (20 anos)</span>
+ </div>
+ <div class="hf-ribbon-actions">
+  <button type="button" class="hf-ribbon-btn" id="hfBtnAbrirCenario">⚙ Ajustar cenário</button>
+  <button type="button" class="hf-ribbon-btn" id="hfBtnAbrirSerie">▤ Consultar Valores Anuais</button>
+ </div>
+</div>
+<figure class="grafico-anual proj-fig" aria-labelledby="tituloGraficoHorizonte">
+ <div class="proj-grade">
+  <div class="proj-cartao proj-evolucao">
+   <div class="proj-topo">
+    <div><h3 id="tituloGraficoHorizonte">Impostos sobre Consumo</h3><small>R$ milhões <span data-unidade>de dez/2026</span></small></div>
+    <div class="proj-topo-controles">
+     <div id="projLegenda" aria-label="Cenários exibidos">
+      <label><input type="checkbox" value="bruto" checked><i></i>Com reforma</label>
+      <label><input type="checkbox" value="somaSimulada" checked><i></i>Sem reforma</label>
+     </div>
+     <label class="proj-horizonte-wrap"><span class="proj-sr">Período do gráfico</span>
+      <select id="horizonteGrafico" aria-label="Período do gráfico"><option value="2033" selected>Até 2033</option><option value="2040">Até 2040</option><option value="2060">Até 2060</option><option value="2080">Até 2080</option><option value="2100">Até 2100</option></select>
+     </label>
+    </div>
+   </div>
+   <svg id="linhasReceita" role="img" tabindex="0" aria-describedby="instrucaoGrafico"></svg>
+   <p id="instrucaoGrafico">Escolha o ano no gráfico com o cursor, com um toque ou com as setas do teclado.</p>
+  </div>
+  <aside class="proj-diferenca" aria-labelledby="projRotuloAno">
+   <label id="projRotuloAno" for="projAno">Diferença em <select id="projAno" aria-label="Ano da comparação"></select></label>
+   <strong id="projPercentual"></strong>
+   <p id="projMontante"></p><small>em relação ao cenário sem reforma.</small>
+   <dl class="proj-totais-dl"><div><dt>Com reforma</dt><dd id="projCom"></dd></div><div><dt>Sem reforma</dt><dd id="projSem"></dd></div></dl>
+   <div class="proj-series-internas" aria-label="Séries e valores do gráfico">
+    <div class="proj-series-titulo">Séries e valores do gráfico</div>
+    <div class="composicao-receita">
+     <fieldset><legend>Sem reforma</legend><div id="seriesComparacao" class="series"></div></fieldset>
+     <fieldset><legend>Com reforma</legend><div id="seriesGrafico" class="series"></div></fieldset>
+    </div>
+    <div class="detalhe-anual"><strong id="resumoAnoGrafico"></strong><dl id="valoresGrafico"></dl></div>
+   </div>
+  </aside>
+  <section class="proj-cartao proj-composicao" aria-labelledby="projTituloComp">
+   <div class="proj-topo"><h3 id="projTituloComp">Composição da receita</h3><small>Cenário com reforma</small></div>
+   <div id="projFaixa" aria-hidden="true"></div><dl id="projParcelas"></dl>
+  </section>
+ </div>
+ <figcaption>Fonte: Observatório IBS · Simulação de Itajaí · Valores antes das vinculações orçamentárias.</figcaption>
+</figure>
+
+
+<details class="painel-consulta" id="ajustarCenario"><summary>Ajustar cenário</summary> <div class="parametros" role="group" aria-labelledby="titulo-parametros">
+ <h3 id="titulo-parametros">Parâmetros da projeção</h3>
+ <div class="hf-prem-top-stack">
+  <div class="hf-prem-block">
+   <span class="hf-prem-block-lbl" id="lblPremDinamica">Dinâmica demográfica</span>
+   <div class="hf-prem-choice-grid" id="hfPremDinamicaSeg" role="group" aria-labelledby="lblPremDinamica">
+    <div class="hf-prem-opcao">
+     <button type="button" class="hf-prem-choice-btn is-active" data-prem-cresc="demografico" aria-pressed="true">PIA + Cesta IBS</button>
+     <button type="button" class="hf-prem-ajuda" aria-label="Sobre PIA + Cesta IBS" aria-describedby="ajuda-prem-pia">?</button>
+    </div>
+    <div class="hf-prem-opcao">
+     <button type="button" class="hf-prem-choice-btn" data-prem-cresc="constante" aria-pressed="false">Taxa Constante</button>
+     <button type="button" class="hf-prem-ajuda" aria-label="Sobre Taxa Constante" aria-describedby="ajuda-prem-constante">?</button>
+    </div>
+   </div>
+   <select id="modoCrescimentoNacional" hidden aria-hidden="true" aria-describedby="ajuda-crescimento-nacional">
+    <option value="demografico" selected>Freio demográfico · PIA + Cesta IBS/Saúde (IBGE/POF)</option>
+    <option value="constante">Taxa constante (sem freio demográfico)</option>
+   </select>
+   <div id="ajuda-prem-pia" class="hf-prem-dica" role="tooltip" hidden>Ajusta o crescimento real da receita nacional com base na projeção da população em idade ativa (15 a 64 anos, IBGE) e no efeito do consumo por faixa etária sobre a alíquota efetiva do IBS (POF).</div>
+   <div id="ajuda-prem-constante" class="hf-prem-dica" role="tooltip" hidden>A partir de 2029, mantém fixa a taxa de crescimento real da receita nacional. Os pesos dos municípios no IBS de destino podem variar.</div>
+   <small id="ajuda-crescimento-nacional" class="hf-prem-demo-note"></small>
+  </div>
+
+  <div class="hf-prem-block-inline">
+   <span class="hf-prem-row-lbl" id="lblPremModoValores">Valores da série</span>
+   <div class="hf-prem-seg" id="hfPremModoValoresSeg" role="group" aria-labelledby="lblPremModoValores">
+    <button type="button" class="hf-prem-seg-btn is-active" data-prem-modo="real" aria-pressed="true">Real (dez/2026)</button>
+    <button type="button" class="hf-prem-seg-btn" data-prem-modo="nominal" aria-pressed="false">Nominal</button>
+   </div>
+  </div>
+ </div>
+
+ <div class="controle-modo" hidden aria-hidden="true">
+  <label for="modoValores">Valores da série</label>
+  <select id="modoValores"><option value="real" selected>Valor real</option><option value="nominal">Valor nominal</option></select>
+  <label for="baseDestino" hidden>Base de destino do IBS</label>
+  <select id="baseDestino" hidden><option value="ipea">IPEA / Planilha Unificada (legado)</option><option value="consumo" selected>Pilares v3 · POF/Censo/SICONFI/RAIS/PIX (integrado)</option></select>
+  <button type="button" id="btnImportarPesosConsumo" hidden>Importar JSON</button>
+  <input type="file" id="inputPesosConsumo" accept=".json,application/json" hidden>
+  <label for="modoPopulacao" hidden>Projeção populacional</label>
+  <select id="modoPopulacao" hidden><option value="ponderada-20" selected>Tendência 2024–2026 ponderada (meia-vida 20 anos)</option><option value="ponderada-15">Tendência 2024–2026 ponderada (meia-vida 15 anos)</option><option value="ponderada-30">Tendência 2024–2026 ponderada (meia-vida 30 anos)</option><option value="fixa">Participação fixa de 2026 (modelo anterior)</option></select>
+ </div>
+ <p id="statusBaseDestino" class="nota-precos" role="status" hidden></p>
+ <div class="campos-cenario">
+   <label for="param-ipca">IPCA (2030 em diante)</label>
+   <div class="entrada-cenario"><input type="text" inputmode="decimal" role="spinbutton" id="param-ipca" disabled data-param="ipca" data-min="-99.9" aria-valuemin="-99.9" aria-valuenow="4.0" value="4,0" autocomplete="off"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="ipca" disabled aria-label="Aumentar IPCA previsto de 2030 em diante em 0,1 ponto percentual">▲</button><button type="button" data-passo="-1" data-campo="ipca" disabled aria-label="Diminuir IPCA previsto de 2030 em diante em 0,1 ponto percentual">▼</button></div></div>
+   <label for="param-receitaNacional">Receita nacional · base 2029 (real)</label>
+   <div class="entrada-cenario"><input type="text" inputmode="decimal" role="spinbutton" id="param-receitaNacional" data-param="receitaNacional" data-min="-99.9" aria-valuemin="-99.9" aria-valuenow="3.00" value="3,00" autocomplete="off"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="receitaNacional" aria-label="Aumentar Crescimento real da receita nacional a partir de 2029 em 0,1 ponto percentual">▲</button><button type="button" data-passo="-1" data-campo="receitaNacional" aria-label="Diminuir Crescimento real da receita nacional a partir de 2029 em 0,1 ponto percentual">▼</button></div></div>
+   <label for="param-variacaoMunicipal" hidden>Variação da referência nacional municipal</label>
+   <div class="entrada-cenario" hidden><input type="text" inputmode="decimal" role="spinbutton" id="param-variacaoMunicipal" data-param="variacaoMunicipal" data-min="-100" aria-valuemin="-100" aria-valuenow="0.0" value="0,0" autocomplete="off" aria-describedby="ajuda-aliquotas"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="variacaoMunicipal" aria-label="Aumentar Variação da referência nacional municipal">▲</button><button type="button" data-passo="-1" data-campo="variacaoMunicipal" aria-label="Diminuir Variação da referência nacional municipal">▼</button></div></div>
+   <label for="param-localMunicipal" hidden>Variação da alíquota própria de Itajaí</label>
+   <div class="entrada-cenario" hidden><input type="text" inputmode="decimal" role="spinbutton" id="param-localMunicipal" data-param="localMunicipal" data-min="-100" aria-valuemin="-100" aria-valuenow="0.0" value="0,0" autocomplete="off" aria-describedby="ajuda-aliquotas"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="localMunicipal" aria-label="Aumentar Variação da alíquota própria de Itajaí">▲</button><button type="button" data-passo="-1" data-campo="localMunicipal" aria-label="Diminuir Variação da alíquota própria de Itajaí">▼</button></div></div>
+   <label for="param-variacaoEstadual" hidden>Variação da referência nacional estadual</label>
+   <div class="entrada-cenario" hidden><input type="text" inputmode="decimal" role="spinbutton" id="param-variacaoEstadual" data-param="variacaoEstadual" data-min="-100" aria-valuemin="-100" aria-valuenow="0.0" value="0,0" autocomplete="off" aria-describedby="ajuda-aliquotas"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="variacaoEstadual" aria-label="Aumentar Variação da referência nacional estadual">▲</button><button type="button" data-passo="-1" data-campo="variacaoEstadual" aria-label="Diminuir Variação da referência nacional estadual">▼</button></div></div>
+   <label for="param-localEstadual" hidden>Variação da alíquota própria de SC</label>
+   <div class="entrada-cenario" hidden><input type="text" inputmode="decimal" role="spinbutton" id="param-localEstadual" data-param="localEstadual" data-min="-100" aria-valuemin="-100" aria-valuenow="0.0" value="0,0" autocomplete="off" aria-describedby="ajuda-aliquotas"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="localEstadual" aria-label="Aumentar Variação da alíquota própria de SC">▲</button><button type="button" data-passo="-1" data-campo="localEstadual" aria-label="Diminuir Variação da alíquota própria de SC">▼</button></div></div>
+   <small id="ajuda-aliquotas" hidden>As variações são relativas (ex.: +10% eleva a referência em 10%). Piso anual aplicado às decisões locais de 2029 a 2077. Referências nacionais plenas somadas: <strong id="totalAliquotas">18,7%</strong>. <span id="aliquotas2029"></span></small>
+   <div class="hf-prem-participacao">
+    <label for="param-participacao">Participação no IBS destino (% do índice)</label>
+    <button type="button" class="hf-prem-ajuda" aria-label="Sobre a participação no IBS destino" aria-describedby="ajuda-participacao">?</button>
+   </div>
+   <div class="entrada-cenario"><input type="text" inputmode="decimal" role="spinbutton" id="param-participacao" data-param="participacao" data-min="0" aria-valuemin="0" aria-valuenow="100.0" value="100,0" autocomplete="off"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="participacao" aria-label="Aumentar Participação de Itajaí na receita do IBS no destino (% do índice recalibrado) em 0,1 ponto percentual">▲</button><button type="button" data-passo="-1" data-campo="participacao" aria-label="Diminuir Participação de Itajaí na receita do IBS no destino (% do índice recalibrado) em 0,1 ponto percentual">▼</button></div></div>
+   <div id="ajuda-participacao" class="hf-prem-dica" role="tooltip" hidden>Fatia de <span id="nomeMunAjuda">Itajaí</span> no IBS próprio dos municípios: <strong id="indiceIpea"></strong>. Fatia de <span id="nomeUfAjuda">Santa Catarina</span> no IBS dos estados: <strong id="pesoSCIpea"></strong>.</div>
+ </div>
+ <section id="hfPremTaxas" aria-label="Taxas de crescimento real">
+  <small id="hfPremTaxasStatus" role="status" hidden></small>
+  <div id="hfPremTaxasGrid" class="sem-dados-fiscais">
+   <div class="fp-rl-taxa-cab"><strong>Receitas</strong><span>Média</span><span>Taxa futura</span></div>
+   <div class="fp-rl-taxa-linha hf-prem-tributo">
+    <div class="hf-prem-tributo-nome">
+     <label for="param-iss">ISS</label>
+     <button type="button" class="hf-prem-ajuda" aria-label="Sobre ISS" aria-describedby="ajuda-prem-iss">?</button>
+     <div id="ajuda-prem-iss" class="hf-prem-dica" role="tooltip" hidden>Reflexo até 2032</div>
+    </div>
+    <span class="fp-rl-taxa-hist" id="hfPremMediaIss">—</span>
+    <div class="entrada-cenario"><input type="text" inputmode="decimal" role="spinbutton" id="param-iss" data-param="iss" aria-label="ISS, taxa real anual de 2027 a 2032 em percentual" aria-describedby="hfPremMediaIss ajuda-prem-iss" data-min="-99.9" aria-valuemin="-99.9" placeholder="—" autocomplete="off"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="iss" aria-label="Aumentar a variação real do ISS entre 2027 e 2032 em 0,1 ponto percentual">▲</button><button type="button" data-passo="-1" data-campo="iss" aria-label="Diminuir a variação real do ISS entre 2027 e 2032 em 0,1 ponto percentual">▼</button></div></div>
+   </div>
+   <div id="hfPremTaxasProprias"></div>
+   <div class="fp-rl-taxa-linha hf-prem-tributo">
+    <div class="hf-prem-tributo-nome">
+     <label for="param-icms">ICMS cota-parte</label>
+     <button type="button" class="hf-prem-ajuda" aria-label="Sobre ICMS cota-parte" aria-describedby="ajuda-prem-icms">?</button>
+     <div id="ajuda-prem-icms" class="hf-prem-dica" role="tooltip" hidden>Reflexo até 2032</div>
+    </div>
+    <span class="fp-rl-taxa-hist" id="hfPremMediaIcms">—</span>
+    <div class="entrada-cenario"><input type="text" inputmode="decimal" role="spinbutton" id="param-icms" data-param="icms" aria-label="ICMS cota-parte, taxa real anual de 2027 a 2032 em percentual" aria-describedby="hfPremMediaIcms ajuda-prem-icms" data-min="-99.9" aria-valuemin="-99.9" placeholder="—" autocomplete="off"><span aria-hidden="true">%</span><div class="passos"><button type="button" data-passo="1" data-campo="icms" aria-label="Aumentar a variação real da cota-parte do ICMS entre 2027 e 2032 em 0,1 ponto percentual">▲</button><button type="button" data-passo="-1" data-campo="icms" aria-label="Diminuir a variação real da cota-parte do ICMS entre 2027 e 2032 em 0,1 ponto percentual">▼</button></div></div>
+   </div>
+   <div id="hfPremTaxasTransferencias"></div>
+   <div class="fp-rl-taxa-cab hf-prem-cab-despesas"><strong>Despesas</strong><span>Média</span><span>Taxa futura</span></div>
+   <div id="hfPremTaxasDespesas"></div>
+   <small id="hfPremFpmAviso" role="status" hidden></small>
+   <small id="hfPremReferencia" hidden></small>
+  </div>
+ </section>
+ <div class="acoes-cenario"><button id="reset" type="button">Restaurar padrão</button><span role="status" id="status"></span></div>
+ </div>
+</details>
+
+<section id="hfEdCh4Comparar" class="hf-ed-card cmp-section" aria-labelledby="eyebrowComparar">
+ <div class="cmp-head-row">
+  <p id="eyebrowComparar" class="hf-ed-eyebrow">Comparação entre Municípios</p>
+ </div>
+
+ <div class="cmp-main-layout">
+  <div class="cmp-chart-card">
+   <div class="cmp-chart-head">
+    <span id="cmpChartSub" class="cmp-chart-sub">Total (R$ milhões · de dez/2026 · inflação futura 0%)</span>
+    <div id="cmpViewControls" class="cmp-view-controls" role="toolbar" aria-label="Opções de visualização do gráfico comparativo">
+     <div id="cmpEscalaSeg" class="hf-ed-seg" role="group" aria-label="Total ou Per Capita">
+      <button type="button" class="hf-ed-seg-btn is-active" data-cmp-met="abs" aria-pressed="true">Total</button>
+      <button type="button" class="hf-ed-seg-btn" data-cmp-met="percapita" aria-pressed="false">Per Capita</button>
+     </div>
+     <div id="cmpDerivSeg" class="hf-ed-seg" role="group" aria-label="Variação Anual ou Base 100">
+      <button type="button" class="hf-ed-seg-btn" data-cmp-met="varAnual" aria-pressed="false">Variação Anual (%)</button>
+      <button type="button" class="hf-ed-seg-btn" data-cmp-met="base100" aria-pressed="false">Base 100</button>
+     </div>
+     <div id="cmpModoValSeg" class="hf-ed-seg" role="group" aria-label="Real ou Nominal">
+      <button type="button" class="hf-ed-seg-btn is-active" data-cmp-modoval="real" aria-pressed="true">Real</button>
+      <button type="button" class="hf-ed-seg-btn" data-cmp-modoval="nominal" aria-pressed="false">Nominal</button>
+     </div>
+    </div>
+   </div>
+
+   <div class="cmp-svg-wrap">
+    <svg id="graficoComparar" role="img" aria-label="Comparação anual das receitas municipais"></svg>
+    <div id="cmpTooltip" class="cmp-tooltip" hidden></div>
+   </div>
+  </div>
+
+  <aside class="cmp-left-rail" aria-label="Seleção de municípios e controle de horizonte">
+   <div class="cmp-workspace">
+    <div id="formComparar" class="adicionar-comparacao" role="search" aria-label="Adicionar município à comparação">
+     <div class="campo-busca-nacional">
+      <label for="buscaComparar">Adicionar município</label>
+      <input id="buscaComparar" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="opcoesComparar" autocomplete="off" spellcheck="false" placeholder="Nome ou código IBGE">
+      <ul id="opcoesComparar" class="opcoes-busca-nacional" role="listbox" aria-label="Municípios do Brasil" hidden></ul>
+     </div>
+     <button type="button" id="adicionarComparar" class="hf-ed-btn is-primary">Adicionar</button>
+    </div>
+
+    <div class="cmp-sugestoes-row">
+     <span id="cmpSugLbl" class="cmp-sug-lbl">População equivalente na UF:</span>
+     <div id="cmpSugestoes" class="cmp-sugestoes"></div>
+    </div>
+
+    <div class="cmp-selected-wrap">
+     <div class="cmp-selected-head">
+      <span class="cmp-sug-lbl">Selecionados</span>
+      <span id="quantidadeComparar" class="cmp-count-pill" aria-label="Quantidade de municípios selecionados">1/5</span>
+     </div>
+     <ul id="cidadesComparar" aria-label="Municípios selecionados"></ul>
+    </div>
+    <p id="avisoComparar" role="status"></p>
+   </div>
+
+   <div class="cmp-horizon-bar cmp-horizon-compact">
+    <div class="cmp-horizon-head">
+     <label for="limiteComparar">Horizonte: até <strong id="cmpHorizonVal">2040</strong></label>
+    </div>
+    <input id="limiteComparar" class="cmp-slider" type="range" min="2026" max="2100" value="2040" step="1" aria-label="Ano limite da comparação">
+   </div>
+  </aside>
+ </div>
+
+ <div class="cmp-table-card">
+  <div id="cmpTblWrap" class="tbl cmp-tbl-wrap">
+   <table aria-label="Receitas dos municípios no ano selecionado">
+    <thead id="cabComparar"></thead>
+    <tbody id="valoresComparar"></tbody>
+    <tfoot id="rodapeComparar"></tfoot>
+   </table>
+  </div>
+ </div>
+</section>
+</section>
+
 <section id="demografia" aria-labelledby="tituloDemografia" data-hf-flow="scroll">
+<section id="hfPerfilMunicipio" class="hf-perfil-mun" aria-labelledby="hfPerfilCidade">
+ <div class="hf-perfil-head">
+  <h1 id="hfPerfilCidade" class="hf-perfil-title">Itajaí - SC</h1>
+ </div>
+ <dl class="hf-perfil-grid">
+  <div class="hf-perfil-item">
+   <dt>Território</dt>
+   <dd id="hfPerfilTerritorio">289,2 km²</dd>
+  </div>
+  <div class="hf-perfil-item">
+   <dt>População (2026)</dt>
+   <dd id="hfPerfilPopulacao">—</dd>
+  </div>
+  <div class="hf-perfil-item">
+   <dt>PIB (2023)</dt>
+   <dd id="hfPerfilPib">—</dd>
+  </div>
+  <div class="hf-perfil-item">
+   <dt id="hfPerfilCagedLbl">Empregos formais</dt>
+   <dd id="hfPerfilCaged">—</dd>
+  </div>
+  <div class="hf-perfil-item">
+   <dt id="hfPerfilReceitasLbl">Receitas Correntes (2025)</dt>
+   <dd id="hfPerfilReceitas">—</dd>
+  </div>
+  <div class="hf-perfil-item">
+   <dt id="hfPerfilDespesasLbl">Despesas Correntes (2025)</dt>
+   <dd id="hfPerfilDespesas">—</dd>
+  </div>
+ </dl>
+</section>
+
+ <section class="dem-importancia" aria-labelledby="demImportanciaTitulo">
+  <h2 id="demImportanciaTitulo">Por que entender a demografia é importante?</h2>
+  <p>Quando uma cidade ganha moradores, a demanda por alimentos, moradia e transporte tende a crescer. Se a população diminui, essa demanda pode cair. O volume de compras também depende do emprego e da renda das famílias.</p>
+  <p>Mesmo que o número de habitantes permaneça estável, <strong>o envelhecimento pode mudar o que as famílias compram</strong>. Uma parcela maior do orçamento pode ir para consultas, exames e medicamentos. Imagine uma família que adia a troca da geladeira e usa o dinheiro para pagar consultas médicas. Como essas consultas têm alíquotas reduzidas de IBS e CBS, o mesmo gasto pode gerar menos arrecadação.</p>
+  <dl>
+   <div>
+    <dt>IBS</dt>
+    <dd>À medida que a reforma avança, o consumo no município de destino ganha peso na distribuição do <strong>Imposto sobre Bens e Serviços</strong>. A população também conta. Se a cidade cresce menos que o estado, sua participação na parcela do IBS estadual distribuída pelo número de habitantes diminui.</dd>
+   </div>
+   <div>
+    <dt>CBS</dt>
+    <dd>A <strong>Contribuição sobre Bens e Serviços</strong> é federal. Quando produtos e serviços com alíquota reduzida ou zero ganham espaço no orçamento familiar, a arrecadação da CBS pode crescer menos que o consumo das famílias.</dd>
+   </div>
+   <div>
+    <dt>IS</dt>
+    <dd>O <strong>Imposto Seletivo</strong> é federal e incide sobre itens específicos, como cigarros e bebidas alcoólicas. Se as vendas desses produtos caírem, a arrecadação pode diminuir mesmo que o consumo total cresça. O envelhecimento, por si só, não indica se isso vai ocorrer.</dd>
+   </div>
+  </dl>
+  <p class="dem-leitura">Nos gráficos abaixo, compare o crescimento do município com o do estado e observe quais faixas etárias ganham participação ao longo do tempo.</p>
+ </section>
+
  <div class="dem-head">
   <div>
    <h2 id="tituloDemografia">Demografia · Estrutura Etária e Longo Prazo</h2>
@@ -2099,10 +2114,6 @@ dialog#dgLista::backdrop{
     <button type="button" class="dem-scope-btn is-active" data-dem-esfera="M" id="demBtnMun">Município</button>
     <button type="button" class="dem-scope-btn" data-dem-esfera="E" id="demBtnUF">Estado (UF)</button>
     <button type="button" class="dem-scope-btn" data-dem-esfera="BR" id="demBtnBR">Brasil</button>
-    <label class="dem-uf-select-wrap" id="demUfWrap" hidden>
-     <span class="proj-sr">Selecionar Unidade da Federação</span>
-     <select id="demUfSelect" aria-label="Selecionar UF para a pirâmide etária"></select>
-    </label>
    </div>
    <div class="dem-mode-toggle" role="group" aria-label="Unidade das barras da pirâmide">
     <button type="button" data-dem-unit="pct" aria-pressed="true">% da pop.</button>
@@ -2146,25 +2157,6 @@ dialog#dgLista::backdrop{
    <div class="dem-card-head dem-pyramid-head-inline">
     <div class="dem-pyramid-title-col">
      <h3 id="demPiramideTitulo">Pirâmide Etária (2022) · Itajaí - SC</h3>
-     <small id="demPiramideSub">Distribuição por faixas etárias quinquenais e sexo (escala fixa 1970–2070)</small>
-    </div>
-    <div class="dem-inline-ruler" aria-label="Seleção de ano da pirâmide etária">
-     <div class="dem-inline-ruler-top">
-      <label class="dem-inline-ruler-lbl" for="demAnoSlider">Ano: <strong id="demAnoDisplay">2022</strong></label>
-      <div class="dem-inline-ruler-btns">
-       <button type="button" id="demBtnPrev" class="dem-mini-step" aria-label="Período anterior" title="Período anterior">‹</button>
-       <button type="button" id="demBtnNext" class="dem-mini-step" aria-label="Próximo período" title="Próximo período">›</button>
-       <button type="button" id="demBtnPlay" class="dem-play-btn dem-play-compact" aria-pressed="false" title="Animar evolução de 1970 a 2070">
-        <span id="demPlayIcon" aria-hidden="true">▶</span>
-        <span id="demPlayLabel">Animar</span>
-       </button>
-      </div>
-     </div>
-     <div class="dem-inline-slider-wrap">
-      <span id="demBoundMin" class="dem-bound">1970</span>
-      <input id="demAnoSlider" type="range" min="0" max="11" step="1" value="5" aria-label="Selecionar ano entre 1970 e 2070">
-      <span id="demBoundMax" class="dem-bound">2070</span>
-     </div>
     </div>
    </div>
 
@@ -2250,9 +2242,67 @@ dialog#dgLista::backdrop{
       <dd><strong id="demDepIdosos">—</strong> <small>65+ por 100 em idade ativa</small></dd>
      </div>
     </dl>
+    <div class="dem-inline-ruler" aria-label="Seleção de ano da pirâmide etária">
+     <div class="dem-inline-ruler-top">
+      <label class="dem-inline-ruler-lbl" for="demAnoSlider">Ano: <strong id="demAnoDisplay">2022</strong></label>
+      <div class="dem-inline-ruler-btns">
+       <button type="button" id="demBtnPrev" class="dem-mini-step" aria-label="Período anterior" title="Período anterior">‹</button>
+       <button type="button" id="demBtnNext" class="dem-mini-step" aria-label="Próximo período" title="Próximo período">›</button>
+       <button type="button" id="demBtnPlay" class="dem-play-btn dem-play-compact" aria-pressed="false" title="Animar evolução de 1970 a 2070">
+        <span id="demPlayIcon" aria-hidden="true">▶</span>
+        <span id="demPlayLabel">Animar</span>
+       </button>
+      </div>
+     </div>
+     <div class="dem-inline-slider-wrap">
+      <span id="demBoundMin" class="dem-bound">1970</span>
+      <input id="demAnoSlider" type="range" min="0" max="11" step="1" value="5" aria-label="Selecionar ano entre 1970 e 2070">
+      <span id="demBoundMax" class="dem-bound">2070</span>
+     </div>
+    </div>
    </article>
   </aside>
  </div>
+
+ <section class="dem-consumo" aria-labelledby="demConsumoTitulo">
+  <h3 id="demConsumoTitulo">Poder de Consumo</h3>
+  <p>Uma fábrica pode elevar o PIB de uma cidade e vender a maior parte da produção em outras regiões. Para estimar a parcela do IBS que cabe ao município, é preciso saber também quanto as famílias podem gastar, o que compram e onde ocorre o consumo final.</p>
+  <div class="dem-consumo-bases">
+   <div>
+    <h4>Produção em <span id="demConsumoCidade">âmbito municipal</span></h4>
+    <dl class="dem-consumo-valores">
+     <div><dt>PIB municipal · 2023</dt><dd id="demConsumoPib">—</dd></div>
+     <div><dt>PIB per capita estimado · 2023</dt><dd id="demConsumoPibPc">—</dd></div>
+    </dl>
+    <p class="dem-consumo-nota" id="demConsumoPibNota">O PIB por habitante divide a produção do município pela população do mesmo ano.</p>
+   </div>
+   <div>
+    <h4>Renda e orçamento das famílias</h4>
+    <p>O <strong>Censo 2022</strong> informa a renda domiciliar média por pessoa no município. A <strong>Pesquisa de Orçamentos Familiares (POF) 2024–2025</strong> mostra como as famílias de cada faixa de renda distribuem seus gastos. O modelo de consumo usa o padrão de despesas do estado para estimar a cesta de compras local.</p>
+   </div>
+  </div>
+  <div class="dem-consumo-cabecalho">
+   <h4>Participação do município nas receitas sobre o consumo</h4>
+   <label for="demConsumoAno">Ano da projeção
+    <select id="demConsumoAno">
+     <option>2033</option><option selected>2040</option><option>2050</option><option>2060</option><option>2070</option>
+    </select>
+   </label>
+  </div>
+  <dl class="dem-consumo-valores dem-consumo-serie">
+   <div><dt>2025 · Realizado</dt><dd id="demConsumoRealizado">—</dd><dd>ISS e cota-parte do ICMS</dd></div>
+   <div><dt id="demConsumoRotuloBase">2026 · Estimativa</dt><dd id="demConsumoBase">—</dd><dd>ISS e cota-parte do ICMS</dd></div>
+   <div><dt><span id="demConsumoAnoFuturo">2040</span> · Projeção</dt><dd id="demConsumoFuturo">—</dd><dd>IBS municipal, cota estadual, transição e seguro</dd></div>
+  </dl>
+  <p class="dem-consumo-nota" id="demConsumoCobertura"></p>
+  <div class="dem-consumo-destino" aria-live="polite">
+   <div>
+    <h4>Peso no IBS municipal de destino em <span id="demConsumoAnoDestino">2040</span></h4>
+    <p id="demConsumoModelo"></p>
+   </div>
+   <strong id="demConsumoPeso">—</strong>
+  </div>
+ </section>
 
  <!-- Parte Inferior: Metodologia e Análise de Impactos Econômicos/IBS -->
  <section class="dem-card dem-method-section" aria-labelledby="demMetodoTitulo">
@@ -2298,7 +2348,7 @@ dialog#dgLista::backdrop{
     </div>
    </div>
    <div class="evo-ctrl-group">
-    <button type="button" class="evo-seg" data-evo-base100="receita" aria-pressed="false" style="padding:5px 11px;font-size:.78rem;font-weight:650">Base 100</button>
+    <button type="button" class="evo-seg" data-evo-base100="receita" aria-pressed="false" style="padding:5px 11px;font-size:var(--hf-fs-controle);font-weight:600">Base 100</button>
    </div>
    <div class="evo-ctrl-group">
     <div class="evo-seg" data-evo-janela="receita">
@@ -2492,6 +2542,10 @@ dialog#dgLista::backdrop{
    </aside>
   </div>
  </section>
+ <div id="hfTrilhaSubdivisoes" class="trilha-nota" hidden>
+  <h3>Subdivisões das demais receitas</h3>
+  <p>Em preparação. A projeção por rubrica será detalhada aqui. Para consultar o histórico, use os gráficos de tributos próprios e transferências acima.</p>
+ </div>
 </section>
 
 <section id="evolucaoDespesa" class="evo-section" aria-labelledby="despTitulo" data-hf-flow="scroll">
@@ -2506,7 +2560,7 @@ dialog#dgLista::backdrop{
     </div>
    </div>
    <div class="evo-ctrl-group">
-    <button type="button" class="evo-seg" data-evo-base100="despesa" aria-pressed="false" style="padding:5px 11px;font-size:.78rem;font-weight:650">Base 100</button>
+    <button type="button" class="evo-seg" data-evo-base100="despesa" aria-pressed="false" style="padding:5px 11px;font-size:var(--hf-fs-controle);font-weight:600">Base 100</button>
    </div>
    <div class="evo-ctrl-group">
     <div class="evo-seg" data-evo-janela="despesa">
@@ -2568,24 +2622,16 @@ dialog#dgLista::backdrop{
   <svg id="despSvg2" class="evo-svg" role="img" aria-label="Natureza da despesa e crescimento real"></svg>
  </section>
 
- <div class="evo-two-col">
-  <section class="evo-card" aria-labelledby="despFuncTitulo">
-   <div class="evo-card-head">
+ <section class="evo-card" aria-labelledby="despFuncTitulo">
+  <div class="evo-card-head">
+   <div>
     <h3 id="despFuncTitulo">Prioridades por Função de Governo</h3>
     <small id="despAnoFuncLbl" style="color:#526775;font-weight:600"></small>
    </div>
-   <div class="evo-hbar-list" id="despFuncList"></div>
-  </section>
-
-  <section class="evo-card" aria-labelledby="despPoupTitulo">
-   <div class="evo-card-head">
-    <h3 id="despPoupTitulo">Poupança Corrente vs. Investimento</h3>
-    <div class="evo-legal-badges" id="despLegalBadges"></div>
-   </div>
-   <div class="evo-legend" id="despLegenda4"></div>
-   <svg id="despSvg4" class="evo-svg" role="img" aria-label="Poupança corrente versus investimentos"></svg>
-  </section>
- </div>
+   <div class="evo-legal-badges" id="despLegalBadges"></div>
+  </div>
+  <div class="evo-hbar-list" id="despFuncList"></div>
+ </section>
 </section>
 
 <section id="equilibrioFiscal" aria-label="Equilíbrio Fiscal" data-hf-flow="scroll">
@@ -2616,8 +2662,8 @@ dialog#dgLista::backdrop{
      </div>
      <div id="fpAnalisePessoal" class="fp-rl-fundeb-intro" aria-live="polite"></div>
      <div class="fp-sf-legend" id="fpSfDtpLegenda" aria-label="Legenda Despesas com Pessoal">
-      <span><i id="fpSfDtpCorBarra" style="background:#008A5B"></i>DTP (R$ mi)</span>
-      <span><i class="is-line" style="background:#0C1530"></i>% da RCL Ajustada</span>
+      <span><i id="fpSfDtpCorBarra" style="background:#116358"></i>DTP (R$ mi)</span>
+      <span><i class="is-line" style="background:#0F2942"></i>% da RCL Ajustada</span>
       <div id="fpSfDtpPoderSeg" class="fp-rl-seg" role="group" aria-label="Selecionar Poder para Despesas com Pessoal">
        <button type="button" data-sf-poder="exec" class="is-active" aria-pressed="true">Executivo</button>
        <button type="button" data-sf-poder="leg" aria-pressed="false">Legislativo</button>
@@ -2657,15 +2703,13 @@ dialog#dgLista::backdrop{
     </div>
     <div id="fpAnaliseEducacao" class="fp-rl-fundeb-intro" aria-live="polite"></div>
     <div id="fpRlEduLegenda" class="fp-rl-legend" aria-label="Legenda das contas de impostos para cálculo do gasto com educação"></div>
+    <p id="fpRlEduFpmAviso" class="fp-rl-chart-sub" role="status" hidden></p>
     <div id="fpRlGraficoEducacao" class="fp-plot"></div>
     <div id="fpRlEduActionsBar" class="fp-edu-sim-trigger-bar">
-     <span id="fpRlEduSimTriggerWrap" class="fp-edu-sim-trigger-group" hidden>
-      <a href="#fpRlEduSimModal" id="fpRlEduSimOpenLink" class="fp-edu-sim-link" role="button" aria-haspopup="dialog" aria-controls="fpRlEduSimModal" aria-expanded="false">
-       <span aria-hidden="true">⚙</span>
-       <span>Simulador de crescimento real (2026–2040)</span>
-      </a>
-      <span id="fpRlEduSimResumoInline" class="fp-rl-sim-resumo" hidden></span>
-     </span>
+     <a href="#hfPremissasModal" id="fpRlEduPremissas" class="fp-edu-sim-link" data-hf-open-premissas aria-haspopup="dialog" aria-controls="hfPremissasModal" aria-expanded="false">
+      <span aria-hidden="true">⚙</span>
+      <span>Editar premissas</span>
+     </a>
      <a href="#fpRlEduTblModal" id="fpRlEduTblOpenLink" class="fp-edu-sim-link" role="button" aria-haspopup="dialog" aria-controls="fpRlEduTblModal" aria-expanded="false" hidden>
       <span aria-hidden="true">▤</span>
       <span>Planilha com a previsão anual</span>
@@ -2683,15 +2727,13 @@ dialog#dgLista::backdrop{
     </div>
     <div id="fpAnaliseSaude" class="fp-rl-fundeb-intro" aria-live="polite"></div>
     <div id="fpRlSaudeLegenda" class="fp-rl-legend" aria-label="Legenda das contas de impostos para cálculo do gasto com saúde"></div>
+    <p id="fpRlSaudeFpmAviso" class="fp-rl-chart-sub" role="status" hidden></p>
     <div id="fpRlGraficoSaude" class="fp-plot"></div>
     <div id="fpRlSaudeActionsBar" class="fp-edu-sim-trigger-bar">
-     <span id="fpRlSaudeSimTriggerWrap" class="fp-edu-sim-trigger-group" hidden>
-      <a href="#fpRlSaudeSimModal" id="fpRlSaudeSimOpenLink" class="fp-edu-sim-link" role="button" aria-haspopup="dialog" aria-controls="fpRlSaudeSimModal" aria-expanded="false">
-       <span aria-hidden="true">⚙</span>
-       <span>Simulador de crescimento real (2026–2040)</span>
-      </a>
-      <span id="fpRlSaudeSimResumoInline" class="fp-rl-sim-resumo" hidden></span>
-     </span>
+     <a href="#hfPremissasModal" id="fpRlSaudePremissas" class="fp-edu-sim-link" data-hf-open-premissas aria-haspopup="dialog" aria-controls="hfPremissasModal" aria-expanded="false">
+      <span aria-hidden="true">⚙</span>
+      <span>Editar premissas</span>
+     </a>
      <a href="#fpRlSaudeTblModal" id="fpRlSaudeTblOpenLink" class="fp-edu-sim-link" role="button" aria-haspopup="dialog" aria-controls="fpRlSaudeTblModal" aria-expanded="false" hidden>
       <span aria-hidden="true">▤</span>
       <span>Planilha com a previsão anual</span>
@@ -2711,8 +2753,8 @@ dialog#dgLista::backdrop{
      </div>
      <div id="fpAnaliseCaixa" class="fp-rl-fundeb-intro" aria-live="polite"></div>
      <div class="fp-sf-legend" aria-label="Legenda Disponibilidade de Caixa">
-      <span><i style="background:#008A5B"></i>Recursos Vinculados</span>
-      <span><i style="background:#0C1530"></i>Não Vinculados</span>
+      <span><i style="background:#116358"></i>Recursos Vinculados</span>
+      <span><i style="background:#0F2942"></i>Não Vinculados</span>
      </div>
      <div id="fpSfGrafCaixa" class="fp-plot"></div>
     </article>
@@ -2727,7 +2769,7 @@ dialog#dgLista::backdrop{
      </div>
      <div id="fpAnalisePrimario" class="fp-rl-fundeb-intro" aria-live="polite"></div>
      <div class="fp-sf-legend" aria-label="Legenda Resultado Primário">
-      <span><i class="is-line" style="background:#008A5B"></i>Com RPPS</span>
+      <span><i class="is-line" style="background:#2D7A5E"></i>Com RPPS</span>
       <span><i class="is-line is-dash"></i>Sem RPPS</span>
      </div>
      <div id="fpSfGrafPrimario" class="fp-plot"></div>
@@ -2740,15 +2782,15 @@ dialog#dgLista::backdrop{
     <article class="fp-rl-chart-box" aria-labelledby="fpRlRendTitulo">
      <div class="fp-rl-chart-top">
       <div>
-       <h4 id="fpRlRendTitulo" class="fp-rl-chart-title">Remuneração de Depósitos Bancários (1.3.2.1.01.0.0)</h4>
-       <small id="fpRlRendSub" class="fp-rl-chart-sub">Evolução anual dos rendimentos financeiros · SICONFI/DCA (2019–2025 · R$ mi · dez/2026)</small>
+       <h4 id="fpRlRendTitulo" class="fp-rl-chart-title">Remuneração de Depósitos Bancários</h4>
+       <small id="fpRlRendSub" class="fp-rl-chart-sub">Rendimentos financeiros anuais · Siconfi</small>
       </div>
      </div>
      <div id="fpAnaliseRendimentos" class="fp-rl-fundeb-intro" aria-live="polite"></div>
-     <div class="fp-sf-legend" aria-label="Legenda Remuneração de Depósitos Bancários">
-      <span><i style="background:#008A5B"></i>Receita 1.3.2.1.01.0.0 (R$ mi)</span>
-     </div>
      <div id="fpRlGraficoRendimentos" class="fp-plot"></div>
+     <div class="fp-rl-fundeb-intro">
+      <p>ATENÇÃO: a receita financeira pode iludir. Caso haja aumento das despesas com consequente redução da <strong class="fp-an-hi">disponibilidade de caixa</strong>, cai o resultado do rendimento das aplicações. Outro risco é a redução da SELIC, que impacta diretamente os rendimentos.</p>
+     </div>
     </article>
 
     <!-- 8. Índice de Poupança Corrente (Metodologia STN / CAPAG) -->
@@ -2775,58 +2817,43 @@ dialog#dgLista::backdrop{
    <option value="nominal">R$ milhões nominais</option>
   </select>
 
-  <p id="fpRlStatus" role="status" style="font-size:.86rem;color:#36525c;margin:0 0 10px" hidden></p>
+  <p id="fpRlStatus" role="status" style="font-size:var(--hf-fs-texto);color:#36525c;margin:0 0 10px" hidden></p>
 
   <div class="fp-rl-chart-box">
+   <h4 id="fpRlEmpTitulo" class="fp-rl-chart-title">Comportamento das Receitas de livre destinação e suas Despesas</h4>
+   <small id="fpRlEmpSub" class="fp-rl-chart-sub">O desafio de manter o equilíbrio fiscal no cenário de mudança do motor de arrecadação</small>
+   <div class="fp-rl-fundeb-intro">
+    <p>Ao substituir gradualmente o ISS e o ICMS pelo IBS, a reforma tributária afeta diretamente a capacidade do município de custear despesas com recursos de livre destinação. A Secretaria do Tesouro Nacional (STN) identifica esses recursos pelas <strong>fontes 500 a 504</strong>. Como parte da arrecadação do ICMS financia o FUNDEB, a transição também pode alterar o valor dos repasses futuros do fundo provenientes de impostos e transferências de impostos (<strong>fonte 540 da STN</strong>).</p>
+   </div>
    <div class="fp-rl-chart-top">
-    <div>
-     <h4 id="fpRlEmpTitulo" class="fp-rl-chart-title">Recursos de livre destinação</h4>
-     <small id="fpRlEmpSub" class="fp-rl-chart-sub">2019–2025 realizados (SICONFI) · 2026–2040 projetados a partir das receitas brutas projetadas e das regras legais do FUNDEB.</small>
-    </div>
-    <div id="fpRlEmpModoSeg" class="fp-rl-seg" role="group" aria-label="Modo de visualização do gráfico de Recursos Ordinários">
-     <button type="button" data-rl-empmode="valores" class="is-active" aria-pressed="true">Valores (R$ mi)</button>
-     <button type="button" data-rl-empmode="taxa" aria-pressed="false">Taxa de cresc. (%)</button>
+    <div id="fpRlEmpModoSeg" class="fp-rl-seg" role="group" aria-label="Visão do gráfico de receitas e despesas">
+     <button type="button" data-rl-visao="livre_fundeb" class="is-active" aria-pressed="true">Receitas</button>
+     <button type="button" data-rl-visao="gnd" aria-pressed="false">Despesas</button>
     </div>
     <input type="checkbox" id="fpRlTaxaCresc" hidden aria-hidden="true">
    </div>
-   <div id="fpAnaliseRecursosLivres" class="fp-rl-fundeb-intro" aria-live="polite"></div>
-   <div class="fp-rl-legend" aria-label="Legenda do gráfico de Recursos Ordinários">
-    <span class="fp-rl-leg-pill"><i style="background:#008A5B"></i>Recursos Livres (Líquido)</span>
-    <span class="fp-rl-leg-pill"><i style="background:#D97706"></i>Deduções FUNDEB</span>
-    <label id="fpRlFolhaToggleWrap" class="fp-rl-leg-pill fp-rl-leg-check" for="fpRlMostrarFolha">
-     <input type="checkbox" id="fpRlMostrarFolha">
-     <i class="fp-rl-leg-line" style="background:#0C1530" aria-hidden="true"></i>
-     <span>Pessoal e Encargos</span>
-    </label>
-    <span id="fpRlFolhaStaticLeg" class="fp-rl-leg-pill" hidden><i class="fp-rl-leg-line" style="background:#0C1530"></i>Pessoal e Encargos</span>
-   </div>
+   <p id="fpRlFpmAviso" class="fp-rl-chart-sub" role="status" hidden></p>
    <div id="fpRlGraficoEmpilhado" class="fp-plot"></div>
-   <div id="fpRlSimulador" class="fp-rl-sim" aria-label="Simulador de crescimento real anual das receitas e de pessoal">
-    <div class="fp-rl-sim-head">
-     <div class="fp-rl-sim-title-wrap">
-      <span class="fp-rl-sim-title">Simulador de crescimento real (2026–2040)</span>
-      <span id="fpRlSimResumo" class="fp-rl-sim-resumo" hidden></span>
-     </div>
-     <div class="fp-rl-sim-actions">
-      <div id="fpRlSimPresets" class="fp-rl-sim-presets" role="group" aria-label="Cenários rápidos de crescimento">
-       <button type="button" data-sim-preset="padrao" class="is-active" aria-pressed="true">Padrão calibrado</button>
-       <button type="button" data-sim-preset="conservador" aria-pressed="false">Conservador (−1,5 p.p.)</button>
-       <button type="button" data-sim-preset="esforco" aria-pressed="false">Esforço próprio (+2 p.p.)</button>
-      </div>
-      <button type="button" id="fpRlSimReset" class="fp-rl-sim-reset" hidden>Restaurar</button>
-     </div>
-    </div>
-    <div id="fpRlSimGrid" class="fp-rl-sim-cols"></div>
-    <div id="fpRlSimExtrasGrid" class="fp-rl-sim-extras" hidden></div>
-    <div class="fp-rl-sim-foot">
-     <button type="button" id="fpRlSimExtrasToggle" class="fp-rl-sim-link" aria-expanded="false">Outras 2 receitas (Contrib. Melhoria e Agropecuária) ▸</button>
-     <span class="fp-rl-sim-lock-note">LC 176/2020 segue cronograma legal (zera em 2038).</span>
-    </div>
+   <p id="fpRlRecorte540" class="fp-rl-source-note" role="status"></p>
+   <div id="fpRlActionsBar" class="fp-edu-sim-trigger-bar">
+    <a href="#hfPremissasModal" id="fpRlPremissas" class="fp-edu-sim-link" data-hf-open-premissas aria-haspopup="dialog" aria-controls="hfPremissasModal" aria-expanded="false">
+     <span aria-hidden="true">⚙</span>
+     <span>Editar premissas</span>
+    </a>
+    <a href="#fpRlPlanilhaModal" id="fpRlPlanilhaAbrir" class="fp-edu-sim-link" role="button" aria-haspopup="dialog" aria-controls="fpRlPlanilhaModal" aria-expanded="false" hidden>
+     <span aria-hidden="true">▤</span>
+     <span>Planilha com a previsão anual</span>
+    </a>
    </div>
+   <div id="fpRlPainelDespesa" hidden>
+    <section id="fpRlDespesas" hidden aria-label="Despesas com recursos livres"></section>
+   </div>
+   <div id="fpRlPainelReceita">
    <details class="fp-nota-details">
-    <summary>Nota metodológica e regras do FUNDEB / projeção</summary>
+    <summary>Conciliação das receitas, custeio do CGIBS e deduções do Fundeb</summary>
     <p id="fpRlEmpNota" class="fp-rl-source-note"></p>
    </details>
+   </div>
   </div>
 
   <div id="fpRlFundebBox" class="fp-rl-chart-box" aria-labelledby="fpRlFundebTitulo">
@@ -2849,12 +2876,12 @@ dialog#dgLista::backdrop{
    <div id="fpRlFundebSimulador" class="fp-rl-sim" aria-label="Simulador de crescimento real das receitas do FUNDEB">
     <div class="fp-rl-sim-head">
      <div class="fp-rl-sim-title-wrap">
-      <span class="fp-rl-sim-title">Simulador de crescimento real · Receitas do FUNDEB (2026–2040)</span>
+      <span class="fp-rl-sim-title">Simulador de crescimento real · Receitas do FUNDEB (2027–2040)</span>
       <span id="fpRlFundebSimResumo" class="fp-rl-sim-resumo" hidden></span>
      </div>
      <div class="fp-rl-sim-actions">
       <div id="fpRlFundebSimPresets" class="fp-rl-sim-presets" role="group" aria-label="Cenários rápidos das receitas do FUNDEB">
-       <button type="button" data-fundeb-preset="padrao" class="is-active" aria-pressed="true">Padrão calibrado</button>
+       <button type="button" data-fundeb-preset="padrao" class="is-active" aria-pressed="true">Padrão</button>
        <button type="button" data-fundeb-preset="conservador" aria-pressed="false">Conservador (−1,5 p.p.)</button>
        <button type="button" data-fundeb-preset="otimista" aria-pressed="false">Otimista (+1,5 p.p.)</button>
       </div>
@@ -2871,25 +2898,25 @@ dialog#dgLista::backdrop{
 
   <div class="fp-rl-tbl-card hf-sec-details-card">
    <details class="hf-sec-details">
-    <summary>Ver série histórica · Recursos Livres, Outras Deduções e FUNDEB (2019–2025) <small id="fpRlFonteNota">SICONFI/STN · DCA 2019–2025</small></summary>
+    <summary>Ver série histórica · Livres e Fundeb 540 (2019–2025) <small id="fpRlFonteNota">MSC/Siconfi · R$ milhões</small></summary>
     <div class="fp-rl-tbl-wrap" style="margin-bottom:0;margin-top:10px">
-    <table aria-label="Série anual de Recursos Livres, Outras Deduções e FUNDEB (2019 a 2025)">
+    <table aria-label="Receitas das fontes 500 a 504 e 540, em milhões de reais">
      <thead>
       <tr>
        <th scope="col">Ano</th>
-       <th scope="col">Receitas Próprias</th>
-       <th scope="col">Transferências (Bruto)</th>
-       <th scope="col">Total de Receitas (Bruto)</th>
-       <th scope="col">Outras Deduções</th>
-       <th scope="col">Deduções FUNDEB</th>
-       <th scope="col" class="th-liq">Total de Receitas (Líquido)</th>
-       <th scope="col">% da Receita Corrente</th>
+       <th scope="col" class="th-liq">Livres líquidos · 500 a 504</th>
+       <th scope="col">Receita bruta · 540</th>
+       <th scope="col">Deduções · 540</th>
+       <th scope="col">Fundeb líquido · 540</th>
+       <th scope="col" class="th-liq">Total líquido das seis fontes</th>
       </tr>
      </thead>
      <tbody id="fpLinhasRecursosLivres"></tbody>
      <tfoot id="fpLinhasRecursosLivresFoot"></tfoot>
     </table>
     </div>
+    <p class="fp-rl-source-note">* Fontes históricas equivalentes na MSC. O total exige as duas receitas líquidas. O travessão indica dado indisponível.</p>
+    <p id="fpRlHistoricoAvisos" class="fp-rl-source-note"></p>
    </details>
   </div>
 
@@ -2898,12 +2925,14 @@ dialog#dgLista::backdrop{
    <div class="fp-rl-chart-top">
     <div>
      <h4 id="fpSankeyLivresTitulo" class="fp-rl-chart-title">Destinação dos Recursos Livres por Área e Natureza Econômica (GND)</h4>
-     <small id="fpSankeyLivresSub" class="fp-rl-chart-sub">Fontes 500–504 (Com RPPS · MSC/SICONFI) · FUNDEB subdividido na aplicação e Superávit posicionado ao final.</small>
+     <small id="fpSankeyLivresSub" class="fp-rl-chart-sub">MSC/Siconfi · Livres 500 a 504 e Fundeb 540 · Aplicação por natureza e saldos por fonte.</small>
     </div>
     <div id="fpSankeyLivresAnoSeg" class="fp-rl-seg" role="group" aria-label="Selecionar exercício do diagrama de Sankey">
      <button type="button" data-sk-ano="2023" aria-pressed="false">2023</button>
      <button type="button" data-sk-ano="2024" aria-pressed="false">2024</button>
      <button type="button" data-sk-ano="2025" class="is-active" aria-pressed="true">2025</button>
+     <button type="button" data-sk-ano="2026" aria-pressed="false" disabled>2026 · MSC</button>
+     <button type="button" data-sk-ano="2026-projetado" aria-pressed="false" disabled>2026 · projeção</button>
     </div>
    </div>
    <div id="fpSankeyLivresIntro" class="fp-rl-fundeb-intro" aria-live="polite"></div>
@@ -2916,16 +2945,28 @@ dialog#dgLista::backdrop{
   </div>
 
  </section>
- <section class="fp-fontes-final" aria-labelledby="fpFontesFinalTitulo">
-  <h4 id="fpFontesFinalTitulo">Fontes de Dados</h4>
-  <ul>
-   <li><strong>Tesouro Nacional · SICONFI:</strong> RGF Anexo 01 (Despesa Total com Pessoal e RCL Ajustada), RGF Anexo 05 (Disponibilidade de Caixa e Restos a Pagar), RREO Anexo 03 (RCL Ajustada 2026), RREO Anexo 06 (Resultado Primário Acima da Linha), RREO Anexo 04 (Receitas e Despesas Previdenciárias do RPPS), MSC (Matriz de Saldos Contábeis · GND 3.1 para projeção 2026) e DCA Anexo I-C (Receitas Orçamentárias Realizadas, 2019–2025).</li>
-   <li><strong>IBGE &amp; Banco Central do Brasil:</strong> IPCA histórico (SIDRA Tabela 1737), projeções Focus (2026–2029) e estimativas/projeções populacionais (Revisão 2024).</li>
-   <li><strong>Arcabouço Legal &amp; Projeções:</strong> Lei de Responsabilidade Fiscal (LC 101/2000), Portaria Normativa MF nº 1.583/2023 e Portaria STN nº 217/2024 (CAPAG · Poupança Corrente), EC 132/2023, LC 214/2025, LC 227/2026, Lei 14.113/2020 (FUNDEB) e LC 176/2020.</li>
-  </ul>
- </section>
  </div>
 </section>
+
+<div id="hfTrilhaDados" hidden></div>
+<article id="hfTrilhaDocumento" hidden aria-label="Rascunho do diagnóstico municipal">
+ <header>
+  <span>Documento em elaboração</span>
+  <h3 id="hfTrilhaDocumentoTitulo"></h3>
+  <p>Registre os resultados das simulações e as medidas propostas para o município. O texto é de autoria do assinante.</p>
+ </header>
+ <label for="hfTrilhaAnalise">1. Situação fiscal e demográfica</label>
+ <textarea id="hfTrilhaAnalise" data-rascunho="analise" maxlength="5000" rows="4" placeholder="Descreva o período, as premissas e os principais efeitos do IBS, das demais receitas e das despesas."></textarea>
+ <label for="hfTrilhaMedidas">2. Medidas de equilíbrio fiscal</label>
+ <textarea id="hfTrilhaMedidas" data-rascunho="medidas" maxlength="5000" rows="4" placeholder="Indique as ações, os responsáveis, os prazos e o impacto esperado de cada medida."></textarea>
+ <label for="hfTrilhaConclusao">3. Conclusão e prioridades</label>
+ <textarea id="hfTrilhaConclusao" data-rascunho="conclusao" maxlength="5000" rows="3" placeholder="Sintetize as recomendações, as prioridades e os indicadores que devem ser acompanhados."></textarea>
+ <div class="trilha-acoes">
+  <span id="hfTrilhaRascunhoStatus" role="status"></span>
+  <button type="button" id="hfTrilhaGravarTexto" class="trilha-primario">Salvar rascunho</button>
+ </div>
+</article>
+<nav id="hfTrilhaRodape" aria-label="Continuar na trilha" hidden></nav>
 
 <section id="diagnostico" aria-labelledby="dgTitulo" data-hf-flow="standalone" hidden>
  <div class="dg-page-head">
@@ -3759,7 +3800,7 @@ dialog#dgLista::backdrop{
   <li><strong>Regimes Diferenciados:</strong> apresenta o catálogo completo e filtrável de todos os regimes diferenciados do IBS (LC 214/2025, art. 125 e Título IV, arts. 126–171, atualizada pela LC 227/2026) com fundamentação legal e anexos.</li>
   <li><strong>Demografia:</strong> pirâmide etária interativa (1970–2070), idade mediana, parcela produtiva e indicadores de longo prazo.</li>
   <li><strong>Análise Geográfica:</strong> mapa interativo por Brasil, região, estado ou associação com cruzamento de PIB e população.</li>
-  <li><strong>Evolução da Receita &amp; Evolução da Despesa:</strong> séries históricas SICONFI de receitas, tributos próprios, transferências, rigidez por natureza e poupança corrente.</li>
+  <li><strong>Evolução da Receita &amp; Evolução da Despesa:</strong> séries históricas SICONFI de receitas, tributos próprios, transferências, rigidez por natureza e prioridades por função de governo.</li>
   <li><strong>Equilíbrio Fiscal:</strong> cruza o IBS com RCL, Despesa de Pessoal (limites da LRF), Fundeb e Recursos Livres (fontes 500 a 504).</li>
   <li><strong>Metodologia, Notícias e Análises &amp; Repositório Legislativo:</strong> memória de cálculo completa, curadoria de notas técnicas e notícias, além do acervo na íntegra das leis e resoluções do CGIBS.</li>
  </ul></div>
@@ -3835,7 +3876,10 @@ dialog#dgLista::backdrop{
 <p>O <strong>Fundo de Transição de Itajaí</strong> multiplica a retenção nacional pelo coeficiente histórico provisório do município (<strong id="coeficienteFundoExibido"></strong>), calculado pela média corrigida de ISS + cota do ICMS de 2019–2026 sobre o total dos 5.596 entes (com dados consolidados do Siconfi e ajustes de 2026).</p>
 
 <h3>Taxas de crescimento, alíquotas e ajustes avançados</h3>
-<p>Por padrão, o ISS varia 4% reais/ano e o ICMS varia 2,5% reais/ano no Município entre 2027 e 2028 (editáveis). A base nacional do IBS cresce 2,84% reais/ano em 2027 e 2028 e a receita nacional cresce 2,5% reais/ano a partir de 2029 (também editável). A partir de 2029, o ISS e o ICMS simulados passam a acompanhar a taxa nacional.</p>
+<p>Em “Editar premissas”, a coluna Média compara o valor de 2023 corrigido pelo IPCA com o fechamento estimado ou importado de 2026. São três intervalos anuais. O IRRF usa os dois intervalos de 2024 a 2026. A taxa futura é editável. Contribuição de Melhoria, Receita Agropecuária, ITR, IPI-Exp. e Outras Naturezas usam como referência a mediana das variações reais anuais das receitas líquidas das seis fontes nos exercícios encerrados de 2022 a 2025.</p>
+<p>Para o ICMS de Santa Catarina, a média municipal serve para consulta. A taxa futura indica o crescimento real do ICMS estadual, inicialmente de 2,5% ao ano. A cota de 2027 resulta da cota de 2026 multiplicada pelo fator de crescimento estadual e pela razão entre os IPMs de 2027 e 2026. Nas demais UFs, a projeção do ICMS usa a média do município. Sem base municipal comparável, a média aparece como travessão e a taxa de referência é de 4% para o ISS ou 2,5% para o ICMS.</p>
+<p>A base nacional do IBS cresce 2,84% ao ano em termos reais em 2027 e 2028. A taxa inicial de 2029 é de 3% por padrão. Nos anos seguintes, o modo PIA + Cesta IBS ajusta a trajetória demográfica da receita. O modo Taxa Constante mantém a taxa escolhida.</p>
+<p>A cada ano, o painel projeta o valor integral do ISS e do ICMS a partir de 2026 com a taxa de crescimento de cada tributo. Para o ICMS de Santa Catarina, aplica também o ajuste do IPM de 2027 uma única vez. A receita efetiva corresponde a 100% desse valor em 2027 e 2028, 90% em 2029, 80% em 2030, 70% em 2031 e 60% em 2032. A partir de 2033, as duas receitas são zeradas. Apenas a comparação sem reforma continua a projetá-las, com o crescimento nacional a partir de 2033.</p>
 <div class="tbl"><table aria-label="Crescimento anual das bases no cenário selecionado"><thead><tr><th scope="col">Base de arrecadação</th><th scope="col">Período</th><th scope="col">Crescimento real</th><th scope="col" id="tituloTaxaAplicada">Taxa aplicada à base nominal</th><th scope="col">Definição da taxa real</th></tr></thead><tbody id="metodoTaxas"></tbody></table></div>
 <p id="exemploBaseISS"></p>
 <p id="metodoAliquotas"></p>
@@ -4016,35 +4060,6 @@ dialog#dgLista::backdrop{
   </main>
 </div>
 
-<!-- ==================== MODAL: SIMULADOR DE CRESCIMENTO REAL (EDUCAÇÃO LRF · 2026–2040) ==================== -->
-<div id="fpRlEduSimModal" class="modal-backdrop fp-edu-sim-modal" data-custom-close="1" role="dialog" aria-modal="false" aria-labelledby="fpRlEduSimTitulo">
-  <div id="fpRlEduSimulador" class="modal-card fp-edu-sim-card" aria-label="Simulador de crescimento real das receitas de educação (2026–2040)">
-    <div id="fpRlEduSimHeader" class="hf-premissas-head fp-edu-sim-head" title="Arraste para reposicionar a janela">
-      <div class="fp-edu-sim-head-title">
-        <span class="fp-edu-sim-grip" aria-hidden="true">⋮⋮</span>
-        <div>
-          <h3 id="fpRlEduSimTitulo">Simulador de crescimento real (2026–2040)</h3>
-          <small>Receitas de impostos · Educação (LRF / MDE)</small>
-        </div>
-      </div>
-      <button type="button" id="fpRlEduSimFecharX" class="hf-modal-serie-close" aria-label="Fechar simulador">×</button>
-    </div>
-    <div class="fp-edu-sim-body">
-      <div id="fpRlEduSimGrid" class="fp-rl-sim-cols fp-rl-sim-cols-2"></div>
-      <div class="fp-rl-sim-foot">
-        <span class="fp-rl-sim-lock-note">ISS, ICMS e IBS seguem os dados da aba Projeção.</span>
-      </div>
-    </div>
-    <div class="hf-premissas-foot fp-edu-sim-foot">
-      <span id="fpRlEduSimResumo" class="fp-rl-sim-resumo" hidden></span>
-      <div class="fp-edu-sim-foot-actions">
-        <button type="button" id="fpRlEduSimReset" class="fp-rl-sim-reset" hidden>Restaurar padrão</button>
-        <button type="button" id="fpRlEduSimFecharBtn" class="fp-edu-sim-done-btn">Concluir</button>
-      </div>
-    </div>
-  </div>
-</div>
-
 <!-- ==================== MODAL: PLANILHA COM A PREVISÃO ANUAL (EDUCAÇÃO LRF · 2025–2040) ==================== -->
 <div id="fpRlEduTblModal" class="modal-backdrop fp-edu-tbl-modal" data-custom-close="1" role="dialog" aria-modal="false" aria-labelledby="fpRlEduTblTitulo">
   <div id="fpRlEduTblCard" class="modal-card fp-edu-tbl-card" aria-label="Planilha com a previsão anual das receitas para educação (2025–2040)">
@@ -4096,30 +4111,33 @@ dialog#dgLista::backdrop{
   </div>
 </div>
 
-<!-- ==================== MODAL: SIMULADOR DE CRESCIMENTO REAL (SAÚDE LRF · 2026–2040) ==================== -->
-<div id="fpRlSaudeSimModal" class="modal-backdrop fp-edu-sim-modal" data-custom-close="1" role="dialog" aria-modal="false" aria-labelledby="fpRlSaudeSimTitulo">
-  <div id="fpRlSaudeSimulador" class="modal-card fp-edu-sim-card" aria-label="Simulador de crescimento real das receitas de saúde (2026–2040)">
-    <div id="fpRlSaudeSimHeader" class="hf-premissas-head fp-edu-sim-head" title="Arraste para reposicionar a janela">
+<!-- Planilha anual de Recursos de livre destinação -->
+<div id="fpRlPlanilhaModal" class="modal-backdrop fp-edu-tbl-modal" data-custom-close="1" role="dialog" aria-modal="false" aria-labelledby="fpRlPlanilhaTitulo" aria-describedby="fpRlPlanilhaSub">
+  <div id="fpRlPlanilhaCard" class="modal-card fp-edu-tbl-card">
+    <div id="fpRlPlanilhaHeader" class="hf-premissas-head fp-edu-sim-head" title="Arraste para reposicionar a janela">
       <div class="fp-edu-sim-head-title">
         <span class="fp-edu-sim-grip" aria-hidden="true">⋮⋮</span>
         <div>
-          <h3 id="fpRlSaudeSimTitulo">Simulador de crescimento real (2026–2040)</h3>
-          <small>Receitas de impostos · Saúde (LRF / ASPS)</small>
+          <h3 id="fpRlPlanilhaTitulo">Planilha com a previsão anual</h3>
+          <small id="fpRlPlanilhaSub">Comportamento das Receitas de livre destinação e suas Despesas</small>
         </div>
       </div>
-      <button type="button" id="fpRlSaudeSimFecharX" class="hf-modal-serie-close" aria-label="Fechar simulador">×</button>
+      <button type="button" id="fpRlPlanilhaFecharX" class="hf-modal-serie-close" aria-label="Fechar planilha">×</button>
     </div>
-    <div class="fp-edu-sim-body">
-      <div id="fpRlSaudeSimGrid" class="fp-rl-sim-cols fp-rl-sim-cols-2"></div>
-      <div class="fp-rl-sim-foot">
-        <span class="fp-rl-sim-lock-note">ISS, ICMS e IBS seguem os dados da aba Projeção.</span>
+    <div class="fp-edu-tbl-body">
+      <div class="fp-rl-tbl-wrap" tabindex="0" role="region" aria-label="Valores anuais por conta">
+        <table id="fpRlPlanilhaTabela" aria-labelledby="fpRlPlanilhaSub" aria-describedby="fpRlPlanilhaUnid">
+          <thead id="fpRlPlanilhaHead"></thead>
+          <tbody id="fpRlPlanilhaBody"></tbody>
+          <tfoot id="fpRlPlanilhaFoot"></tfoot>
+        </table>
       </div>
+      <p id="fpRlPlanilhaAviso" role="status" hidden></p>
     </div>
     <div class="hf-premissas-foot fp-edu-sim-foot">
-      <span id="fpRlSaudeSimResumo" class="fp-rl-sim-resumo" hidden></span>
+      <span id="fpRlPlanilhaUnid" class="fp-edu-tbl-unid"></span>
       <div class="fp-edu-sim-foot-actions">
-        <button type="button" id="fpRlSaudeSimReset" class="fp-rl-sim-reset" hidden>Restaurar padrão</button>
-        <button type="button" id="fpRlSaudeSimFecharBtn" class="fp-edu-sim-done-btn">Concluir</button>
+        <button type="button" id="fpRlPlanilhaFecharBtn" class="fp-edu-sim-done-btn">Fechar</button>
       </div>
     </div>
   </div>
@@ -4276,10 +4294,13 @@ dialog#dgLista::backdrop{
 <script id="baseBiIbsConsolidada2026" type="application/json">[]</script>
 <script>
 (function () {
-  var V = window.HF_ASSET_VERSION = "138";
+  var V = window.HF_ASSET_VERSION = "216";
+  // A conferência depende também da sessão remota e do perfil de administrador.
+  window.HF_MOTOR_PRIVADO = window.location.protocol === "file:";
   var CORE_SCRIPTS = [
     "js/theme.js?v=" + V,
     "js/api_bridge.js?v=" + V,
+    "js/trilha.js?v=" + V,
     "js/painel-inicial.js?v=" + V,
     "js/admin-portal.js?v=" + V
   ];
@@ -4333,62 +4354,6 @@ dialog#dgLista::backdrop{
 
 <script>
 (function () {
-  // ===== 1. Dados da Prévia Interativa da Landing Page =====
-  var DEMO_MUNICIPIOS = {
-    itajai: {
-      variacao: "-8,4%",
-      classe: "loss",
-      receita: "R$ 742,8 mi",
-      lrf: "47,2%",
-      comTxt: "R$ 742,8 mi",
-      semTxt: "R$ 810,9 mi",
-      comPct: "84%",
-      semPct: "92%"
-    },
-    navegantes: {
-      variacao: "+14,2%",
-      classe: "gain",
-      receita: "R$ 268,5 mi",
-      lrf: "44,8%",
-      comTxt: "R$ 268,5 mi",
-      semTxt: "R$ 235,1 mi",
-      comPct: "88%",
-      semPct: "77%"
-    },
-    florianopolis: {
-      variacao: "+6,1%",
-      classe: "gain",
-      receita: "R$ 1.894,0 mi",
-      lrf: "46,5%",
-      comTxt: "R$ 1.894,0 mi",
-      semTxt: "R$ 1.785,1 mi",
-      comPct: "91%",
-      semPct: "85%"
-    }
-  };
-
-  window.selecionarDemo = function (chave, btn) {
-    var d = DEMO_MUNICIPIOS[chave];
-    if (!d) return;
-    document.querySelectorAll(".demo-city-btn").forEach(function (b) { b.classList.remove("active"); });
-    if (btn) btn.classList.add("active");
-
-    var elVar = document.getElementById("demoVar");
-    if (elVar) {
-      elVar.textContent = d.variacao;
-      elVar.className = d.classe;
-    }
-    var setTxt = function (id, val) { var e = document.getElementById(id); if (e) e.textContent = val; };
-    setTxt("demoRec", d.receita);
-    setTxt("demoLrf", d.lrf);
-    setTxt("demoComTxt", d.comTxt);
-    setTxt("demoSemTxt", d.semTxt);
-    var bCom = document.getElementById("demoComBar");
-    var bSem = document.getElementById("demoSemBar");
-    if (bCom) bCom.style.width = d.comPct;
-    if (bSem) bSem.style.width = d.semPct;
-  };
-
   // ===== 2. Controle dos Modais (Login Oficial Único, Checkout, Proposta) =====
   window.abrirModal = function (id) {
     document.querySelectorAll(".modal-backdrop.open").forEach(function (m) {
@@ -4406,23 +4371,22 @@ dialog#dgLista::backdrop{
     if (el) el.classList.remove("open");
   };
 
+  function atualizarContatoAssinatura() {
+    var plano = document.getElementById("chkPlano").value;
+    document.getElementById("hfContatoAssinatura").href = "mailto:contato@observatorioibs.com.br?subject=" +
+      encodeURIComponent("Solicitação de assinatura do Observatório IBS — " + plano);
+  }
+  document.getElementById("chkPlano").addEventListener("change", atualizarContatoAssinatura);
   window.abrirCheckout = function (plano) {
-    var sel = document.getElementById("chkPlano");
-    if (sel && plano) sel.value = plano;
+    if (plano) document.getElementById("chkPlano").value = plano;
+    atualizarContatoAssinatura();
     window.abrirModal("modalCheckout");
   };
 
   window.recuperarSenha = function (e) {
     if (e) e.preventDefault();
-    var email = (document.getElementById("hfLoginEmail").value || "").trim();
     var fb = document.getElementById("loginFeedback");
-    if (!fb) return;
-    fb.style.background = "";
-    fb.style.color = "";
-    fb.style.borderColor = "";
-    fb.textContent = email
-      ? "Enviamos instruções de redefinição de senha para " + email + "."
-      : "Informe seu e-mail no campo acima e clique novamente em 'Esqueci minha senha'.";
+    fb.textContent = "Para recuperar o acesso, escreva para contato@observatorioibs.com.br com seu e-mail de cadastro. Não envie sua senha.";
     fb.classList.add("visible");
   };
 
@@ -4449,9 +4413,10 @@ dialog#dgLista::backdrop{
     var elUser = document.getElementById("hfSubUsuario");
     var elPlano = document.getElementById("hfSubPlano");
     if (elUser && user) {
-      elUser.innerHTML = user.organizacao
-        ? "<strong>" + user.nome + "</strong> · " + user.organizacao
-        : "<strong>" + user.nome + "</strong>";
+      var destaque = document.createElement("strong");
+      destaque.textContent = user.nome || "Assinante";
+      elUser.replaceChildren(destaque);
+      if (user.organizacao) elUser.append(document.createTextNode(" · " + user.organizacao));
     }
     if (elPlano && user) {
       elPlano.textContent = user.role === "admin"
@@ -4469,10 +4434,12 @@ dialog#dgLista::backdrop{
   }
 
   function ativarPainel(user) {
+    if (!user || !window.hfAccessControl?.acessoValidado?.()) throw new Error("Valide sua assinatura antes de entrar.");
     if (user) {
       window.__HF_USER_ATUAL__ = user;
       try {
-        sessionStorage.setItem("observatorio_ibs_user", JSON.stringify(user));
+        sessionStorage.removeItem("observatorio_ibs_user");
+        if (!user.manterSessao) localStorage.removeItem("observatorio_ibs_last_email");
         if (user.manterSessao && user.email) {
           localStorage.setItem("observatorio_ibs_last_email", user.email);
         }
@@ -4530,7 +4497,6 @@ dialog#dgLista::backdrop{
   window.hfEscolherCenario = function (cat, opts) {
     if (cat !== "base" && cat !== "projetado") return;
     opts = opts || {};
-    try { localStorage.setItem("hf_cenario_pref_v1", cat); } catch (e) {}
     var estavaBloqueado = document.body.classList.contains("hf-scenario-locked");
 
     if (estavaBloqueado) {
@@ -4612,15 +4578,18 @@ dialog#dgLista::backdrop{
   })();
 
   function voltarParaLanding(encerrarSessao) {
+    // Ao deixar a área autenticada, descarte também o estado do motor de cálculo.
+    if (window.hfAccessControl?.acessoValidado?.() &&
+        !document.body.classList.contains("is-landing-mode")) encerrarSessao = true;
     if (encerrarSessao) {
-      try { sessionStorage.removeItem("observatorio_ibs_user"); } catch (e) {}
-      if (window.SupabaseIBS && typeof window.SupabaseIBS.clearSession === "function") {
-        window.SupabaseIBS.clearSession();
-      }
-      if (window.hfAccessControl && typeof window.hfAccessControl.resetar === "function") {
-        window.hfAccessControl.resetar();
-      }
-      if (typeof window.hfResetarBloqueioCenario === "function") window.hfResetarBloqueioCenario();
+      document.getElementById("hfLoginForm")?.reset();
+      try {
+        sessionStorage.removeItem("observatorio_ibs_user");
+        localStorage.removeItem("observatorio_ibs_last_email");
+      } catch (_) {}
+      window.__HF_USER_ATUAL__ = null;
+      if (window.SupabaseIBS?.logout) window.SupabaseIBS.logout();
+      else window.location.reload();
     } else if (window.hfAdminPortal && typeof window.hfAdminPortal.fechar === "function") {
       window.hfAdminPortal.fechar();
     }
@@ -4645,6 +4614,18 @@ dialog#dgLista::backdrop{
   // ===== 4. Formulário Oficial Único de Login (#hfLoginForm) =====
   var loginForm = document.getElementById("hfLoginForm");
   if (loginForm) {
+    function configurarEntradaLocal() {
+      if (!window.SupabaseIBS?.isLocalMode?.()) return;
+      var modal = document.getElementById("modalLogin");
+      modal.querySelector("h3").textContent = "Painel local do Mac";
+      modal.querySelector(".modal-sub").textContent = "Servidor local confirmado. A administração neste modo fica restrita a este navegador.";
+      modal.querySelector(".security-note").hidden = true;
+      loginForm.querySelectorAll("input").forEach(function (campo) { campo.disabled = true; });
+      loginForm.querySelectorAll(".form-group, .form-row-inline").forEach(function (el) { el.style.display = "none"; });
+      loginForm.querySelector('button[type="submit"]').textContent = "Abrir painel local";
+    }
+    window.addEventListener("hf:servidor-local", configurarEntradaLocal);
+    configurarEntradaLocal();
     loginForm.addEventListener("submit", async function (e) {
       e.preventDefault();
       var email = (document.getElementById("hfLoginEmail").value || "").trim();
@@ -4652,7 +4633,7 @@ dialog#dgLista::backdrop{
       var manterSessao = document.getElementById("hfManterSessao").checked;
       var fb = document.getElementById("loginFeedback");
       var btnSubmit = loginForm.querySelector('button[type="submit"]');
-      if (!email || !senha) return;
+      if (!window.SupabaseIBS?.isLocalMode?.() && (!email || !senha)) return;
 
       if (fb) {
         fb.textContent = "";
@@ -4676,48 +4657,33 @@ dialog#dgLista::backdrop{
             : "js/api_bridge.js";
           throw new Error("Não foi possível carregar os scripts da plataforma (" + faltando + "). Confira se a pasta js/ foi enviada corretamente ao GitHub ou ao lado do index.html.");
         }
-        var modoLocal = false;
-        if (window.SupabaseIBS) {
-          if (typeof window.SupabaseIBS.aguardarDeteccaoLocal === "function") {
-            modoLocal = await window.SupabaseIBS.aguardarDeteccaoLocal();
-          } else if (typeof window.SupabaseIBS.isLocalMode === "function") {
-            modoLocal = window.SupabaseIBS.isLocalMode();
-          }
-          if (!modoLocal && typeof window.SupabaseIBS.login === "function") {
-            await window.SupabaseIBS.login(email, senha, manterSessao);
-            if (typeof window.SupabaseIBS.iniciarPainel === "function") {
-              window.SupabaseIBS.iniciarPainel().catch(function () {});
-            }
-          }
+        var api = window.SupabaseIBS;
+        if (!api.validarVinculo || !window.hfAccessControl?.acessoValidado) {
+          throw new Error("A verificação da assinatura não está disponível. Recarregue a página.");
         }
-
-        var nomeBase = email.split("@")[0].replace(/[._-]+/g, " ");
-        var nomeFormatado = nomeBase.replace(/\b\w/g, function (l) { return l.toUpperCase(); });
-
-        var perfilResolvido = null;
-        if (window.hfAccessControl && typeof window.hfAccessControl.carregarPerfilUsuario === "function") {
-          try {
-            perfilResolvido = await window.hfAccessControl.carregarPerfilUsuario(email, {
-              nomePadrao: nomeFormatado || "Assinante",
-              manterSessao: manterSessao
-            });
-          } catch (errAcesso) {
-            if (!modoLocal && window.SupabaseIBS && typeof window.SupabaseIBS.clearSession === "function") {
-              window.SupabaseIBS.clearSession();
-            }
-            throw errAcesso;
-          }
+        var modoLocal = await api.aguardarDeteccaoLocal();
+        if (!modoLocal) await api.login(email, senha, manterSessao);
+        else { email = ""; manterSessao = false; }
+        document.getElementById("hfLoginSenha").value = "";
+        var perfilResolvido;
+        try {
+          perfilResolvido = await api.validarVinculo({ email: email, manterSessao: manterSessao });
+        } catch (errAcesso) {
+          if (!modoLocal) await api.logout(false);
+          throw errAcesso;
         }
-
-        ativarPainel(perfilResolvido || {
-          nome: nomeFormatado || "Assinante",
-          email: email,
-          organizacao: modoLocal ? "Acesso Local (SQLite)" : "Acesso Autenticado",
-          plano: "Corporativo",
-          role: "assinante",
-          permiteExportacao: true,
-          manterSessao: manterSessao
-        });
+        ativarPainel(perfilResolvido);
+        if (!modoLocal && window.hfAccessControl.podeVerAba("diagnosticoMunicipal")) {
+          api.iniciarPainel().catch(function (erro) {
+            if (erro.code === "AUTH_FORBIDDEN" || erro.code === "AUTH_CANCELLED") {
+              voltarParaLanding(true);
+              return;
+            }
+            var aviso = document.getElementById("ibsBootMsg");
+            if (aviso) aviso.textContent = "Não foi possível carregar os dados do painel. Tente novamente.";
+            if (document.getElementById("ibsBootOverlay")) document.getElementById("ibsBootOverlay").style.display = "none";
+          });
+        }
       } catch (err) {
         if (fb) {
           fb.textContent = (err && err.message) || "E-mail ou senha inválidos no Supabase.";
@@ -4729,46 +4695,9 @@ dialog#dgLista::backdrop{
       } finally {
         if (btnSubmit) {
           btnSubmit.disabled = false;
-          btnSubmit.textContent = "Entrar no Painel";
+          btnSubmit.textContent = window.SupabaseIBS?.isLocalMode?.() ? "Abrir painel local" : "Entrar no Painel";
         }
       }
-    });
-  }
-
-  // ===== 5. Formulário de Checkout Online =====
-  var checkoutForm = document.getElementById("hfCheckoutForm");
-  if (checkoutForm) {
-    checkoutForm.addEventListener("submit", async function (e) {
-      e.preventDefault();
-      var plano = document.getElementById("chkPlano").value;
-      var nome = (document.getElementById("chkNome").value || "").trim();
-      var email = (document.getElementById("chkEmail").value || "").trim();
-      if (!nome || !email) return;
-
-      if (window.__HF_SCRIPTS_READY__) {
-        try { await window.__HF_SCRIPTS_READY__; } catch (_) {}
-      }
-      var perfilCheckout = null;
-      if (window.hfAccessControl && typeof window.hfAccessControl.carregarPerfilUsuario === "function") {
-        try {
-          perfilCheckout = await window.hfAccessControl.carregarPerfilUsuario(email, {
-            nomePadrao: nome,
-            planoPadrao: plano,
-            manterSessao: true,
-            ignorarBloqueio: true
-          });
-        } catch (_) {}
-      }
-
-      ativarPainel(perfilCheckout || {
-        nome: nome,
-        email: email,
-        organizacao: plano === "Corporativo" ? "Licença Corporativa" : "Licença Individual",
-        plano: plano,
-        role: "assinante",
-        permiteExportacao: plano !== "Profissional",
-        manterSessao: true
-      });
     });
   }
 
@@ -4835,8 +4764,8 @@ dialog#dgLista::backdrop{
 
   // ===== 9. Navegação híbrida (rolagem contínua nos 11 módulos + 4 abas de referência) =====
   var HF_SCROLL_SET = {
-    projecao: 1, issIcms: 1, transicaoReceita: 1, ibsMunicipal: 1,
-    cotaIbsEstadual: 1, fila: 1, demografia: 1,
+    issIcms: 1, ibsMunicipal: 1, cotaIbsEstadual: 1,
+    transicaoReceita: 1, fila: 1, projecao: 1, demografia: 1,
     evolucaoReceita: 1, evolucaoDespesa: 1, equilibrioFiscal: 1
   };
   function bindPaneTabs() {
@@ -4857,10 +4786,12 @@ dialog#dgLista::backdrop{
         });
         document.querySelectorAll("#hfDashboardView main > section").forEach(function (sec) {
           if (!sec.id) return;
-          sec.hidden = ehScroll ? !HF_SCROLL_SET[sec.id] : (sec.id !== targetId);
+          sec.hidden = !window.hfAccessControl?.podeVerAba(sec.id) ||
+            (ehScroll ? !HF_SCROLL_SET[sec.id] || window.hfTrilha?.inclui(sec.id) === false : sec.id !== targetId);
         });
         if (ehScroll) {
-          if (targetId === "projecao") window.scrollTo({ top: 0, behavior: "smooth" });
+          var primeiro = document.querySelector('#hfDashboardView main > section[data-hf-flow="scroll"]:not([hidden])');
+          if (targetId === primeiro?.id) window.scrollTo({ top: 0, behavior: "smooth" });
           else {
             var alvo = document.getElementById(targetId);
             if (alvo) alvo.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -4918,7 +4849,7 @@ dialog#dgLista::backdrop{
       return Promise.resolve();
     }
     if (_legPromise) return _legPromise;
-    var v = String(window.HF_ASSET_VERSION || "138");
+    var v = String(window.HF_ASSET_VERSION || "196");
     var injetar = function (src, fallback) {
       return new Promise(function (resolve, reject) {
         var s = document.createElement("script");

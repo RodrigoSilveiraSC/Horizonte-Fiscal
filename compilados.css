@@ -1,0 +1,85 @@
+/* As colunas numéricas rolam sob o ano fixo em telas estreitas. */
+.hfc-painel {
+  --hfc-ink: #0F2942;
+  --hfc-verde: #116358;
+  --hfc-borda: #dbe5e7;
+  min-width: 0;
+  color: var(--hfc-ink);
+  background: #fff;
+}
+.hfc-barra, .hfc-seletor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.hfc-barra {
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--hfc-borda);
+  padding-bottom: 10px;
+}
+.hfc-painel button {
+  color: var(--hfc-verde);
+  background: #fff;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: var(--hf-fs-controle);
+  font-weight: 650;
+}
+.hfc-painel :is(.hfc-periodo, .hfc-abrir) { border-color: #b7cec9; }
+.hfc-painel button:hover { background: #eff7f5; }
+.hfc-painel .hfc-opcao[aria-pressed="true"] { background: var(--hfc-verde); color: #fff; }
+.hfc-painel :focus-visible { outline: 2px solid var(--hfc-verde); outline-offset: 2px; }
+.hfc-folha, .hfc-aviso { margin-top: 18px; }
+.hfc-painel h3 { color: var(--hfc-ink); margin: 0; font-size: var(--hf-fs-cartao); }
+.hfc-painel p, .hfc-nota { color: #4b6071; font-size: var(--hf-fs-nota); line-height: 1.5; margin: 5px 0 10px; }
+.hfc-painel .hfc-nota { margin-top: 10px; }
+.hfc-aviso { padding: 12px 16px; border-left: 3px solid #7bb6ab; background: #f6faf9; }
+.hfc-rolagem {
+  max-height: 60vh;
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+  border-block: 1px solid var(--hfc-borda);
+}
+.hfc-rolagem table {
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 0;
+  width: 100%;
+  font-size: var(--hf-fs-controle);
+  font-variant-numeric: tabular-nums;
+}
+.hfc-rolagem :is(th, td) {
+  padding: 8px 11px;
+  line-height: 1.35;
+  text-align: right;
+  white-space: nowrap;
+}
+.hfc-rolagem thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  vertical-align: bottom;
+  white-space: normal;
+  min-width: 6.2rem;
+}
+.hfc-rolagem th:first-child {
+  position: sticky;
+  min-width: auto;
+  text-align: left;
+  left: 0;
+  z-index: 1;
+  border-right: 1px solid var(--hfc-borda);
+}
+.hfc-rolagem thead th:first-child { z-index: 3; }
+.hfc-rolagem tbody th { background: #f4f9f8; color: var(--hfc-verde); font-weight: 650; }
+.hfc-rolagem tbody tr:hover :is(td, th) { background: #e9f5f1; }
+.hfc-rolagem .hfc-vazio { color: #718292; }
+@media (max-width: 40rem) {
+  .hfc-painel button { padding: 8px; }
+  .hfc-rolagem :is(th, td) { padding: 7px 9px; }
+}

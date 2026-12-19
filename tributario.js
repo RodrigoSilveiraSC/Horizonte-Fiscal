@@ -89,6 +89,10 @@ function criarNovasAbasTributarias(){
   for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
   return n;
  }
+ function rotuloEixo(eixo, x, y, attrs = {}){
+  return svgEl('text', { x, y, 'data-hf-axis': eixo, 'font-size': '10', 'font-weight': '400',
+   'text-anchor': eixo === 'x' ? 'middle' : 'end', ...attrs });
+ }
  function fmtMi(v, d = 1){
   if (v == null || !Number.isFinite(v)) return '—';
   return 'R$ ' + nf(v, d) + ' mi';
@@ -209,6 +213,15 @@ function criarNovasAbasTributarias(){
   return rows;
  }
 
+ // Os extremos da série e o começo da transição têm prioridade sobre
+ // os anos pares adjacentes. Os dados e balões continuam anuais.
+ function mostrarAnoIssIcms(serie, idx){
+  const ano = serie[idx].y;
+  if (idx === 0 || idx === serie.length - 1 || ano === 2029) return true;
+  return ano % 2 === 0 && idx > 1 && idx < serie.length - 2 &&
+    serie[idx - 1].y !== 2029 && serie[idx + 1].y !== 2029;
+ }
+
  function desenharGraficoCrescimentoIssIcms(svg, rows){
   if (!svg) return;
   const W = 560, H = 250, m = { t: 18, r: 16, b: 30, l: 46 };
@@ -240,9 +253,9 @@ function criarNovasAbasTributarias(){
    const xStart = xPos(idx29) - (plotW / Math.max(1, valid.length - 1)) * 0.45;
    svg.appendChild(svgEl('rect', {
     x: Math.max(m.l, xStart), y: m.t, width: Math.max(0, W - m.r - Math.max(m.l, xStart)),
-    height: plotH, fill: '#FCECE8', opacity: 0.75
+    height: plotH, fill: '#FBF1F1', opacity: 0.75
    }));
-   const lb = svgEl('text', { x: W - m.r - 4, y: m.t + 12, 'text-anchor': 'end', fill: '#D94624', 'font-weight': '700' });
+   const lb = svgEl('text', { x: W - m.r - 4, y: m.t + 12, 'text-anchor': 'end', fill: '#942A2A', 'font-weight': '700' });
    lb.textContent = 'Redução 2029–2032';
    svg.appendChild(lb);
   }
@@ -252,19 +265,19 @@ function criarNovasAbasTributarias(){
   for (let i = 0; i <= ticks; i++){
    const val = yMin + (span * i) / ticks;
    const yy = yPos(val);
-   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#E3D5BE', 'stroke-width': 1 }));
-   const tx = svgEl('text', { x: m.l - 6, y: yy + 3.5, 'text-anchor': 'end' });
+   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#DCE4EB', 'stroke-width': 1 }));
+   const tx = rotuloEixo('y', m.l - 6, yy + 3.5);
    tx.textContent = (val > 0 ? '+' : '') + nf(val, 0) + '%';
    svg.appendChild(tx);
   }
 
   // Linha zero
   const y0 = yPos(0);
-  svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: y0, y2: y0, stroke: '#5E4B3C', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }));
+  svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: y0, y2: y0, stroke: '#5E6E82', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }));
 
   const series = [
-   { key: 'varIss', label: 'ISS (var. real)', cor: '#008A5B' },
-   { key: 'varIcms', label: 'Cota ICMS (var. real)', cor: '#1D4ED8' }
+   { key: 'varIss', label: 'ISS (var. real)', cor: '#B3822F' },
+   { key: 'varIcms', label: 'Cota ICMS (var. real)', cor: '#8C5029' }
   ];
 
   for (const s of series){
@@ -288,8 +301,8 @@ function criarNovasAbasTributarias(){
   const stepX = plotW / Math.max(1, valid.length - 1);
   valid.forEach((r, idx) => {
    const cx = xPos(idx);
-   if (idx === 0 || idx === valid.length - 1 || r.y % 2 === 0 || r.y === 2029){
-    const tx = svgEl('text', { x: cx, y: H - 8, 'text-anchor': 'middle' });
+   if (mostrarAnoIssIcms(valid, idx)){
+    const tx = rotuloEixo('x', cx, H - 8);
     tx.textContent = String(r.y);
     svg.appendChild(tx);
    }
@@ -299,8 +312,8 @@ function criarNovasAbasTributarias(){
    });
    hit.onmousemove = ev => {
     mostrarTip(ev, 'Crescimento Real em ' + r.y, r.sit, [
-     { cor: '#008A5B', label: 'ISS (var. real)', val: fmtSignedPct(r.varIss, 1), extra: fmtMi(r.iss, 1) },
-     { cor: '#1D4ED8', label: 'Cota ICMS (var. real)', val: fmtSignedPct(r.varIcms, 1), extra: fmtMi(r.icms, 1) }
+     { cor: '#B3822F', label: 'ISS (var. real)', val: fmtSignedPct(r.varIss, 1), extra: fmtMi(r.iss, 1) },
+     { cor: '#8C5029', label: 'Cota ICMS (var. real)', val: fmtSignedPct(r.varIcms, 1), extra: fmtMi(r.icms, 1) }
     ], { label: 'Fração vigente', val: Math.round(r.fracao * 100) + '%' });
    };
    hit.onmouseleave = esconderTip;
@@ -325,8 +338,8 @@ function criarNovasAbasTributarias(){
   for (let i = 0; i <= 4; i++){
    const val = (maxV * i) / 4;
    const yy = yPos(val);
-   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#E3D5BE', 'stroke-width': 1 }));
-   const tx = svgEl('text', { x: m.l - 6, y: yy + 3.5, 'text-anchor': 'end' });
+   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#DCE4EB', 'stroke-width': 1 }));
+   const tx = rotuloEixo('y', m.l - 6, yy + 3.5);
    tx.textContent = val >= 1000 ? nf(val / 1000, 1) + ' bi' : nf(val, 0);
    svg.appendChild(tx);
   }
@@ -340,21 +353,21 @@ function criarNovasAbasTributarias(){
    const yIss = yIcms - hIss;
    const op = r.y >= 2029 ? 0.88 : 1;
 
-   svg.appendChild(svgEl('rect', { x: cx - barW / 2, y: yIcms, width: barW, height: Math.max(0, hIcms), fill: '#1D4ED8', opacity: op, rx: 1 }));
-   svg.appendChild(svgEl('rect', { x: cx - barW / 2, y: yIss, width: barW, height: Math.max(0, hIss), fill: '#008A5B', opacity: op, rx: 2 }));
+   svg.appendChild(svgEl('rect', { x: cx - barW / 2, y: yIcms, width: barW, height: Math.max(0, hIcms), fill: '#8C5029', opacity: op, rx: 1 }));
+   svg.appendChild(svgEl('rect', { x: cx - barW / 2, y: yIss, width: barW, height: Math.max(0, hIss), fill: '#B3822F', opacity: op, rx: 2 }));
 
    if (r.y >= 2028 && r.somaSem != null){
     dSem += (dSem ? ' L ' : 'M ') + cx.toFixed(1) + ' ' + yPos(r.somaSem).toFixed(1);
    }
-   if (idx === 0 || idx === valid.length - 1 || r.y % 2 === 0 || r.y === 2029){
-    const tx = svgEl('text', { x: cx, y: H - 8, 'text-anchor': 'middle' });
+   if (mostrarAnoIssIcms(valid, idx)){
+    const tx = rotuloEixo('x', cx, H - 8);
     tx.textContent = String(r.y);
     svg.appendChild(tx);
    }
   });
 
   if (dSem){
-   svg.appendChild(svgEl('path', { d: dSem, fill: 'none', stroke: '#5E4B3C', 'stroke-width': 2.2, 'stroke-dasharray': '5 4' }));
+   svg.appendChild(svgEl('path', { d: dSem, fill: 'none', stroke: '#5E6E82', 'stroke-width': 2.2, 'stroke-dasharray': '5 4' }));
   }
 
   valid.forEach((r, idx) => {
@@ -362,11 +375,11 @@ function criarNovasAbasTributarias(){
    const hit = svgEl('rect', { x: cx - slotW / 2, y: m.t, width: slotW, height: plotH, fill: 'transparent', style: 'cursor:crosshair' });
    hit.onmousemove = ev => {
     const linhas = [
-     { cor: '#008A5B', label: 'ISS efetivo', val: fmtMi(r.iss, 2) },
-     { cor: '#1D4ED8', label: 'Cota ICMS efetiva', val: fmtMi(r.icms, 2) }
+     { cor: '#B3822F', label: 'ISS efetivo', val: fmtMi(r.iss, 2) },
+     { cor: '#8C5029', label: 'Cota ICMS efetiva', val: fmtMi(r.icms, 2) }
     ];
     if (r.y >= 2029 && r.somaSem != null){
-     linhas.push({ cor: '#5E4B3C', label: 'Sem redução (100%)', val: fmtMi(r.somaSem, 2) });
+     linhas.push({ cor: '#5E6E82', label: 'Sem redução (100%)', val: fmtMi(r.somaSem, 2) });
     }
     mostrarTip(ev, 'ISS e ICMS · ' + r.y, r.sit, linhas, { label: 'Soma efetiva', val: fmtMi(r.soma, 2) });
    };
@@ -449,7 +462,7 @@ function criarNovasAbasTributarias(){
    el('issIcmsAnaliseTexto').innerHTML =
     '<p>Em 2026, <strong>' + escapeHTML(municipio.nome) + '</strong> soma aproximadamente <strong>' + fmtMi(r26.soma, 2) + '</strong> em impostos sobre consumo vigentes (preços de dez/2026), com ' + dom + '.</p>' +
     '<p>No período recente (' + (primeiroHist?.y || 2019) + '–2026), o <strong>ISS</strong> apresentou ritmo real médio de <strong>' + fmtSignedPct(cagrIss, 1) + ' ao ano</strong>, enquanto a <strong>Cota-Parte do ICMS</strong> evoluiu a <strong>' + fmtSignedPct(cagrIcms, 1) + ' ao ano</strong>. Até 2028, ambos os tributos mantêm vigência integral (100%), projetando <strong>' + fmtMi(r28.soma, 2) + '</strong> no último ano pré-transição.</p>' +
-    '<p>A partir de 2029, inicia-se a escada constitucional de extinção (−10 p.p./ano até 60% em 2032). Em <strong>2032</strong>, a arrecadação remanescente de ISS + ICMS recua para <strong>' + fmtMi(r32.soma, 2) + '</strong> — uma redução direta de <strong>' + fmtMi(perda32, 2) + '</strong> frente ao que seria arrecadado sem a reforma, parcela que passa a ser compensada pelo Fundo de Transição, IBS no destino e Seguro-Receita até a extinção definitiva em <strong>1º de janeiro de 2033</strong>.</p>';
+    '<p>A partir de 2029, inicia-se a escada constitucional de extinção (−10 p.p./ano até 60% em 2032). Em <strong>2032</strong>, a arrecadação remanescente de ISS + ICMS é estimada em <strong>' + fmtMi(r32.soma, 2) + '</strong> — uma redução direta de <strong>' + fmtMi(perda32, 2) + '</strong> frente ao que seria arrecadado sem a reforma, parcela que passa a ser compensada pelo Fundo de Transição, IBS no destino e Seguro-Receita até a extinção definitiva em <strong>1º de janeiro de 2033</strong>.</p>';
   }
 
   // Perfil produtor vs consumidor
@@ -534,8 +547,8 @@ function criarNovasAbasTributarias(){
   for (let i = 0; i <= 4; i++){
    const val = (maxV * i) / 4;
    const yy = yPos(val);
-   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#E3D5BE', 'stroke-width': 1 }));
-   const tx = svgEl('text', { x: m.l - 6, y: yy + 3.5, 'text-anchor': 'end' });
+   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#DCE4EB', 'stroke-width': 1 }));
+   const tx = rotuloEixo('y', m.l - 6, yy + 3.5);
    tx.textContent = val >= 1000 ? nf(val / 1000, 1) + ' bi' : nf(val, 0);
    svg.appendChild(tx);
   }
@@ -546,17 +559,17 @@ function criarNovasAbasTributarias(){
    const hIss = ((r.iss || 0) / maxV) * plotH;
    const yIcms = m.t + plotH - hIcms;
    const yIss = yIcms - hIss;
-   svg.appendChild(svgEl('rect', { x: cx - barW / 2, y: yIcms, width: barW, height: Math.max(0, hIcms), fill: '#1D4ED8', rx: 1 }));
-   svg.appendChild(svgEl('rect', { x: cx - barW / 2, y: yIss, width: barW, height: Math.max(0, hIss), fill: '#008A5B', rx: 2 }));
-   const lb = svgEl('text', { x: cx, y: H - 8, 'text-anchor': 'middle' });
+   svg.appendChild(svgEl('rect', { x: cx - barW / 2, y: yIcms, width: barW, height: Math.max(0, hIcms), fill: '#8C5029', rx: 1 }));
+   svg.appendChild(svgEl('rect', { x: cx - barW / 2, y: yIss, width: barW, height: Math.max(0, hIss), fill: '#B3822F', rx: 2 }));
+   const lb = rotuloEixo('x', cx, H - 8);
    lb.textContent = String(r.y);
    svg.appendChild(lb);
 
    const hit = svgEl('rect', { x: cx - slotW / 2, y: m.t, width: slotW, height: plotH, fill: 'transparent', style: 'cursor:crosshair' });
    hit.onmousemove = ev => {
     mostrarTip(ev, 'Base Histórica · ' + r.y, r.sit, [
-     { cor: '#008A5B', label: 'ISS', val: fmtMi(r.iss, 2) },
-     { cor: '#1D4ED8', label: 'Cota Bruta ICMS', val: fmtMi(r.icms, 2) }
+     { cor: '#B3822F', label: 'ISS', val: fmtMi(r.iss, 2) },
+     { cor: '#8C5029', label: 'Cota Bruta ICMS', val: fmtMi(r.icms, 2) }
     ], { label: 'Soma ISS + ICMS', val: fmtMi(r.soma, 2) });
    };
    hit.onmouseleave = esconderTip;
@@ -566,7 +579,7 @@ function criarNovasAbasTributarias(){
 
  function desenharGraficoPartTransicao(svg, rows, mediaPart){
   if (!svg) return;
-  const W = 560, H = 248, m = { t: 20, r: 18, b: 30, l: 62 };
+  const W = 560, H = 248, m = { t: 20, r: 22, b: 30, l: 74 };
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.innerHTML = '';
   const plotW = W - m.l - m.r, plotH = H - m.t - m.b;
@@ -581,8 +594,8 @@ function criarNovasAbasTributarias(){
   for (let i = 0; i <= 4; i++){
    const val = minV + (span * i) / 4;
    const yy = yPos(val);
-   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#E3D5BE', 'stroke-width': 1 }));
-   const tx = svgEl('text', { x: m.l - 6, y: yy + 3.5, 'text-anchor': 'end' });
+   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#DCE4EB', 'stroke-width': 1 }));
+   const tx = rotuloEixo('y', m.l - 6, yy + 3.5);
    tx.textContent = nf(val, val >= 1 ? 2 : 4) + '%';
    svg.appendChild(tx);
   }
@@ -590,8 +603,8 @@ function criarNovasAbasTributarias(){
   // Linha tracejada da média 2019-2026
   if (mediaPart != null){
    const ym = yPos(mediaPart);
-   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: ym, y2: ym, stroke: '#D94624', 'stroke-width': 2, 'stroke-dasharray': '6 4' }));
-   const tag = svgEl('text', { x: W - m.r - 4, y: Math.max(m.t + 11, ym - 5), 'text-anchor': 'end', fill: '#D94624', 'font-weight': '700' });
+   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: ym, y2: ym, stroke: '#942A2A', 'stroke-width': 2, 'stroke-dasharray': '6 4' }));
+   const tag = svgEl('text', { x: W - m.r - 4, y: Math.max(m.t + 11, ym - 5), 'text-anchor': 'end', fill: '#942A2A', 'font-weight': '700' });
    tag.textContent = 'Média 19–26: ' + nf(mediaPart, 4) + '%';
    svg.appendChild(tag);
   }
@@ -601,24 +614,24 @@ function criarNovasAbasTributarias(){
    if (r.partMun == null) return;
    d += (d ? ' L ' : 'M ') + xPos(idx).toFixed(1) + ' ' + yPos(r.partMun).toFixed(1);
   });
-  if (d) svg.appendChild(svgEl('path', { d, fill: 'none', stroke: '#008A5B', 'stroke-width': 2.6 }));
+  if (d) svg.appendChild(svgEl('path', { d, fill: 'none', stroke: '#465E7A', 'stroke-width': 2.6 }));
 
   const stepX = plotW / Math.max(1, rows.length - 1);
   rows.forEach((r, idx) => {
    const cx = xPos(idx);
    if (r.partMun != null){
-    svg.appendChild(svgEl('circle', { cx, cy: yPos(r.partMun), r: 4, fill: '#008A5B', stroke: '#FFFFFF', 'stroke-width': 1.5 }));
+    svg.appendChild(svgEl('circle', { cx, cy: yPos(r.partMun), r: 4, fill: '#465E7A', stroke: '#FFFFFF', 'stroke-width': 1.5 }));
    }
-   const lb = svgEl('text', { x: cx, y: H - 8, 'text-anchor': 'middle' });
+   const lb = rotuloEixo('x', cx, H - 8);
    lb.textContent = String(r.y);
    svg.appendChild(lb);
 
    const hit = svgEl('rect', { x: cx - stepX / 2, y: m.t, width: Math.max(20, stepX), height: plotH, fill: 'transparent', style: 'cursor:crosshair' });
    hit.onmousemove = ev => {
     mostrarTip(ev, 'Participação Nacional · ' + r.y, r.sit, [
-     { cor: '#008A5B', label: 'Fatia nos Municípios', val: nf(r.partMun, 5) + '%' },
-     { cor: '#0C1530', label: 'Fatia no Total Entes', val: nf(r.partAll, 5) + '%' },
-     { cor: '#D94624', label: 'Média 2019–2026 (Mun.)', val: nf(mediaPart, 5) + '%' }
+     { cor: '#465E7A', label: 'Fatia nos Municípios', val: nf(r.partMun, 5) + '%' },
+     { cor: '#0F2942', label: 'Fatia no Total Entes', val: nf(r.partAll, 5) + '%' },
+     { cor: '#942A2A', label: 'Média 2019–2026 (Mun.)', val: nf(mediaPart, 5) + '%' }
     ], { label: 'Soma ISS+ICMS', val: fmtMi(r.soma, 2) });
    };
    hit.onmouseleave = esconderTip;
@@ -678,7 +691,7 @@ function criarNovasAbasTributarias(){
   * ========================================================================= */
  function desenharCurvaLonga(svg, pontos, opts){
   if (!svg || !pontos.length) return;
-  const W = opts.W || 560, H = opts.H || 250, m = { t: 20, r: 18, b: 30, l: 62 };
+  const W = opts.W || 560, H = opts.H || 250, m = { t: 20, r: 22, b: 30, l: 74 };
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.innerHTML = '';
   const plotW = W - m.l - m.r, plotH = H - m.t - m.b;
@@ -693,8 +706,8 @@ function criarNovasAbasTributarias(){
   for (let i = 0; i <= 4; i++){
    const val = minV + (span * i) / 4;
    const yy = yPos(val);
-   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#E3D5BE', 'stroke-width': 1 }));
-   const tx = svgEl('text', { x: m.l - 6, y: yy + 3.5, 'text-anchor': 'end' });
+   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#DCE4EB', 'stroke-width': 1 }));
+   const tx = rotuloEixo('y', m.l - 6, yy + 3.5);
    tx.textContent = opts.fmtY(val);
    svg.appendChild(tx);
   }
@@ -718,7 +731,10 @@ function criarNovasAbasTributarias(){
    if (marcos.has(p.y)){
     svg.appendChild(svgEl('circle', { cx, cy: yPos(p.v), r: 3.4, fill: opts.cor, stroke: '#FFFFFF', 'stroke-width': 1.2 }));
     if (labelsX.has(p.y)){
-     const lb = svgEl('text', { x: cx, y: H - 8, 'text-anchor': 'middle' });
+     // A primeira marca (2029) pode ficar a menos de quatro dígitos de 2033.
+     const proxima = idx === 0 ? pontos.findIndex((q, i) => i > 0 && labelsX.has(q.y)) : -1;
+     const alinharFim = proxima > 0 && xPos(proxima) - cx < 44;
+     const lb = rotuloEixo('x', cx, H - 8, alinharFim ? { 'text-anchor': 'end' } : {});
      lb.textContent = String(p.y);
      svg.appendChild(lb);
     }
@@ -726,7 +742,7 @@ function criarNovasAbasTributarias(){
   });
 
   // Linha guia de hover
-  const vLine = svgEl('line', { x1: 0, x2: 0, y1: m.t, y2: m.t + plotH, stroke: '#0C1530', 'stroke-width': 1, 'stroke-dasharray': '3 3', opacity: 0 });
+  const vLine = svgEl('line', { x1: 0, x2: 0, y1: m.t, y2: m.t + plotH, stroke: '#0F2942', 'stroke-width': 1, 'stroke-dasharray': '3 3', opacity: 0 });
   const dot = svgEl('circle', { cx: 0, cy: 0, r: 5, fill: opts.cor, stroke: '#FFFFFF', 'stroke-width': 2, opacity: 0 });
   svg.appendChild(vLine);
   svg.appendChild(dot);
@@ -768,17 +784,17 @@ function criarNovasAbasTributarias(){
   const plotW = W - m.l - m.r, plotH = H - m.t - m.b;
 
   const barras = [
-   { label: 'Referência Cheia', pct: 100, cor: '#E3D5BE', aliqTot: dados.refTotal, aliqMun: dados.refMun },
-   { label: 'Média Brasil', pct: dados.mediaBR * 100, cor: '#5E4B3C', aliqTot: dados.mediaBR * dados.refTotal, aliqMun: dados.mediaBR * dados.refMun },
-   { label: 'Estado (' + dados.uf + ')', pct: dados.etaUF * 100, cor: '#0284C7', aliqTot: dados.etaUF * dados.refTotal, aliqMun: dados.etaUF * dados.refMun },
-   { label: dados.cidade, pct: dados.fatorMun * 100, cor: '#008A5B', aliqTot: dados.fatorMun * dados.refTotal, aliqMun: dados.fatorMun * dados.refMun }
+   { label: 'Referência Cheia', pct: 100, cor: '#DCE4EB', aliqTot: dados.refTotal, aliqMun: dados.refMun },
+   { label: 'Média Brasil', pct: dados.mediaBR * 100, cor: '#5E6E82', aliqTot: dados.mediaBR * dados.refTotal, aliqMun: dados.mediaBR * dados.refMun },
+   { label: 'Estado (' + dados.uf + ')', pct: dados.etaUF * 100, cor: '#3B749B', aliqTot: dados.etaUF * dados.refTotal, aliqMun: dados.etaUF * dados.refMun },
+   { label: dados.cidade, pct: dados.fatorMun * 100, cor: '#116358', aliqTot: dados.fatorMun * dados.refTotal, aliqMun: dados.fatorMun * dados.refMun }
   ];
 
   // Grid X (0% a 100%)
   for (let p = 0; p <= 100; p += 25){
    const xx = m.l + (p / 100) * plotW;
-   svg.appendChild(svgEl('line', { x1: xx, x2: xx, y1: m.t, y2: m.t + plotH, stroke: '#E3D5BE', 'stroke-width': 1 }));
-   const tx = svgEl('text', { x: xx, y: H - 6, 'text-anchor': 'middle' });
+   svg.appendChild(svgEl('line', { x1: xx, x2: xx, y1: m.t, y2: m.t + plotH, stroke: '#DCE4EB', 'stroke-width': 1 }));
+   const tx = rotuloEixo('x', xx, H - 6);
    tx.textContent = p + '%';
    svg.appendChild(tx);
   }
@@ -789,23 +805,23 @@ function criarNovasAbasTributarias(){
    const bh = Math.min(26, rowH * 0.56);
    const bw = Math.max(2, (Math.min(100, b.pct) / 100) * plotW);
 
-   const lbl = svgEl('text', { x: m.l - 10, y: cy + 4, 'text-anchor': 'end', fill: i === 3 ? '#00603F' : '#0C1530', 'font-weight': i === 3 ? '750' : '600' });
+   const lbl = rotuloEixo('y', m.l - 10, cy + 4, { fill: i === 3 ? '#116358' : '#0F2942' });
    lbl.textContent = b.label.length > 20 ? b.label.slice(0, 19) + '…' : b.label;
    svg.appendChild(lbl);
 
-   svg.appendChild(svgEl('rect', { x: m.l, y: cy - bh / 2, width: plotW, height: bh, fill: '#F9F4EB', rx: 5 }));
+   svg.appendChild(svgEl('rect', { x: m.l, y: cy - bh / 2, width: plotW, height: bh, fill: '#F1F5F9', rx: 5 }));
    const rect = svgEl('rect', { x: m.l, y: cy - bh / 2, width: bw, height: bh, fill: b.cor, rx: 5, style: 'cursor:pointer' });
    rect.onmousemove = ev => {
     mostrarTip(ev, b.label, 'Fator sobre alíquota de referência', [
      { cor: b.cor, label: '% da Alíquota de Referência', val: nf(b.pct, 2) + '%' },
-     { cor: '#0C1530', label: 'IBS Efetivo Total (s/ ' + nf(dados.refTotal, 1) + '%)', val: nf(b.aliqTot, 2) + '%' },
-     { cor: '#008A5B', label: 'IBS Efetivo Mun. (s/ ' + nf(dados.refMun, 1) + '%)', val: nf(b.aliqMun, 2) + '%' }
+     { cor: '#0F2942', label: 'IBS Efetivo Total (s/ ' + nf(dados.refTotal, 1) + '%)', val: nf(b.aliqTot, 2) + '%' },
+     { cor: '#116358', label: 'IBS Efetivo Mun. (s/ ' + nf(dados.refMun, 1) + '%)', val: nf(b.aliqMun, 2) + '%' }
     ]);
    };
    rect.onmouseleave = esconderTip;
    svg.appendChild(rect);
 
-   const valTxt = svgEl('text', { x: m.l + bw + 7, y: cy + 4, 'text-anchor': 'start', fill: '#0C1530', 'font-weight': '750' });
+   const valTxt = svgEl('text', { x: m.l + bw + 7, y: cy + 4, 'text-anchor': 'start', fill: '#0F2942', 'font-weight': '750' });
    valTxt.textContent = nf(b.pct, 1) + '%';
    svg.appendChild(valTxt);
   });
@@ -844,7 +860,7 @@ function criarNovasAbasTributarias(){
      : ' a partir de 2029';
     el('ibsMunNotaCenario').innerHTML =
      '<strong>Cenário modelo aplicado — Cenário Projetado (' + escapeHTML(nomePresetAtivo()) + '):</strong> os valores exibidos no gráfico acima correspondem ao <strong>Cenário Projetado</strong> atualmente configurado na aba <em>Projeção</em> (' + modoMonetarioTxt + '). ' +
-     'Esse cenário combina <strong>crescimento real da receita nacional do IBS de ' + nf(cenarioAtivo.receitaNacional, 2) + '% a.a.</strong>' + modoCrescTxt + ' (e variação real municipal de 2027–2028 de ' + nf(cenarioAtivo.iss, 1) + '% no ISS e ' + nf(cenarioAtivo.icms, 1) + '% no ICMS), <strong>projeção demográfica dinâmica</strong> (<em>' + escapeHTML(popRotulo) + '</em>), <strong>alíquota de referência municipal plena de ' + nf(aliqPlenaAtiva.municipal, 2) + '%</strong> (' + localMTxt + ') e participação configurada em <strong>' + nf(cenarioAtivo.participacao, 1) + '%</strong> do índice da matriz <strong>' + escapeHTML(destRotulo) + '</strong>, aplicando integralmente a transição federativa da LC 214/2025 e LC 227/2026.';
+     'Esse cenário combina <strong>crescimento real da receita nacional do IBS de ' + nf(cenarioAtivo.receitaNacional, 2) + '% a.a.</strong>' + modoCrescTxt + ' (e variação real anual de 2027 a 2032 de ' + nf(cenarioAtivo.iss, 2) + '% no ISS e ' + nf(cenarioAtivo.icms, 2) + '% na cota-parte do ICMS), <strong>projeção demográfica dinâmica</strong> (<em>' + escapeHTML(popRotulo) + '</em>), <strong>alíquota de referência municipal plena de ' + nf(aliqPlenaAtiva.municipal, 2) + '%</strong> (' + localMTxt + ') e participação configurada em <strong>' + nf(cenarioAtivo.participacao, 1) + '%</strong> do índice da matriz <strong>' + escapeHTML(destRotulo) + '</strong>, aplicando integralmente a transição federativa da LC 214/2025 e LC 227/2026.';
    }
   }
 
@@ -864,24 +880,24 @@ function criarNovasAbasTributarias(){
 
 
   desenharCurvaLonga(el('ibsMunSvgVal'), serie.map(z => ({ y: z.y, v: z.ibsMunicipal, z })), {
-   cor: '#1D4ED8', fill: '#1D4ED8', zeroBase: true,
+   cor: '#116358', fill: '#116358', zeroBase: true,
    fmtY: v => v >= 1000 ? nf(v / 1000, 1) + ' bi' : nf(v, 0),
    tipTitulo: 'IBS Municipal', tipSub: unidadeDaSerie(model.cenario),
    tipLinhas: p => [
-    { cor: '#1D4ED8', label: 'IBS Próprio no Destino', val: fmtMi(p.v, 2) },
-    { cor: '#0C1530', label: 'Fração livre no destino', val: nf(p.z.fracaoDestino * 100, 2) + '%' },
-    { cor: '#0284C7', label: 'Alíquota ref. municipal', val: nf(p.z.aliquotaMunicipal, 2) + '%' }
+    { cor: '#116358', label: 'IBS Próprio no Destino', val: fmtMi(p.v, 2) },
+    { cor: '#0F2942', label: 'Fração livre no destino', val: nf(p.z.fracaoDestino * 100, 2) + '%' },
+    { cor: '#3B749B', label: 'Alíquota ref. municipal', val: nf(p.z.aliquotaMunicipal, 2) + '%' }
    ],
    tipFoot: p => ({ label: 'Fatia Nacional', val: nf((p.z.wMunNacional || 0) * 100, 5) + '%' })
   });
 
   desenharCurvaLonga(el('ibsMunSvgShare'), serie.map(z => ({ y: z.y, v: (z.wMunNacional || 0) * 100, z })), {
-   cor: '#0C1530', fill: '#0284C7', zeroBase: false,
+   cor: '#0F2942', fill: '#3B749B', zeroBase: false,
    fmtY: v => nf(v, v >= 1 ? 2 : 4) + '%',
    tipTitulo: 'Fatia Nacional (IBS Mun.)', tipSub: rotuloBaseDestino(),
    tipLinhas: p => [
-    { cor: '#0C1530', label: 'Participação nacional (c/ DF)', val: nf(p.v, 5) + '%' },
-    { cor: '#008A5B', label: 'Entre 5.569 municípios (s/ DF)', val: nf((p.z.wMunEntreMunicipios || 0) * 100, 5) + '%' }
+    { cor: '#0F2942', label: 'Participação nacional (c/ DF)', val: nf(p.v, 5) + '%' },
+    { cor: '#116358', label: 'Entre 5.569 municípios (s/ DF)', val: nf((p.z.wMunEntreMunicipios || 0) * 100, 5) + '%' }
    ],
    tipFoot: p => ({ label: 'População estimada', val: nf(p.z.popItajai, 0) + ' hab.' })
   });
@@ -902,12 +918,12 @@ function criarNovasAbasTributarias(){
     : 'Como a cesta local concentra menos itens de alíquota reduzida ou zero, a arrecadação por volume consumido se aproxima mais da alíquota-padrão.';
    el('ibsMunAliqTexto').innerHTML =
     '<span class="nt-eyebrow">Carga Efetiva Estimada · POF 2024–2025 &amp; LC 214/2025</span>' +
-    '<div class="nt-aliq-big">' + nf(fatorMun * 100, 2) + '% <span style="font-size:.9rem;font-weight:600;color:#526775">da alíquota de referência</span></div>' +
+    '<div class="nt-aliq-big">' + nf(fatorMun * 100, 2) + '% <span style="font-size:var(--hf-fs-texto);font-weight:600;color:#526775">da alíquota de referência</span></div>' +
     '<div class="nt-aliq-formula"><strong>Sobre a referência de ' + nf(refTotal, 1) + '%</strong> (' + nf(refMun, 1) + '% mun. + ' + nf(aliqPlena.estadual, 1) + '% est.):<br>' +
     '• IBS efetivo combinado: <strong>' + nf(aliqEfetivaTotal, 2) + '%</strong><br>' +
     '• Parcela municipal efetiva: <strong>' + nf(aliqEfetivaMun, 2) + '%</strong></div>' +
-    '<p style="margin:0 0 8px;font-size:.83rem;color:#102C3A"><strong>O que isso significa na prática:</strong> ' + efeitoPraticoDesagio + '</p>' +
-    '<p style="margin:0;font-size:.82rem;color:#334155">Pela <strong>POF 2024–2025 (IBGE)</strong> aplicada aos regimes diferenciados da LC 214/2025 (cesta básica 0%, saúde/educação −60%, profissões −30%), a média de <strong>' + uf + '</strong> é de <strong>' + nf(etaUF * 100, 2) + '%</strong> da alíquota-padrão (Brasil: <strong>' + nf(mediaBR * 100, 2) + '%</strong>). Em <strong>' + escapeHTML(municipio.nome) + '</strong>, o deságio estimado é de <strong>' + nf(desagio, 1) + '%</strong> (<strong>' + fmtSignedPct(diffBR, 1) + ' p.p.</strong> ante o Brasil), com ajuste de renda ' + sinalRenda + ' e efeito etário (Censo 2022) de <strong>' + sinalEtario + '</strong>.</p>';
+    '<p style="margin:0 0 8px;font-size:var(--hf-fs-controle);color:#102C3A"><strong>O que isso significa na prática:</strong> ' + efeitoPraticoDesagio + '</p>' +
+    '<p style="margin:0;font-size:var(--hf-fs-controle);color:#334155">Pela <strong>POF 2024–2025 (IBGE)</strong> aplicada aos regimes diferenciados da LC 214/2025 (cesta básica 0%, saúde/educação −60%, profissões −30%), a média de <strong>' + uf + '</strong> é de <strong>' + nf(etaUF * 100, 2) + '%</strong> da alíquota-padrão (Brasil: <strong>' + nf(mediaBR * 100, 2) + '%</strong>). Em <strong>' + escapeHTML(municipio.nome) + '</strong>, o deságio estimado é de <strong>' + nf(desagio, 1) + '%</strong> (<strong>' + fmtSignedPct(diffBR, 1) + ' p.p.</strong> ante o Brasil), com ajuste de renda ' + sinalRenda + ' e efeito etário (Censo 2022) de <strong>' + sinalEtario + '</strong>.</p>';
   }
  }
 
@@ -929,7 +945,7 @@ function criarNovasAbasTributarias(){
   svg.appendChild(defs);
 
   // Fundo sutil
-  svg.appendChild(svgEl('rect', { x: 0, y: barY, width: W, height: barH, rx: 8, ry: 8, fill: '#E3D5BE' }));
+  svg.appendChild(svgEl('rect', { x: 0, y: barY, width: W, height: barH, rx: 8, ry: 8, fill: '#DCE4EB' }));
 
   const grp = svgEl('g', { 'clip-path': `url(#${clipId})` });
   let curX = 0;
@@ -995,10 +1011,10 @@ function criarNovasAbasTributarias(){
   const plotW = W - m.l - m.r, plotH = H - m.t - m.b;
 
   const camadas = [
-   { key: 'parcelaPop',   label: 'População (80%)',     cor: '#008A5B' },
+   { key: 'parcelaPop',   label: 'População (80%)',     cor: '#2D7A5E' },
    { key: 'parcelaEduc',  label: 'Educação (10%)',      cor: '#1D4ED8' },
-   { key: 'parcelaAmb',   label: 'Meio Ambiente (5%)',  cor: '#0284C7' },
-   { key: 'parcelaIgual', label: 'Igualitário (5%)',    cor: '#D97706' }
+   { key: 'parcelaAmb',   label: 'Meio Ambiente (5%)',  cor: '#3B749B' },
+   { key: 'parcelaIgual', label: 'Igualitário (5%)',    cor: '#A66B1E' }
   ];
 
   const totais = serie.map(z => camadas.reduce((s, c) => s + Math.max(0, z[c.key] || 0), 0));
@@ -1011,8 +1027,8 @@ function criarNovasAbasTributarias(){
   for (let i = 0; i <= ticks; i++){
    const val = (maxY * i) / ticks;
    const yy = yPos(val);
-   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#E3D5BE', 'stroke-width': 1 }));
-   const tx = svgEl('text', { x: m.l - 7, y: yy + 3.5, 'text-anchor': 'end' });
+   svg.appendChild(svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: '#DCE4EB', 'stroke-width': 1 }));
+   const tx = rotuloEixo('y', m.l - 7, yy + 3.5);
    tx.textContent = val >= 1000 ? nf(val / 1000, 1) + ' bi' : nf(val, val >= 10 ? 0 : 1);
    svg.appendChild(tx);
   }
@@ -1038,8 +1054,8 @@ function criarNovasAbasTributarias(){
    const idx = serie.findIndex(z => z.y === mAno);
    if (idx > 0){
     const xm = xPos(idx);
-    svg.appendChild(svgEl('line', { x1: xm, x2: xm, y1: m.t, y2: m.t + plotH, stroke: '#0C1530', 'stroke-opacity': 0.35, 'stroke-dasharray': '3 3' }));
-    const lb = svgEl('text', { x: xm + 4, y: m.t + 11, fill: '#0C1530', 'font-weight': '700', 'font-size': '10' });
+    svg.appendChild(svgEl('line', { x1: xm, x2: xm, y1: m.t, y2: m.t + plotH, stroke: '#0F2942', 'stroke-opacity': 0.35, 'stroke-dasharray': '3 3' }));
+    const lb = svgEl('text', { x: xm + 4, y: m.t + 11, fill: '#0F2942', 'font-weight': '700', 'font-size': '10' });
     lb.textContent = mLbl;
     svg.appendChild(lb);
    }
@@ -1049,14 +1065,14 @@ function criarNovasAbasTributarias(){
   const anosX = new Set([2027, 2033, 2040, 2050, 2060, 2070, 2078, 2090, 2100]);
   serie.forEach((z, idx) => {
    if (anosX.has(z.y) || idx === 0 || idx === serie.length - 1){
-    const tx = svgEl('text', { x: xPos(idx), y: H - 8, 'text-anchor': 'middle' });
+    const tx = rotuloEixo('x', xPos(idx), H - 8);
     tx.textContent = String(z.y);
     svg.appendChild(tx);
    }
   });
 
   // Cursor e tooltip interativo
-  const cursor = svgEl('line', { y1: m.t, y2: m.t + plotH, stroke: '#0C1530', 'stroke-width': 1.25, 'stroke-dasharray': '3 3', visibility: 'hidden' });
+  const cursor = svgEl('line', { y1: m.t, y2: m.t + plotH, stroke: '#0F2942', 'stroke-width': 1.25, 'stroke-dasharray': '3 3', visibility: 'hidden' });
   svg.appendChild(cursor);
 
   const hit = svgEl('rect', { x: m.l, y: m.t, width: plotW, height: plotH, fill: 'transparent', style: 'cursor:crosshair' });
@@ -1099,15 +1115,15 @@ function criarNovasAbasTributarias(){
   }
 
   desenharDonut(el('cotaEstPie1'), el('cotaEstPie1Leg'), [
-   { label: 'Estado (' + ufAtiva() + ')', pct: 75, val: estBi, cor: '#0C1530', valorTxt: fmtBi(estBi, 2) },
-   { label: 'Municípios (' + (z.numMunUF || '—') + ')', pct: 25, val: cotasBi, cor: '#008A5B', valorTxt: fmtBi(cotasBi, 2) }
+   { label: 'Estado (' + ufAtiva() + ')', pct: 75, val: estBi, cor: '#0F2942', valorTxt: fmtBi(estBi, 2) },
+   { label: 'Municípios (' + (z.numMunUF || '—') + ')', pct: 25, val: cotasBi, cor: '#3B749B', valorTxt: fmtBi(cotasBi, 2) }
   ], fmtBi(baseEstBi, 1), 'Base ' + ufAtiva() + ' ' + z.y);
 
   desenharDonut(el('cotaEstPie2'), el('cotaEstPie2Leg'), [
-   { label: 'População', pct: 80, val: cotasBi * 0.80, cor: '#008A5B', valorTxt: fmtBi(cotasBi * 0.80, 2) },
-   { label: 'Educação', pct: 10, val: cotasBi * 0.10, cor: '#1D4ED8', valorTxt: fmtBi(cotasBi * 0.10, 2) },
-   { label: 'Meio Ambiente', pct: 5, val: cotasBi * 0.05, cor: '#0284C7', valorTxt: fmtBi(cotasBi * 0.05, 2) },
-   { label: 'Igualitário', pct: 5, val: cotasBi * 0.05, cor: '#D97706', valorTxt: fmtBi(cotasBi * 0.05, 2) }
+   { label: 'População', pct: 80, val: cotasBi * 0.80, cor: '#116358', valorTxt: fmtBi(cotasBi * 0.80, 2) },
+   { label: 'Educação', pct: 10, val: cotasBi * 0.10, cor: '#3B749B', valorTxt: fmtBi(cotasBi * 0.10, 2) },
+   { label: 'Meio Ambiente', pct: 5, val: cotasBi * 0.05, cor: '#2D7A5E', valorTxt: fmtBi(cotasBi * 0.05, 2) },
+   { label: 'Igualitário', pct: 5, val: cotasBi * 0.05, cor: '#465E7A', valorTxt: fmtBi(cotasBi * 0.05, 2) }
   ], fmtBi(cotasBi, 1), '25% Mun. ' + z.y);
  }
 
@@ -1157,13 +1173,13 @@ function criarNovasAbasTributarias(){
   }
 
   desenharCurvaLonga(el('cotaEstSvgUf'), serie.map(z => ({ y: z.y, v: (z.wUfNacional || 0) * 100, z })), {
-   cor: '#0C1530', fill: '#008A5B', zeroBase: false,
+   cor: '#0F2942', fill: '#3B749B', zeroBase: false,
    fmtY: v => nf(v, 2) + '%',
    tipTitulo: 'IBS Estadual · ' + uf, tipSub: nomeEstado,
    tipLinhas: p => [
-    { cor: '#0C1530', label: 'Fatia nacional de ' + uf, val: nf(p.v, 4) + '%' },
-    { cor: '#008A5B', label: 'Base distribuível UF', val: fmtBi((p.z.baseEstadualRateio || 0) / 1000, 2) },
-    { cor: '#1D4ED8', label: 'Bolo dos 25% municipais', val: fmtBi((p.z.totalCotasSC || 0) / 1000, 2) }
+    { cor: '#0F2942', label: 'Fatia nacional de ' + uf, val: nf(p.v, 4) + '%' },
+    { cor: '#116358', label: 'Base distribuível UF', val: fmtBi((p.z.baseEstadualRateio || 0) / 1000, 2) },
+    { cor: '#3B749B', label: 'Bolo dos 25% municipais', val: fmtBi((p.z.totalCotasSC || 0) / 1000, 2) }
    ],
    tipFoot: p => ({ label: 'Cota de ' + municipio.nome, val: fmtMi(p.z.cotaEstadual, 2) })
   });
@@ -1180,15 +1196,15 @@ function criarNovasAbasTributarias(){
   }
   desenharCurvaLonga(el('cotaEstSvgIpm'), (serie27.length ? serie27 : serie).map(z => ({ y: z.y, v: (z.ipmIBS || 0) * 100, z })), {
    W: 900, H: 250,
-   cor: '#008A5B', fill: '#008A5B', zeroBase: false,
+   cor: '#3B749B', fill: '#3B749B', zeroBase: false,
    fmtY: v => nf(v, v >= 1 ? 2 : 4) + '%',
    tipTitulo: 'IPM-IBS · ' + municipio.nome, tipSub: 'Participação nos 25% de ' + uf,
    tipLinhas: p => [
-    { cor: '#008A5B', label: 'IPM-IBS Total', val: nf(p.v, 4) + '%' },
-    { cor: '#008A5B', label: 'População (80%)', val: nf((p.z.pesoAplicado || 0) * 100, 4) + '%' },
-    { cor: '#1D4ED8', label: 'Educação (10%)', val: nf((p.z.pesoEduc || 0) * 100, 4) + '%' },
-    { cor: '#0284C7', label: 'Meio Ambiente (5%)', val: nf((p.z.pesoAmb || 0) * 100, 4) + '%' },
-    { cor: '#D97706', label: 'Igualitário (5%)', val: nf((p.z.pesoIgual || 0) * 100, 4) + '%' }
+    { cor: '#3B749B', label: 'IPM-IBS Total', val: nf(p.v, 4) + '%' },
+    { cor: '#116358', label: 'População (80%)', val: nf((p.z.pesoAplicado || 0) * 100, 4) + '%' },
+    { cor: '#3B749B', label: 'Educação (10%)', val: nf((p.z.pesoEduc || 0) * 100, 4) + '%' },
+    { cor: '#2D7A5E', label: 'Meio Ambiente (5%)', val: nf((p.z.pesoAmb || 0) * 100, 4) + '%' },
+    { cor: '#465E7A', label: 'Igualitário (5%)', val: nf((p.z.pesoIgual || 0) * 100, 4) + '%' }
    ],
    tipFoot: p => ({ label: 'Cota-Parte Estadual', val: fmtMi(p.z.cotaEstadual, 2) })
   });
@@ -1204,25 +1220,25 @@ function criarNovasAbasTributarias(){
 
    const cards = [
     {
-     cor: '#008A5B', pct: '80% dos 25%', titulo: 'Critério População',
+     cor: '#116358', pct: '80% dos 25%', titulo: 'Critério População',
      desc: 'Principal componente da nova cota-parte estadual (substitui o antigo VAF do ICMS). Distribui 80% do bolo municipal na proporção exata da população do município em relação à população do estado (com defasagem legal de 2 anos no índice).',
      sefazHtml: '<strong>Participação demográfica de ' + escapeHTML(municipio.nome) + ' em ' + uf + ':</strong> ' + nf((y33.pesoAplicado || 0) / 0.8 * 100, 3) + '% em 2033 → ' + nf((y78.pesoAplicado || 0) / 0.8 * 100, 3) + '% em 2078 · <strong>Peso no IPM-IBS:</strong> ' + nf((y33.pesoAplicado || 0) * 100, 4) + '% (2033).<br><span class="nt-crit-status">Base IBGE (Estimativas 2024–2026 + Revisão 2024)</span>',
      m33: y33.parcelaPop, m50: y50.parcelaPop, m78: y78.parcelaPop
     },
     {
-     cor: '#1D4ED8', pct: '10% dos 25%', titulo: 'Critério Educação',
+     cor: '#3B749B', pct: '10% dos 25%', titulo: 'Critério Educação',
      desc: 'Vinculado a indicadores estaduais de melhoria nos resultados de aprendizagem e de aumento da equidade, considerando o nível socioeconômico dos educandos (EC 108/2020 e EC 132/2023).',
      sefazHtml: '<strong>' + escapeHTML(sefaz.sefaz) + ':</strong> ' + escapeHTML(sefaz.educ) + '<br><strong>Peso de ' + escapeHTML(municipio.nome) + ' no IPM-IBS:</strong> ' + nf((y33.pesoEduc || 0) * 100, 4) + '% (equivalente a ' + nf((y33.pesoEduc || 0) / 0.1 * 100, 3) + '% do subíndice educacional).<br>' + badgeStatus,
      m33: y33.parcelaEduc, m50: y50.parcelaEduc, m78: y78.parcelaEduc
     },
     {
-     cor: '#0284C7', pct: '5% dos 25%', titulo: 'Critério Meio Ambiente',
+     cor: '#2D7A5E', pct: '5% dos 25%', titulo: 'Critério Meio Ambiente',
      desc: 'Premia municípios segundo indicadores estaduais de preservação ambiental, unidades de conservação, mananciais, gestão de resíduos sólidos e saneamento (ICMS/IBS Ecológico).',
      sefazHtml: '<strong>' + escapeHTML(sefaz.sefaz) + ':</strong> ' + escapeHTML(sefaz.amb) + '<br><strong>Peso de ' + escapeHTML(municipio.nome) + ' no IPM-IBS:</strong> ' + nf((y33.pesoAmb || 0) * 100, 4) + '% (equivalente a ' + nf((y33.pesoAmb || 0) / 0.05 * 100, 3) + '% do subíndice ambiental).<br>' + badgeStatus,
      m33: y33.parcelaAmb, m50: y50.parcelaAmb, m78: y78.parcelaAmb
     },
     {
-     cor: '#D97706', pct: '5% dos 25%', titulo: 'Critério Igualitário',
+     cor: '#465E7A', pct: '5% dos 25%', titulo: 'Critério Igualitário',
      desc: 'Divide 5% do bolo municipal em parcelas rigorosamente idênticas entre todos os municípios do estado, garantindo piso mínimo de receita para municípios de pequeno porte.',
      sefazHtml: '<strong>Fórmula exata em ' + uf + ':</strong> 5% ÷ <strong>' + (y33.numMunUF || '—') + ' municípios</strong> = <strong>' + nf((y33.pesoIgual || 0) * 100, 5) + '%</strong> fixos no IPM-IBS de cada município do estado.<br><span class="nt-crit-status">Regra constitucional exata (CF art. 158, IV, "b")</span>',
      m33: y33.parcelaIgual, m50: y50.parcelaIgual, m78: y78.parcelaIgual

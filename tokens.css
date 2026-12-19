@@ -1,0 +1,260 @@
+/* ============================================================================
+ * OBSERVATÓRIO IBS · TOKENS DE VISUALIZAÇÃO (v116 · Verde Petróleo & Identidade Brasil)
+ * Paleta sóbria e corporativa aplicada em gráficos, cards de KPI e mapas.
+ * ============================================================================ */
+
+:root {
+  /* Estrutura e Neutros */
+  --ibs-bg-page: #FFFFFF;
+  --ibs-bg-soft: #F8FAFC;
+  --ibs-bg-subtle: #F1F5F9;
+  --ibs-border: #DCE4EB;
+  --ibs-grid: #E8EEF3;
+  --ibs-brand-teal: #116358;
+  --ibs-navy: #0F2942;
+  --ibs-ink: #243947;
+  --ibs-slate: #5E6E82;
+
+  /* 5 Maiores Receitas (Invariáveis) */
+  --ibs-icms: #8C5029;
+  --ibs-iss: #B3822F;
+  --ibs-iss-text: #865E1B;
+  --ibs-transicao: #465E7A;
+  --ibs-municipal: #116358;
+  --ibs-estadual: #3B749B;
+
+  /* Semântica & Apoio */
+  --ibs-gain: #2D7A5E;
+  --ibs-gain-dark: #1F5E47;
+  --ibs-gain-bg: #EDF6F2;
+  --ibs-loss: #942A2A;
+  --ibs-loss-dark: #7F2222;
+  --ibs-loss-bg: #FBF1F1;
+  --ibs-warn: #A66B1E;
+  --ibs-warn-dark: #7D4F14;
+  --ibs-warn-bg: #FAF4E8;
+  --ibs-context: #CBD5DF;
+
+  /* Aliases --hf-* preservados para compatibilidade total */
+  --hf-dark-indigo: #0F2942;
+  --hf-espresso: #243947;
+  --hf-warm-sepia: #5E6E82;
+  --hf-warm-sand: #DCE4EB;
+  --hf-warm-ivory: #F8FAFC;
+  --hf-pure-white: #FFFFFF;
+  --hf-soft-mint: #EDF6F2;
+  --hf-soft-peach: #FBF1F1;
+  --hf-emerald: #2D7A5E;
+  --hf-emerald-dark: #1F5E47;
+  --hf-terracotta: #942A2A;
+  --hf-coral-dark: #7F2222;
+  --hf-gold-amber: #A66B1E;
+  --hf-icms: #8C5029;
+  --hf-iss: #B3822F;
+  --hf-transicao: #465E7A;
+  --hf-ibs-mun: #116358;
+  --hf-ibs-est: #3B749B;
+  --hf-seguro: #942A2A;
+  --hf-legacy-tan: #8C5029;
+  --hf-legacy-wheat: #B3822F;
+  --hf-royal-blue: #116358;
+  --hf-azure: #3B749B;
+}
+
+/* === 1. Eixos SVG & Tooltips === */
+.nt-svg text:not([fill]),
+.evo-svg text:not([fill]),
+#hfExpSvg text:not([fill]) {
+  fill: var(--ibs-slate);
+}
+
+.hf-tooltip,
+.cmp-tooltip,
+.evo-tooltip,
+.fp-tooltip,
+.dem-tooltip,
+.dg-map-tooltip {
+  background: rgba(15, 41, 66, 0.96) !important;
+  border: 1px solid rgba(220, 228, 235, 0.24) !important;
+  color: #FFFFFF !important;
+}
+.hf-tooltip-ano,
+.cmp-tooltip-yr,
+.evo-tooltip-head strong,
+.fp-tooltip strong,
+.dem-tooltip strong {
+  color: #D9B46A !important;
+}
+.hf-tooltip-row span,
+.cmp-tooltip-name,
+.cmp-tooltip-hint {
+  color: #CBD5DF !important;
+}
+.hf-tooltip-diff { color: #8FD4BA !important; }
+.hf-tooltip-diff.is-loss { color: #F2A7A7 !important; }
+
+/* === 2. Cards de KPI Sóbrios === */
+#hfDashboardView :is(.nt-kpi, .fp-rl-kpi, .dg-kpi-card, .dem-kpi-card) {
+  background: var(--ibs-bg-page) !important;
+  border: 1px solid var(--ibs-border) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 1px 3px rgba(15, 41, 66, 0.04) !important;
+}
+#hfDashboardView :is(.nt-kpi.is-accent, .dg-kpi-card.is-accent) {
+  border-top: 2.5px solid var(--ibs-brand-teal) !important;
+}
+
+/* === 3. Projeção & Abas Tributárias === */
+.hf-ed-ch1-leg-item i.is-solid { background: var(--ibs-navy) !important; }
+.hf-ed-ch1-leg-item i.is-dashed { border-top-color: var(--ibs-slate) !important; }
+.hf-ed-ch1-leg-item i.is-area {
+  background: var(--ibs-loss-bg) !important;
+  border-color: var(--ibs-border) !important;
+}
+.hf-ed-mb-track { background: var(--ibs-bg-subtle) !important; }
+
+.nt-kpi strong.is-gain,
+.nt-prose .alta,
+.alta { color: var(--ibs-gain) !important; }
+
+.nt-kpi strong.is-loss,
+.nt-prose .queda,
+.queda { color: var(--ibs-loss) !important; }
+
+.nt-phase-step.is-full {
+  background: var(--ibs-gain-bg) !important;
+  border-top-color: var(--ibs-gain) !important;
+}
+.nt-phase-step.is-full strong { color: var(--ibs-gain-dark) !important; }
+.nt-phase-step.is-end {
+  background: var(--ibs-loss-bg) !important;
+  border-top-color: var(--ibs-loss) !important;
+}
+.nt-phase-step.is-end strong { color: var(--ibs-loss-dark) !important; }
+.od-row b.is-teal { color: var(--ibs-brand-teal) !important; }
+.od-row b.is-terra { color: var(--ibs-loss) !important; }
+
+/* === 4. Demografia · Pirâmide Etária === */
+#demografia .dem-bar-track,
+#demografia .dem-median-meter,
+#demografia .dem-sex-track {
+  background: var(--ibs-bg-subtle) !important;
+}
+#demografia .dem-bar-h,
+#demografia .dem-sex-h { background: var(--ibs-brand-teal) !important; }
+#demografia .dem-bar-m,
+#demografia .dem-sex-m { background: var(--ibs-estadual) !important; }
+#demografia .dem-col-h { color: var(--ibs-brand-teal) !important; }
+#demografia .dem-col-m { color: var(--ibs-estadual) !important; }
+#demografia .dem-median-fill { background: var(--ibs-brand-teal) !important; }
+#demografia .dem-ring-bg { stroke: var(--ibs-bg-subtle) !important; }
+#demografia .dem-ring-fg { stroke: var(--ibs-brand-teal) !important; }
+#demografia .dem-kpi-delta.is-up,
+#hfExplorador2100 .hf-exp-kpi small.is-gain { color: var(--ibs-gain) !important; }
+#demografia .dem-kpi-delta.is-down,
+#hfExplorador2100 .hf-exp-kpi small.is-loss { color: var(--ibs-loss) !important; }
+
+/* === 5. Evolução da Receita & Despesa === */
+.evo-hbar-track,
+.evo-pc-rank-track { background: var(--ibs-bg-subtle) !important; }
+.evo-pc-rank-fill { background: var(--ibs-navy) !important; }
+.evo-pc-rank-fill.is-teal { background: var(--ibs-brand-teal) !important; }
+.evo-pc-leg-item i.is-sel {
+  background: var(--ibs-navy) !important;
+  box-shadow: 0 0 0 2px var(--ibs-border) !important;
+}
+.evo-pc-leg-item i.is-peer {
+  background: #94A3B8 !important;
+  border-color: var(--ibs-slate) !important;
+}
+.evo-pc-leg-item i.is-uf {
+  background: var(--ibs-brand-teal) !important;
+  border-color: #0C4B42 !important;
+}
+.evo-pc-leg-item i.is-med { border-top-color: var(--ibs-slate) !important; }
+.evo-kpi strong.is-gain { color: var(--ibs-gain) !important; }
+.evo-kpi strong.is-warn { color: var(--ibs-warn) !important; }
+.evo-kpi strong.is-alert { color: var(--ibs-loss) !important; }
+
+/* === 6. Equilíbrio Fiscal === */
+#fpVistaFolha .fp-percentil-faixa {
+  background: linear-gradient(90deg, var(--ibs-gain-bg) 0%, var(--ibs-bg-subtle) 50%, var(--ibs-loss-bg) 100%) !important;
+  border: 1px solid var(--ibs-border) !important;
+}
+#fpVistaFolha .fp-percentil-marca,
+#fpVistaFolha .fp-percentil-marca::after,
+#fpVistaFolha .fp-percentil-tag {
+  background: var(--ibs-navy) !important;
+  color: #FFFFFF !important;
+}
+#fpVistaFolha .fp-percentil-tag::after {
+  border-top-color: var(--ibs-navy) !important;
+}
+.fp-sf-legend i.is-dash {
+  background: transparent !important;
+  border-top: 2.5px dashed var(--ibs-loss) !important;
+}
+.fp-rl-pill.is-gain { background: var(--ibs-gain-bg) !important; color: var(--ibs-gain-dark) !important; border: 1px solid #CBE5DA; }
+.fp-rl-pill.is-terra { background: var(--ibs-loss-bg) !important; color: var(--ibs-loss-dark) !important; border: 1px solid #ECCACA; }
+.fp-rl-pill.is-blue { background: var(--ibs-bg-subtle) !important; color: var(--ibs-estadual) !important; border: 1px solid var(--ibs-border); }
+
+/* === 7. Análise Geográfica · Mapa Coroplético === */
+#diagnostico {
+  --dg-gain-1: #C4E1D6;
+  --dg-gain-2: #6AA891;
+  --dg-gain-3: #2D7A5E;
+  --dg-loss-1: #E5C3C3;
+  --dg-loss-2: #BD6363;
+  --dg-loss-3: #942A2A;
+  --dg-neutral: #F1F5F9;
+  --dg-df: #3B749B;
+}
+#diagnostico .dg-kpi-val.is-gain,
+#diagnostico .dg-sum-g,
+#diagnostico .dg-cell-hi,
+#diagnostico .dg-chart-v2 .dg-chart-side.dg-gain,
+#diagnostico .dg-chart-v2 button.dg-chart-total.is-gain {
+  color: var(--ibs-gain) !important;
+}
+#diagnostico .dg-kpi-val.is-loss,
+#diagnostico .dg-sum-p,
+#diagnostico .dg-cell-lo,
+#diagnostico .dg-chart-v2 .dg-chart-side.dg-loss,
+#diagnostico .dg-chart-v2 button.dg-chart-total.is-loss {
+  color: var(--ibs-loss) !important;
+}
+.dg-kpi-split-g { background: var(--ibs-gain) !important; }
+.dg-kpi-split-n { background: var(--ibs-context) !important; }
+.dg-kpi-split-l { background: var(--ibs-loss) !important; }
+.dg-quad-bar { background: var(--ibs-bg-subtle) !important; }
+#diagnostico .dg-quad-bar i { background: var(--ibs-gain) !important; }
+.dg-rank-pill.is-gain, .dg-insp-badge.is-gain, .dg-tip-var.is-gain {
+  background: var(--ibs-gain-bg) !important;
+  color: var(--ibs-gain-dark) !important;
+}
+.dg-rank-pill.is-loss, .dg-insp-badge.is-loss, .dg-tip-var.is-loss {
+  background: var(--ibs-loss-bg) !important;
+  color: var(--ibs-loss-dark) !important;
+}
+.dg-map svg path.is-header-city { stroke: var(--ibs-navy) !important; stroke-width: 1.8 !important; }
+.dg-map svg path.is-selected-city { stroke: var(--ibs-loss) !important; stroke-width: 2.2 !important; }
+
+/* === 8. Equilíbrio Fiscal · Texto introdutório e Simulador do FUNDEB === */
+.fp-rl-fundeb-intro {
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.fp-rl-fundeb-intro p {
+  margin: 0 !important;
+  color: var(--ibs-ink);
+}
+.fp-rl-sim-cols.fp-rl-sim-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 36rem) {
+  .fp-rl-sim-cols.fp-rl-sim-cols-2 {
+    grid-template-columns: 1fr;
+  }
+}

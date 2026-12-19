@@ -22,13 +22,13 @@ function criarDiagnostico(){
 
  // Paleta canônica quente sem cinzas (Esmeralda ganho × Trigo/Âmbar/Terracota perda · Marfim neutro · Azul Real DF)
  const _dgT=window.HF_THEME?.diagnostico;
- const coresGanho=_dgT?.ganho||['#E2F5EE','#008A5B','#00603F'];
- const coresPerda=_dgT?.perda||['#E6C280','#D97706','#D94624'];
- const corIgual=_dgT?.igual||'#F9F4EB';
- const coresSemBase=_dgT?.semBase||'#5E4B3C';
+ const coresGanho=_dgT?.ganho||['#A7F3D0','#2D7A5E','#1F5E47'];
+ const coresPerda=_dgT?.perda||['#FDA4AF','#FB7185','#942A2A'];
+ const corIgual=_dgT?.igual||'#F1F5F9';
+ const coresSemBase=_dgT?.semBase||'#5E6E82';
  const corSemDados=_dgT?.semDados||'#FFFFFF';
- const corDF=_dgT?.df||'#1D4ED8';
- const coresPerCapita=_dgT?.perCapita||['#F9F4EB','#E6C280','#0284C7','#1D4ED8','#0C1530'];
+ const corDF=_dgT?.df||'#3B749B';
+ const coresPerCapita=_dgT?.perCapita||['#F1F5F9','#BAE6FD','#3B749B','#116358','#0F2942'];
 
  let modeloAnterior,registros,brasil,estados,opcoes=[];
  let metricaAtiva='brasil',anoAtivo=anosDiagnostico[0],faixaIsolada=null,codigoInspecionado=null;
@@ -308,7 +308,7 @@ function criarDiagnostico(){
   const perdas=ehPC?menores:menores.filter(x=>x.val<0);
 
   const tabelaRank=(lista,ehGanho)=>{
-   if(!lista.length)return '<p style="font-size:.84rem;color:#526775;margin:8px 0">Nenhum município nesta categoria em '+ano+'.</p>';
+   if(!lista.length)return '<p style="font-size:var(--hf-fs-controle);color:#526775;margin:8px 0">Nenhum município nesta categoria em '+ano+'.</p>';
    const linhas=lista.map((x,idx)=>{
     const nomeTxt=comUF?rotulo(x.r.p):x.r.p.nome;
     const valTxt=ehPC?('R$ '+nf(x.val,0)):fmtVarPct(x.val,1);
@@ -367,7 +367,7 @@ function criarDiagnostico(){
      '<div class="dg-chart-measure"><div class="dg-chart-bar" style="--dg-bar-ratio:'+c[inicio]/maximo+'">'+
      (perda?segmentos.reverse():segmentos).join('')+'</div>'+rotulo+'</div></div></div>';
    };
-   return '<div class="dg-chart-row"><div class="dg-chart-year"><strong>'+ano+'</strong></div>'+lado(4,coresPerda,true)+lado(0,coresGanho,false)+'</div>';
+   return '<div class="dg-chart-row"><div class="dg-chart-year"><strong data-hf-axis="y">'+ano+'</strong></div>'+lado(4,coresPerda,true)+lado(0,coresGanho,false)+'</div>';
   });
   return '<div class="dg-chart dg-chart-v2" role="group" aria-label="Gráfico de ganhos e perdas em número de municípios">'+
    resumoBar+
@@ -1074,14 +1074,14 @@ function criarDiagnostico(){
    const registro=registros.find(r=>r.p.codigo===Number(mun.value));
    titulo.textContent='Análise Geográfica · '+registro.p.nome+' - '+registro.p.uf;
    if(metricaWrap)metricaWrap.hidden=true;
-   if(btnCsv)btnCsv.disabled=false;
+   if(btnCsv)btnCsv.disabled=!hfPodeExportarDados();
    recorteAtual={rows:[registro],nome:registro.p.nome+' - '+registro.p.uf,comUF:false};
    saida.innerHTML=individual(registro);
    return;
   }
 
   if(metricaWrap)metricaWrap.hidden=false;
-  if(btnCsv)btnCsv.disabled=false;
+  if(btnCsv)btnCsv.disabled=!hfPodeExportarDados();
   const associacao=ass.disabled||ass.value===''?null:opcoes[Number(ass.value)];
   const codigos=associacao?new Set(associacao.ids):null;
   const ufs=ufsDoRecorte(),territorio=new Set(ufs);
@@ -1092,7 +1092,7 @@ function criarDiagnostico(){
   const fonte=associacao?(associacao.url?' <a target="_blank" rel="noopener noreferrer" href="'+escapeHTML(associacao.url)+'">Fonte da composição</a>':''):'';
   const membros=associacao?'<details style="margin:0 0 12px"><summary>Composição e fonte · '+rows.length+' municípios</summary><p>'+escapeHTML(associacao.fonte)+'.'+fonte+'</p><p>'+rows.map(r=>r.p.nome).sort((a,b)=>a.localeCompare(b,'pt-BR')).map(escapeHTML).join(', ')+'.</p></details>':'';
   const ufsMapa=associacao?[...new Set(rows.map(r=>r.p.uf))]:ufs;
-  const composicao=regiao&&!associacao?'<p style="font-size:.86rem;color:#526775;margin:0 0 10px">Unidades da Federação: '+escapeHTML(ufs.map(u=>nacional2026.ufs[u]??'Distrito Federal').join(', '))+'.</p>':'';
+  const composicao=regiao&&!associacao?'<p style="font-size:var(--hf-fs-texto);color:#526775;margin:0 0 10px">Unidades da Federação: '+escapeHTML(ufs.map(u=>nacional2026.ufs[u]??'Distrito Federal').join(', '))+'.</p>':'';
   const linkDF=ufsMapa.includes('DF')?'<p style="margin:0 0 12px"><button type="button" id="dgAbrirDF" class="dg-act-btn">Consultar projeção detalhada do Distrito Federal</button></p>':'';
 
   if(codigoInspecionado&&!rows.some(r=>String(r.p.codigo)===codigoInspecionado))codigoInspecionado=null;
@@ -1166,6 +1166,7 @@ function criarDiagnostico(){
  });
 
  btnCsv?.addEventListener('click',()=>{
+  if(!hfPodeExportarDados())return;
   if(!recorteAtual?.rows?.length)return;
   const j=anosDiagnostico.indexOf(anoAtivo);
   const n=anosDiagnostico.length;

@@ -1,3 +1,4 @@
+
 const base=JSON.parse(document.querySelector('#base').textContent),el=id=>document.getElementById(id),nf=(x,k=2)=>x==null?'—':x.toLocaleString('pt-BR',{minimumFractionDigits:k,maximumFractionDigits:k}),pct=(x,k=2)=>nf(100*x,k)+'%',escapeHTML=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const indiceIpeaPercentual=()=>100*pesoMunicipalPlanilha();
 const campoIPCALongo=el('param-ipca');
@@ -11,6 +12,23 @@ el('param-participacao').setAttribute('aria-valuemax',limiteParticipacao());
 el('indiceIpea').textContent=nf(indiceIpeaPercentual(),8)+'%';
 if(el('nomeMunAjuda'))el('nomeMunAjuda').textContent=municipio.nome;if(el('nomeUfAjuda'))el('nomeUfAjuda').textContent=nomeUF();if(el('pesoSCIpea'))el('pesoSCIpea').textContent=pct(pesoEstadualPlanilha(),8);
 let model,seguroAnterior,cacheAnteriorSim=null,page=0,filtered=[];
+let ultimoBaseRevisadaCsv=null,ultimoFechoCsv=null,extrasCsvProntos=false;
+function garantirExtrasCsv(){
+ if(extrasCsvProntos||!model||!ultimoBaseRevisadaCsv)return;
+ const cenario=model.cenario;
+ const congelado=simulate(ultimoBaseRevisadaCsv,cenario,{pesoFixo:true});
+ model.annual.forEach((z,i)=>{
+  if(z.y<2027)return;
+  const fixo=congelado.annual[i];
+  z.deltaDest=z.dest-fixo.dest;z.deltaSeguro=z.pay-fixo.pay;z.deltaReceitaTotal=z.bruto-fixo.bruto;
+ });
+ const chaveAnterior=[municipio.codigo,cenario.categoria,cenario.modo,cenario.modoPop,cenario.modoCrescimento,cenario.tipoBase,edicaoAnual,ultimoFechoCsv?.fonte||''].join('|');
+ if(!cacheAnteriorSim||cacheAnteriorSim.chave!==chaveAnterior){
+  cacheAnteriorSim={chave:chaveAnterior,sim:simulate(referenciasCom2026(base,false,ultimoFechoCsv),cenario)};
+ }
+ seguroAnterior=new Map(cacheAnteriorSim.sim.annual.filter(z=>z.y>=2027).map(z=>[z.y,z.pay]));
+ extrasCsvProntos=true;
+}
 const cabecalhosPorTabela=new Map(Array.from(document.querySelectorAll('.ajuste-tabela table'),tabela=>{
  const nomes=Array.from(tabela.tHead.rows[0].cells,th=>th.textContent.trim());
  return [tabela.id,nomes];
@@ -52,11 +70,11 @@ const MAPA_MARCOS_PROJ=new Map(MARCOS_REGULATORIOS_PROJ.map(m=>[m.y,m]));
 const ANOS_MARCO_TABELA=new Set([2019,2022,2024,2025,2026,2027,2028,2029,2030,2032,2033,2040,2050,2060,2070,2078,2096,2100]);
 
 function cenarioPadraoBase(cenario){
- const baseCen={categoria:'projetado',baseDestino:cenario.baseDestino||'consumo',modo:cenario.modo,modoPop:cenario.modoPop,modoCrescimento:'constante',tipoBase:cenario.tipoBase,edicaoAnual:cenario.edicaoAnual};
+ const baseCen={categoria:'projetado',baseDestino:cenario.baseDestino||'consumo',modo:cenario.modo,modoPop:cenario.modoPop,modoCrescimento:'demografico',tipoBase:cenario.tipoBase,edicaoAnual:cenario.edicaoAnual};
+ const taxas=referenciasTributos(municipio,cenario.tipoBase).padrao;
  for(const campo of camposCenario){
   const k=campo.dataset.param;
-  if(k==='iss')baseCen[k]=crescimentoMunicipalPadrao.iss;
-  else if(k==='icms')baseCen[k]=crescimentoMunicipalPadrao.icms;
+  if(k==='iss'||k==='icms')baseCen[k]=taxas[k];
   else if(k==='ipca')baseCen[k]=ipcaPadrao[2030].taxa;
   else baseCen[k]=Number(String(campo.defaultValue).replace(',','.'));
  }
@@ -144,84 +162,82 @@ function obterStatusSiconfi(){
   detalhe:'Série histórica municipal (2019–2025) conciliada via SICONFI/MSC'+(substituidos?' ('+substituidos+' ajuste(s) auditados)':'')+' e base 2026 validada.'
  };
 }
-const cachePartNacionalProj={modelo:null,base28Total:null,base28Cidade:null,porAno:new Map()};
+// "Receita total" de Projete o IBS, em milhões na unidade do cenário.
+// Guardar apenas os totais do ano. A troca de município ou de cenário gera outro modelo.
+const totaisConsumoPorModelo=new WeakMap();
+function totaisReceitaConsumo(modelo,y){
+ let cache=totaisConsumoPorModelo.get(modelo);
+ if(!cache){cache=new Map();totaisConsumoPorModelo.set(modelo,cache);}
+ if(cache.has(y))return cache.get(y);
+ const {city,cenario:c,baseRef:{entes}}=modelo;
+ const bruto=modelo.annual.find(r=>r.y===y)?.bruto;
+ const fator=fatorMonetario(y,c);
+ const legado=y>=2027?transicao(y).legado:0;
+ // O vetor do motor já inclui Transição, IBS municipal, cota estadual e
+ // Seguro-Receita, na unidade do cenário. Só ISS e ICMS precisam ser somados.
+ const ibs=y>=2027?modelo.ibsPorAno?.get(y):null;
+ let recMun=null,recUF=0,recBR=0,nUF=0,nBR=0,totMunsUF=0,totMunsBR=0;
+ for(let i=0;i<entes.length;i++){
+  const ente=entes[i];
+  if(ente.t!=='M')continue;
+  const ehUF=ente.uf===city.uf;
+  totMunsBR++;
+  if(ehUF)totMunsUF++;
+  let valor;
+  if(ente.code===city.code){
+   // Usar a mesma linha da tabela, também dentro dos dois denominadores.
+   valor=bruto;
+   if(Number.isFinite(valor))recMun=valor;
+  }else if(y<=2025){
+   const row=perfilPorCodigo.get(ente.code)?.receitas?.find(r=>r[0]===y);
+   if(row?.[1]==null||row[2]==null)continue;
+   valor=milhoes(row[1]+row[2])*fator;
+  }else if(y===2026){
+   const cidade=perfilPorCodigo.get(ente.code);
+   const base=cidade&&projecaoDe2026(c.tipoBase,cidade);
+   if(base?.iss==null||base.icms==null)continue;
+   valor=base.iss+base.icms;
+  }else{
+   valor=ibs?.[i];
+   if(!Number.isFinite(valor))continue;
+   if(legado>0){
+    const cidade=perfilPorCodigo.get(ente.code);
+    if(!cidade)continue;
+    const {iss,icms}=projetaTributos(y,legado,parametrosDaCidade(cidade,c),cidade);
+    valor+=(iss+icms)*fator;
+   }
+  }
+  if(!Number.isFinite(valor))continue;
+  recBR+=valor;nBR++;
+  if(ehUF){recUF+=valor;nUF++;}
+ }
+ const totais={recMun,recUF,recBR,nUF,nBR,totMunsUF,totMunsBR};
+ cache.set(y,totais);
+ return totais;
+}
+
 function calcularVariacaoPartNacional(anoAlvo){
  if(!model||!model.baseRef?.entes)return null;
  const y=Number(anoAlvo);
  if(!Number.isFinite(y))return null;
- const c=model.cenario;
- if(cachePartNacionalProj.modelo!==model){
-  cachePartNacionalProj.modelo=model;
-  cachePartNacionalProj.base28Total=null;
-  cachePartNacionalProj.base28Cidade=null;
-  cachePartNacionalProj.porAno.clear();
- }
- const calcularTotaisAno=anoRef=>{
-  const {entes}=model.baseRef;
-  let totBr=0,recCid=null;
-  if(anoRef<=2025){
-   const fator=fatorMonetario(anoRef,c);
-   for(let i=0;i<entes.length;i++){
-    if(entes[i].t!=='M')continue;
-    const p=perfilPorCodigo.get(entes[i].code);
-    const row=p?.receitas?.find(r=>r[0]===anoRef);
-    if(row&&row[1]!=null&&row[2]!=null){
-     const v=milhoes(row[1]+row[2])*fator;
-     totBr+=v;
-     if(entes[i].code===municipio.codigo)recCid=v;
-    }
-   }
-  }else if(anoRef===2026){
-   for(let i=0;i<entes.length;i++){
-    if(entes[i].t!=='M')continue;
-    const p=perfilPorCodigo.get(entes[i].code);
-    const b=projecaoDe2026(c.tipoBase,p);
-    const v=(b.iss||0)+(b.icms||0);
-    totBr+=v;
-    if(entes[i].code===municipio.codigo)recCid=v;
-   }
-  }else{
-   const ibsArr=model.ibsPorAno?.get(anoRef);
-   if(!ibsArr)return {totBr:0,recCid:null};
-   const legado=transicao(anoRef).legado;
-   const fator=fatorMonetario(anoRef,c);
-   for(let i=0;i<entes.length;i++){
-    if(entes[i].t!=='M')continue;
-    const p=perfilPorCodigo.get(entes[i].code);
-    let v=ibsArr[i];
-    if(legado>0){
-     const {iss,icms}=projetaTributos(anoRef,legado,parametrosDaCidade(p,c),p);
-     v+=(iss+icms)*fator;
-    }
-    totBr+=v;
-    if(entes[i].code===municipio.codigo)recCid=v;
-   }
-  }
-  return {totBr,recCid};
+ const fatia=ano=>{
+  const {recMun,recBR}=totaisReceitaConsumo(model,ano);
+  return recMun!=null&&recBR>0?recMun/recBR:null;
  };
-
- if(cachePartNacionalProj.base28Total==null){
-  const b28=calcularTotaisAno(2028);
-  cachePartNacionalProj.base28Total=b28.totBr;
-  cachePartNacionalProj.base28Cidade=b28.recCid;
- }
- if(cachePartNacionalProj.porAno.has(y))return cachePartNacionalProj.porAno.get(y);
-
- const {totBr,recCid}=calcularTotaisAno(y);
- const shareBase28=(cachePartNacionalProj.base28Total>0&&Number.isFinite(cachePartNacionalProj.base28Cidade))
-  ?(cachePartNacionalProj.base28Cidade/cachePartNacionalProj.base28Total):null;
- const shareAno=(totBr>0&&Number.isFinite(recCid))?(recCid/totBr):null;
+ const shareBase28=fatia(2028),shareAno=fatia(y);
  const varPct=(shareBase28>0&&Number.isFinite(shareAno))?((shareAno-shareBase28)/shareBase28):null;
  const varPctStr=varPct==null?'—':((varPct>0.0005?'+':varPct<-0.0005?'−':'')+pct(Math.abs(varPct),1));
- const res={ano:y,shareAno,shareBase28,varPct,varPctStr};
- cachePartNacionalProj.porAno.set(y,res);
- return res;
+ return {ano:y,shareAno,shareBase28,varPct,varPctStr};
 }
 
+const _cacheDiagExec=new WeakMap();
 function calcularDiagnosticoExecutivo(inicioJanela,fimJanela){
  if(!model)return null;
  const ini=Math.max(2028,inicioJanela||2028);
  const fim=Math.max(2026,fimJanela||2033);
+ const _diagKey=ini+'|'+fim+'|'+hfProjState.escala;
+ let _mDiag=_cacheDiagExec.get(model);
+ if(_mDiag&&_mDiag.has(_diagKey))return _mDiag.get(_diagKey);
  const limiar=hfProjState.escala==='percapita'?0.5:0.05;
 
  // Comparação fixa de 2033 (último ano de referência "sem reforma" vs. 1º ano sem ISS/ICMS)
@@ -388,7 +404,7 @@ function calcularDiagnosticoExecutivo(inicioJanela,fimJanela){
  const partNac28Fmt=Number.isFinite(s28)?(nf(s28*100,3)+'% do país'):'—';
  const partNacFimFmt=Number.isFinite(sFim)?(nf(sFim*100,3)+'% do país'):'—';
 
- return {
+ const _resDiag={
   ini,fim,saldoAcum,saldoStr,
   com33,sem33,dif33,dif33Str,dif33Rotulo,sinal33,pct33,pct33Fmt,rec33Str,
   sem33Fmt,com33Fmt,ratioSem33,ratioCom33,
@@ -399,6 +415,9 @@ function calcularDiagnosticoExecutivo(inicioJanela,fimJanela){
   ehQueda,ehNeutro,amort33,somaSeguro,nomeCen,
   mancheteTexto,mancheteHtml,resumo1,resumo2,resumo3,paragrafo1,paragrafo2,paragrafo3,texto
  };
+ if(!_mDiag){_mDiag=new Map();_cacheDiagExec.set(model,_mDiag);}
+ _mDiag.set(_diagKey,_resDiag);
+ return _resDiag;
 }
 function calcularNarrativaComposicao(linha,itens,com){
  if(!linha)return '';
@@ -484,25 +503,25 @@ function criarGraficoReceita(){
  const camposGrafico=[...comReforma,...comparativas];
  const T_SER=window.HF_THEME?.series||{};
  const cores={
-  icms:T_SER.icms||'#C48B58',
-  iss:T_SER.iss||'#E6C280',
-  hist:T_SER.hist||'#008A5B',
-  ibsMunicipal:T_SER.ibsMunicipal||'#1D4ED8',
-  cotaEstadual:T_SER.cotaEstadual||'#0284C7',
-  pay:T_SER.pay||'#D94624',
-  bruto:T_SER.bruto||'#0C1530',
-  issIntegral:T_SER.issIntegral||'#D94624',
-  icmsIntegral:T_SER.icmsIntegral||'#0284C7',
-  somaSimulada:T_SER.somaSimulada||'#5E4B3C'
+  icms:T_SER.icms||'#8C5029',
+  iss:T_SER.iss||'#B3822F',
+  hist:T_SER.hist||'#465E7A',
+  ibsMunicipal:T_SER.ibsMunicipal||'#116358',
+  cotaEstadual:T_SER.cotaEstadual||'#3B749B',
+  pay:T_SER.pay||'#942A2A',
+  bruto:T_SER.bruto||'#0F2942',
+  issIntegral:T_SER.issIntegral||'#B3822F',
+  icmsIntegral:T_SER.icmsIntegral||'#8C5029',
+  somaSimulada:T_SER.somaSimulada||'#5E6E82'
  };
  const coresRotulo={
-  icms:'#C48B58',
-  iss:'#5E4B3C',
-  hist:'#008A5B',
+  icms:'#8C5029',
+  iss:'#5E6E82',
+  hist:'#2D7A5E',
   ibsMunicipal:'#1D4ED8',
-  cotaEstadual:'#0284C7',
-  pay:'#D94624',
-  somaSimulada:'#5E4B3C'
+  cotaEstadual:'#3B749B',
+  pay:'#942A2A',
+  somaSimulada:'#5E6E82'
  };
  const SERIES_SEM_REFORMA=new Set(['somaSimulada','issIntegral','icmsIntegral']);
  const CAMADAS_PILHA=['icms','iss','hist','ibsMunicipal','cotaEstadual','pay'];
@@ -559,29 +578,9 @@ function criarGraficoReceita(){
   if(SERIES_SEM_REFORMA.has(campo)&&linha.y>limiteSemReforma())return null;
   return converterValorMetrica(linha[campo],linha.y);
  };
- const esquerda=40,topo=16,fundo=262,altura=296;
- const margemDireita=()=>14;
- function medirFonteEixoIbsMunicipal(){
-  const refSvg=document.getElementById('ibsMunSvgVal');
-  if(!refSvg)return 9.5;
-  const rect=refSvg.getBoundingClientRect();
-  if(!(rect.width>80))return 9.5;
-  const vb=(refSvg.getAttribute('viewBox')||'').trim().split(/\s+/).map(Number);
-  const vbW=(vb.length===4&&vb[2]>0)?vb[2]:560;
-  let sample=refSvg.querySelector('text');
-  let temp=null;
-  if(!sample){
-   temp=document.createElementNS('http://www.w3.org/2000/svg','text');
-   temp.setAttribute('visibility','hidden');
-   temp.textContent='2033';
-   refSvg.appendChild(temp);
-   sample=temp;
-  }
-  const rawFs=parseFloat(getComputedStyle(sample).fontSize)||11;
-  if(temp)temp.remove();
-  const efetivo=rawFs*(rect.width/vbW);
-  return Math.max(8.2,Math.min(11,Number(efetivo.toFixed(2))));
- }
+ let esquerda=40;
+ const topo=16,fundo=262,altura=296;
+ const margemDireita=()=>18;
  const nomesDiretos={
   icms:'ICMS cota-parte',
   iss:'ISS',
@@ -612,7 +611,7 @@ function criarGraficoReceita(){
   ['ibsMunicipal','IBS Municipal'],['cotaEstadual','Cota-parte IBS Estadual'],['pay','Seguro-Receita']
  ];
  const dinheiro=valor=>formatarMoedaProj(valor,false);
- const corBrutoAtiva=()=>ultimoDiagnosticoProj?.ehQueda?'#D94624':'#008A5B';
+ const corBrutoAtiva=()=>ultimoDiagnosticoProj?.ehQueda?'#942A2A':'#2D7A5E';
 
  function atualizarResumo(linha){
   const com=converterValorMetrica(linha.bruto,linha.y),sem=converterValorMetrica(linha.somaSimulada,linha.y);
@@ -667,12 +666,12 @@ function criarGraficoReceita(){
    const d0=p0.b-p0.s,d1=p1.b-p1.s;
    const x0=x(p0.y),x1=x(p1.y),yb0=y(p0.b),ys0=y(p0.s),yb1=y(p1.b),ys1=y(p1.s);
    if((d0>=0&&d1>=0)||(d0<=0&&d1<=0)){
-    const cor=(d0+d1)<0?'#FCECE8':'#E2F5EE';
+    const cor=(d0+d1)<0?'#FBF1F1':'#EDF6F2';
     out.push('<polygon data-faixa="cenarios" points="'+x0.toFixed(1)+','+yb0.toFixed(1)+' '+x1.toFixed(1)+','+yb1.toFixed(1)+' '+x1.toFixed(1)+','+ys1.toFixed(1)+' '+x0.toFixed(1)+','+ys0.toFixed(1)+'" fill="'+cor+'" fill-opacity="0.72"/>');
    }else{
     const t=Math.abs(d0)/(Math.abs(d0)+Math.abs(d1));
     const xc=x0+t*(x1-x0),yc=yb0+t*(yb1-yb0);
-    const cor0=d0<0?'#FCECE8':'#E2F5EE',cor1=d1<0?'#FCECE8':'#E2F5EE';
+    const cor0=d0<0?'#FBF1F1':'#EDF6F2',cor1=d1<0?'#FBF1F1':'#EDF6F2';
     out.push('<polygon data-faixa="cenarios" points="'+x0.toFixed(1)+','+yb0.toFixed(1)+' '+xc.toFixed(1)+','+yc.toFixed(1)+' '+x0.toFixed(1)+','+ys0.toFixed(1)+'" fill="'+cor0+'" fill-opacity="0.72"/>');
     out.push('<polygon data-faixa="cenarios" points="'+xc.toFixed(1)+','+yc.toFixed(1)+' '+x1.toFixed(1)+','+yb1.toFixed(1)+' '+x1.toFixed(1)+','+ys1.toFixed(1)+'" fill="'+cor1+'" fill-opacity="0.72"/>');
    }
@@ -730,7 +729,7 @@ function criarGraficoReceita(){
   const valBrutoAtual=valorNoEixo(indice,'bruto');
   const seriesVisiveis=[];
   const adicionarItem=(campo,nome,ehCamada)=>{
-   const cor=campo==='bruto'?'#0C1530':campo==='somaSimulada'?'#5E4B3C':cores[campo];
+   const cor=campo==='bruto'?'#0F2942':campo==='somaSimulada'?'#5E6E82':cores[campo];
    const val=valorNoEixo(indice,campo);
    const valAnt=(SERIES_SEM_REFORMA.has(campo)&&anterior.y>limiteSemReforma())?null:converterValorMetrica(anterior[campo],anterior.y);
    const share=ehCamada&&Number.isFinite(valBrutoAtual)&&valBrutoAtual>0&&Number.isFinite(val)?val/valBrutoAtual:null;
@@ -755,21 +754,21 @@ function criarGraficoReceita(){
   const pos=x(ano);
   const circulos=[];
   if(visiveis.has('bruto')&&Number.isFinite(valBrutoAtual)){
-   circulos.push('<circle cx="'+pos+'" cy="'+y(valBrutoAtual)+'" r="4" fill="#0C1530" stroke="#FFFFFF" stroke-width="1.8"/>');
+   circulos.push('<circle cx="'+pos+'" cy="'+y(valBrutoAtual)+'" r="4" fill="#0F2942" stroke="#FFFFFF" stroke-width="1.8"/>');
   }else if(camadas.length){
    const pilhaCursor=calcularPilha(camadas);
    if(Number.isFinite(pilhaCursor.topoTotal[indice])){
-    circulos.push('<circle cx="'+pos+'" cy="'+y(pilhaCursor.topoTotal[indice])+'" r="4" fill="#0C1530" stroke="#FFFFFF" stroke-width="1.8"/>');
+    circulos.push('<circle cx="'+pos+'" cy="'+y(pilhaCursor.topoTotal[indice])+'" r="4" fill="#0F2942" stroke="#FFFFFF" stroke-width="1.8"/>');
    }
   }
   for(const [campo] of campos){
    if(!SERIES_SEM_REFORMA.has(campo))continue;
    const v=valorNoEixo(indice,campo);
    if(Number.isFinite(v)){
-    circulos.push('<circle cx="'+pos+'" cy="'+y(v)+'" r="3.8" fill="'+(campo==='somaSimulada'?'#5E4B3C':cores[campo])+'" stroke="#FFFFFF" stroke-width="1.6"/>');
+    circulos.push('<circle cx="'+pos+'" cy="'+y(v)+'" r="3.8" fill="'+(campo==='somaSimulada'?'#5E6E82':cores[campo])+'" stroke="#FFFFFF" stroke-width="1.6"/>');
    }
   }
-  cursor.innerHTML='<line x1="'+pos+'" x2="'+pos+'" y1="'+topo+'" y2="'+fundo+'" stroke="#0C1530" stroke-opacity="0.42" stroke-width="1.1" stroke-dasharray="3 3"/>'+circulos.join('');
+  cursor.innerHTML='<line x1="'+pos+'" x2="'+pos+'" y1="'+topo+'" y2="'+fundo+'" stroke="#0F2942" stroke-opacity="0.42" stroke-width="1.1" stroke-dasharray="3 3"/>'+circulos.join('');
  }
 
  function desenhar(){
@@ -782,13 +781,9 @@ function criarGraficoReceita(){
   const ini=serie[0].y,fimAno=serie.at(-1).y;
   ultimoDiagnosticoProj=calcularDiagnosticoExecutivo(Math.max(2028,ini),fimAno);
   svg.setAttribute('viewBox','0 0 '+largura+' '+altura);
-  const fsEixo=medirFonteEixoIbsMunicipal();
-  const fsSub=Math.max(7.6,Number((fsEixo*0.88).toFixed(2)));
-  svg.style.setProperty('--hf-axis-fs',fsEixo+'px');
-  svg.style.setProperty('--hf-axis-sub-fs',fsSub+'px');
   const campos=camposGrafico.filter(([campo])=>visiveis.has(campo));
   if(!campos.length){
-   svg.innerHTML='<text x="50%" y="50%" text-anchor="middle" fill="#5E4B3C">Selecione uma receita para exibir a série.</text>';
+   svg.innerHTML='<text x="50%" y="50%" text-anchor="middle" fill="#5E6E82">Selecione uma receita para exibir a série.</text>';
    mostrarAno(ano);
    return;
   }
@@ -804,6 +799,15 @@ function criarGraficoReceita(){
   const escalaY=([1,2,2.5,5,10].find(n=>n*ordem>=passoBruto)??10)*ordem;
   minimoY=Math.floor(minimo/escalaY)*escalaY;
   maximoY=Math.max(minimoY+escalaY,Math.ceil(maximo/escalaY)*escalaY);
+  // Reservar a margem para o maior rótulo sem reduzir a fonte do eixo.
+  const marcasY=[];
+  esquerda=40;
+  for(let marca=Math.round(minimoY/escalaY);marca<=Math.round(maximoY/escalaY);marca++){
+   const v=marca*escalaY;
+   const rotulo=nf(v,Number.isInteger(v)?0:Math.min(6,Math.max(1,1-Math.floor(Math.log10(escalaY)))));
+   esquerda=Math.max(esquerda,rotulo.length*8+8);
+   marcasY.push({v,rotulo});
+  }
   const primeiro=serie[0].y,ultimo=serie.at(-1).y;
   const ultimoReal=serie.filter(z=>z.situacao!=='Projetado').at(-1)?.y??primeiro-1;
   const divisao=Math.max(esquerda,Math.min(x(ultimo),x(ultimoReal+.5))),fim=x(ultimo);
@@ -829,22 +833,21 @@ function criarGraficoReceita(){
   // Fundo 100% branco com divisória vertical sutil entre realizado e projeção
   if(ultimoReal>=primeiro&&divisao>esquerda+2){
    partes.push(
-    '<line x1="'+divisao.toFixed(1)+'" x2="'+divisao.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#0C1530" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="3 3"/>'
+    '<line x1="'+divisao.toFixed(1)+'" x2="'+divisao.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#0F2942" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="3 3"/>'
    );
    if(divisao-esquerda>=50){
-    partes.push('<text class="hf-ed-axis-tag" x="'+(esquerda+6)+'" y="'+(topo+10)+'" font-family="Raleway, sans-serif" font-size="8.5" font-weight="700" letter-spacing="0.06em" fill="#5E4B3C">REALIZADO</text>');
+    partes.push('<text class="hf-ed-axis-tag" x="'+(esquerda+6)+'" y="'+(topo+10)+'" font-size="8.5" font-weight="700" letter-spacing="0.06em" fill="#5E6E82">REALIZADO</text>');
    }
    if(fim-divisao>=60){
-    partes.push('<text class="hf-ed-axis-tag" x="'+(divisao+6).toFixed(1)+'" y="'+(topo+10)+'" font-family="Raleway, sans-serif" font-size="8.5" font-weight="700" letter-spacing="0.06em" fill="#008A5B">PROJEÇÃO</text>');
+    partes.push('<text class="hf-ed-axis-tag" x="'+(divisao+6).toFixed(1)+'" y="'+(topo+10)+'" font-size="8.5" font-weight="700" letter-spacing="0.06em" fill="#116358">PROJEÇÃO</text>');
    }
   }
-  // Grade horizontal minimalista (@editorial_fiscal) · fonte dos eixos igual ao gráfico Crescimento Real Anual
-  for(let marca=Math.round(minimoY/escalaY);marca<=Math.round(maximoY/escalaY);marca++){
-   const v=marca*escalaY,pos=y(v);
-   const ehBase=marca===Math.round(minimoY/escalaY);
+  // Grade horizontal
+  for(const {v,rotulo} of marcasY){
+   const pos=y(v),ehBase=v===minimoY;
    partes.push(
-    '<line x1="'+esquerda+'" x2="'+fim+'" y1="'+pos.toFixed(1)+'" y2="'+pos.toFixed(1)+'" stroke="'+(ehBase?'#0C1530':'#E3D5BE')+'" stroke-opacity="'+(ehBase?'0.32':'0.75')+'" stroke-width="'+(ehBase?'1.2':'0.9')+'"'+(ehBase?'':' stroke-dasharray="2 3"')+'/>',
-    '<text class="hf-ed-axis-tick" style="font-size:'+fsEixo+'px" x="'+(esquerda-6)+'" y="'+(pos+3.2).toFixed(1)+'" text-anchor="end" font-family="Inter, sans-serif" font-size="'+fsEixo+'" font-weight="400" fill="#5E4B3C">'+nf(v,Number.isInteger(v)?0:Math.min(6,Math.max(1,1-Math.floor(Math.log10(escalaY)))))+'</text>'
+    '<line x1="'+esquerda+'" x2="'+fim+'" y1="'+pos.toFixed(1)+'" y2="'+pos.toFixed(1)+'" stroke="'+(ehBase?'#0F2942':'#DCE4EB')+'" stroke-opacity="'+(ehBase?'0.32':'0.75')+'" stroke-width="'+(ehBase?'1.2':'0.9')+'"'+(ehBase?'':' stroke-dasharray="2 3"')+'/>',
+    '<text data-hf-axis="y" class="hf-ed-axis-tick" x="'+(esquerda-6)+'" y="'+(pos+3.5).toFixed(1)+'" text-anchor="end" font-size="10" font-weight="400" fill="#5E6E82">'+rotulo+'</text>'
    );
   }
 
@@ -893,7 +896,7 @@ function criarGraficoReceita(){
    if(m.y<=primeiro||m.y>ultimo||m.y===2096)continue;
    const mx=x(m.y);
    const eh33=m.y===2033;
-   partes.push('<line data-marco="'+m.y+'" x1="'+mx.toFixed(1)+'" x2="'+mx.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#0C1530" stroke-opacity="'+(eh33?'0.34':'0.16')+'" stroke-width="'+(eh33?'1.2':'0.95')+'" stroke-dasharray="3 3"/>');
+   partes.push('<line data-marco="'+m.y+'" x1="'+mx.toFixed(1)+'" x2="'+mx.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#0F2942" stroke-opacity="'+(eh33?'0.34':'0.16')+'" stroke-width="'+(eh33?'1.2':'0.95')+'" stroke-dasharray="3 3"/>');
    const espacoMin=largura<480?56:68;
    if(mx-ultimoMarcoX>=espacoMin||eh33){
     if(eh33&&marcosVisiveis.length&&mx-marcosVisiveis.at(-1).mx<espacoMin){
@@ -904,19 +907,19 @@ function criarGraficoReceita(){
    }
   }
 
-  // Eixo X editorial limpo (fonte alinhada ao gráfico Previsão do IBS Municipal)
+  // Eixo X. As siglas identificam os marcos regulatórios, separados dos anos.
   if(ultimo<=2033&&marcosVisiveis.length){
    const ancoras=[{y:primeiro,sigla:''}];
-   if(primeiro<=2020&&marcosVisiveis[0].y>=2027&&(x(2023)-x(primeiro)>=40)&&(x(marcosVisiveis[0].y)-x(2023)>=44)){
+   if(primeiro<=2020&&marcosVisiveis[0].y>=2027&&(x(2023)-x(primeiro)>=52)&&(x(marcosVisiveis[0].y)-x(2023)>=44)){
     ancoras.push({y:2023,sigla:''});
    }
    ancoras.push(...marcosVisiveis);
    for(const a of ancoras){
     const ax=x(a.y);
     const anchor=fim-ax<24?'end':ax-esquerda<16?'start':'middle';
-    partes.push('<text class="hf-ed-axis-tick" style="font-size:'+fsEixo+'px" x="'+ax.toFixed(1)+'" y="'+(fundo+14)+'" text-anchor="'+anchor+'" font-family="Inter, sans-serif" font-size="'+fsEixo+'" font-weight="'+(a.sigla?'600':'400')+'" fill="'+(a.sigla?'#0C1530':'#5E4B3C')+'">'+a.y+'</text>');
+    partes.push('<text data-hf-axis="x" class="hf-ed-axis-tick" x="'+ax.toFixed(1)+'" y="'+(fundo+14)+'" text-anchor="'+anchor+'" font-size="10" font-weight="400" fill="'+(a.sigla?'#0F2942':'#5E6E82')+'">'+a.y+'</text>');
     if(a.sigla){
-     partes.push('<text class="hf-ed-axis-sub" style="font-size:'+fsSub+'px" x="'+ax.toFixed(1)+'" y="'+(fundo+26)+'" text-anchor="'+anchor+'" font-family="Inter, sans-serif" font-size="'+fsSub+'" font-weight="400" fill="#5E4B3C">'+a.sigla+'</text>');
+     partes.push('<text class="hf-ed-axis-sub" x="'+ax.toFixed(1)+'" y="'+(fundo+26)+'" text-anchor="'+anchor+'" font-size="10" font-weight="400" fill="#5E6E82">'+a.sigla+'</text>');
     }
    }
   }else{
@@ -926,11 +929,11 @@ function criarGraficoReceita(){
    for(let a=Math.ceil((primeiro+1)/intervalo)*intervalo;a<ultimo;a+=intervalo)if(x(a)-esquerda>=38&&fim-x(a)>=espaco)marcas.push(a);
    marcas.push(ultimo);
    for(const a of marcas){
-    partes.push('<text class="hf-ed-axis-tick" style="font-size:'+fsEixo+'px" x="'+x(a).toFixed(1)+'" y="'+(fundo+14)+'" text-anchor="middle" font-family="Inter, sans-serif" font-size="'+fsEixo+'" fill="'+(a===ultimo?'#0C1530':'#5E4B3C')+'" font-weight="'+(a===ultimo?'600':'400')+'">'+a+'</text>');
+    partes.push('<text data-hf-axis="x" class="hf-ed-axis-tick" x="'+x(a).toFixed(1)+'" y="'+(fundo+14)+'" text-anchor="middle" font-size="10" font-weight="400" fill="'+(a===ultimo?'#0F2942':'#5E6E82')+'">'+a+'</text>');
    }
    for(const m of marcosVisiveis){
     const anchor=fim-m.mx<34?'end':(m.mx-esquerda<34?'start':'middle');
-    partes.push('<text class="hf-ed-axis-sub" style="font-size:'+fsSub+'px" x="'+m.mx.toFixed(1)+'" y="'+(topo-5)+'" text-anchor="'+anchor+'" font-family="Inter, sans-serif" font-size="'+fsSub+'" font-weight="600" fill="'+(m.y===2033?'#0C1530':'#5E4B3C')+'">'+m.y+' · '+m.sigla+'</text>');
+    partes.push('<text class="hf-ed-axis-sub" x="'+m.mx.toFixed(1)+'" y="'+(topo-5)+'" text-anchor="'+anchor+'" font-size="10" font-weight="600" fill="'+(m.y===2033?'#0F2942':'#5E6E82')+'">'+m.y+' · '+m.sigla+'</text>');
    }
   }
 
@@ -951,10 +954,10 @@ function criarGraficoReceita(){
     const caminho=pontos.join(' ');
     if(campo==='somaSimulada'){
      partes.push('<path d="'+caminho+'" fill="none" stroke="#FFFFFF" stroke-opacity="0.90" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>');
-     partes.push('<path data-serie="'+campo+'" d="'+caminho+'" fill="none" stroke="#5E4B3C" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 3.5"/>');
+     partes.push('<path data-serie="'+campo+'" d="'+caminho+'" fill="none" stroke="#5E6E82" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 3.5"/>');
     }else if(campo==='bruto'){
      const dashProj=projecao?' stroke-dasharray="6 3.5"':'';
-     partes.push('<path data-serie="'+campo+'" d="'+caminho+'" fill="none" stroke="#0C1530" stroke-opacity="'+(projecao?'0.92':'0.96')+'" stroke-width="'+(projecao?'2.0':'2.1')+'" stroke-linejoin="round" stroke-linecap="round"'+dashProj+'/>');
+     partes.push('<path data-serie="'+campo+'" d="'+caminho+'" fill="none" stroke="#0F2942" stroke-opacity="'+(projecao?'0.92':'0.96')+'" stroke-width="'+(projecao?'2.0':'2.1')+'" stroke-linejoin="round" stroke-linecap="round"'+dashProj+'/>');
     }else{
      const estilo=(projecao||campo.endsWith('Integral'))?'stroke-dasharray="3 3.5" stroke-linecap="round"':'';
      partes.push('<path data-serie="'+campo+'" d="'+caminho+'" fill="none" stroke="'+cores[campo]+'" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" '+estilo+'/>');
@@ -970,13 +973,13 @@ function criarGraficoReceita(){
   if(visiveis.has('bruto')){
    const vbFim=valorNoEixo(ultimoIdx,'bruto');
    if(Number.isFinite(vbFim)){
-    partes.push('<circle cx="'+fim.toFixed(1)+'" cy="'+y(vbFim).toFixed(1)+'" r="3.8" fill="#0C1530" stroke="#FFFFFF" stroke-width="1.6"/>');
+    partes.push('<circle cx="'+fim.toFixed(1)+'" cy="'+y(vbFim).toFixed(1)+'" r="3.8" fill="#0F2942" stroke="#FFFFFF" stroke-width="1.6"/>');
    }
   }
   if(visiveis.has('somaSimulada')&&idxSemFim>=0){
    const vsFim=valorNoEixo(idxSemFim,'somaSimulada');
    if(Number.isFinite(vsFim)){
-    partes.push('<circle cx="'+x(anoSemAlvo).toFixed(1)+'" cy="'+y(vsFim).toFixed(1)+'" r="3.6" fill="#5E4B3C" stroke="#FFFFFF" stroke-width="1.6"/>');
+    partes.push('<circle cx="'+x(anoSemAlvo).toFixed(1)+'" cy="'+y(vsFim).toFixed(1)+'" r="3.6" fill="#5E6E82" stroke="#FFFFFF" stroke-width="1.6"/>');
    }
   }
 
@@ -1007,7 +1010,11 @@ function criarGraficoReceita(){
   e.preventDefault();
   mostrarAno(Math.max(serie[0].y,Math.min(serie.at(-1).y,ano+(e.key==='ArrowLeft'?-1:1))));
  };
- if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(svg.clientWidth!==largura)desenhar()}).observe(svg);
+ if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
+  if(svg.clientWidth!==largura)requestAnimationFrame(()=>{
+   if(svg.clientWidth>0&&svg.clientWidth!==largura)desenhar();
+  });
+ }).observe(svg);
  else window.addEventListener('resize',desenhar);
  function normalizarAnoHorizonte(modo){
   const m=String(modo??'2033');
@@ -1042,17 +1049,23 @@ function criarGraficoReceita(){
  window.hfProjApi={
   setCategoria(cat,opts={}){
    if(cat!=='base'&&cat!=='projetado')return;
-   const mudou=hfProjState.categoria!==cat;
+   const anterior=hfProjState.categoria;
+   const mudou=anterior!==cat;
    if(!mudou&&!opts.force)return;
    hfProjState.categoria=cat;
    hfProjState.metricaProjetado=hfProjState.metrica;
    el('modoValores').value=hfProjState.modoValor==='nominal'?'nominal':'real';
    if(mudou){
-    redraw();
+    if(!redraw()){
+     hfProjState.categoria=anterior;
+     return;
+    }
    }else{
-    atualizarGraficoReceita();
-    if(typeof comparador!=='undefined')comparador.atualizar();
     if(typeof hfFlow!=='undefined')hfFlow.invalidarEAtualizarVisiveis();
+    else{
+     atualizarGraficoReceita();
+     if(typeof comparador!=='undefined')comparador.atualizar();
+    }
    }
   },
   setHorizonte(modo){
@@ -1138,12 +1151,12 @@ function criarGraficoReceita(){
    // 1) Retenção do custeio do CGIBS sobre as parcelas de IBS;
    // 2) Retenção de 20% do FUNDEB sobre o valor entregue após o CGIBS (ICMS, Cota IBS Est. e fração ICMS histórico do Fundo/Seguro).
    const componentesSankey=[
-    {id:'icms',pilar:'origem',nome:'Cota-parte ICMS'+sufLegado,nomeCurto:'Cota-parte ICMS',cor:'#C48B58',val:vIcms},
-    {id:'iss',pilar:'origem',nome:'ISS'+sufLegado,nomeCurto:'ISS',cor:'#E6C280',val:vIss},
-    {id:'hist',pilar:'transicao',nome:'Fundo de Transição',nomeCurto:'Fundo de Transição',cor:'#008A5B',val:vHist},
-    {id:'pay',pilar:'transicao',nome:'Seguro-Receita',nomeCurto:'Seguro-Receita',cor:'#D94624',val:vPay},
-    {id:'ibsMunicipal',pilar:'destino',nome:'IBS Municipal',nomeCurto:'IBS Municipal',cor:'#1D4ED8',val:vIbsMun},
-    {id:'cotaEstadual',pilar:'destino',nome:'Cota-parte IBS Est.',nomeCurto:'Cota-parte IBS Est.',cor:'#0284C7',val:vIbsEst}
+    {id:'icms',pilar:'origem',nome:'Cota-parte ICMS'+sufLegado,nomeCurto:'Cota-parte ICMS',cor:'#8C5029',val:vIcms},
+    {id:'iss',pilar:'origem',nome:'ISS'+sufLegado,nomeCurto:'ISS',cor:'#B3822F',val:vIss},
+    {id:'hist',pilar:'transicao',nome:'Fundo de Transição',nomeCurto:'Fundo de Transição',cor:'#465E7A',val:vHist},
+    {id:'pay',pilar:'transicao',nome:'Seguro-Receita',nomeCurto:'Seguro-Receita',cor:'#942A2A',val:vPay},
+    {id:'ibsMunicipal',pilar:'destino',nome:'IBS Municipal',nomeCurto:'IBS Municipal',cor:'#116358',val:vIbsMun},
+    {id:'cotaEstadual',pilar:'destino',nome:'Cota-parte IBS Est.',nomeCurto:'Cota-parte IBS Est.',cor:'#3B749B',val:vIbsEst}
    ].map(comp=>{
     const fCusteio=(['hist','pay','ibsMunicipal','cotaEstadual'].includes(comp.id)&&ibsSoma>0)
      ?Math.min(comp.val,custeioAno*(brutoMap[comp.id]/ibsSoma))
@@ -1171,15 +1184,15 @@ function criarGraficoReceita(){
    const custeioFinal=componentesSankey.reduce((s,c)=>s+c.destinos.custeio,0);
 
    const pilaresSankey=[
-    {id:'origem',nome:'Tributos em Extinção',sub:'Origem',cor:'#C48B58',val:vIcms+vIss},
-    {id:'transicao',nome:'Amortecedores',sub:'Transição',cor:'#008A5B',val:vHist+vPay},
-    {id:'destino',nome:'Novo Sistema',sub:'Destino',cor:'#1D4ED8',val:vIbsMun+vIbsEst}
+    {id:'origem',nome:'Tributos em Extinção',sub:'Origem',cor:'#8C5029',val:vIcms+vIss},
+    {id:'transicao',nome:'Amortecedores',sub:'Transição',cor:'#465E7A',val:vHist+vPay},
+    {id:'destino',nome:'Novo Sistema',sub:'Destino',cor:'#116358',val:vIbsMun+vIbsEst}
    ].map(p=>({...p,valFmt:dinheiro(p.val),share:totalSankey>0?p.val/totalSankey:0}));
 
    const destinosSankey=[
-    {id:'liquido',nome:'Receita Líquida',sub:'Municipal',cor:'#008A5B',val:liquidoAno},
-    {id:'fundeb',nome:'Retenção FUNDEB',sub:'20% sobre a fração vinculada ao ICMS histórico',cor:'#D97706',val:fundebFinal},
-    {id:'custeio',nome:'Custeio CGIBS',sub:'Admin. IBS',cor:'#5E4B3C',val:custeioFinal}
+    {id:'liquido',nome:'Receita Líquida',sub:'Municipal',cor:'#2D7A5E',val:liquidoAno},
+    {id:'fundeb',nome:'Retenção FUNDEB',sub:'20% sobre a fração vinculada ao ICMS histórico',cor:'#A66B1E',val:fundebFinal},
+    {id:'custeio',nome:'Custeio CGIBS',sub:'Admin. IBS',cor:'#5E6E82',val:custeioFinal}
    ].map(d=>({...d,valFmt:dinheiro(d.val),share:totalSankey>0?d.val/totalSankey:0}));
 
    const ehBase=model?.cenario?.categoria==='base';
@@ -1234,12 +1247,12 @@ function criarGraficoReceita(){
    const taxaCgibsLeg=ySk>=2027?((Number.isFinite(linha.taxaCGIBS)?linha.taxaCGIBS:percentualCusteio(ySk))/100):0;
    const fmtPctLegal=v=>nf(v,1)+'%';
    const compsLegalRaw=[
-    {id:'icms',pilar:'origem',nome:'Cota-parte ICMS'+sufLegado,nomeCurto:'Cota-parte ICMS',cor:'#C48B58',val:pOrigLeg*sIcmsOrig},
-    {id:'iss',pilar:'origem',nome:'ISS'+sufLegado,nomeCurto:'ISS',cor:'#E6C280',val:pOrigLeg*sIssOrig},
-    {id:'hist',pilar:'transicao',nome:'Fundo de Transição',nomeCurto:'Fundo de Transição',cor:'#008A5B',val:pHistLeg},
-    {id:'pay',pilar:'transicao',nome:'Reserva Seguro-Receita',nomeCurto:'Reserva Seguro-Receita',cor:'#D94624',val:pPayLeg},
-    {id:'ibsMunicipal',pilar:'destino',nome:'IBS Municipal',nomeCurto:'IBS Municipal',cor:'#1D4ED8',val:pDestLeg*sIbsMunDest},
-    {id:'cotaEstadual',pilar:'destino',nome:'Cota-parte IBS Est.',nomeCurto:'Cota-parte IBS Est.',cor:'#0284C7',val:pDestLeg*sCotaEstDest}
+    {id:'icms',pilar:'origem',nome:'Cota-parte ICMS'+sufLegado,nomeCurto:'Cota-parte ICMS',cor:'#8C5029',val:pOrigLeg*sIcmsOrig},
+    {id:'iss',pilar:'origem',nome:'ISS'+sufLegado,nomeCurto:'ISS',cor:'#B3822F',val:pOrigLeg*sIssOrig},
+    {id:'hist',pilar:'transicao',nome:'Fundo de Transição',nomeCurto:'Fundo de Transição',cor:'#465E7A',val:pHistLeg},
+    {id:'pay',pilar:'transicao',nome:'Reserva Seguro-Receita',nomeCurto:'Reserva Seguro-Receita',cor:'#942A2A',val:pPayLeg},
+    {id:'ibsMunicipal',pilar:'destino',nome:'IBS Municipal',nomeCurto:'IBS Municipal',cor:'#116358',val:pDestLeg*sIbsMunDest},
+    {id:'cotaEstadual',pilar:'destino',nome:'Cota-parte IBS Est.',nomeCurto:'Cota-parte IBS Est.',cor:'#3B749B',val:pDestLeg*sCotaEstDest}
    ];
    const componentesSankeyLegal=compsLegalRaw.map(comp=>{
     const ehIbs=['hist','pay','ibsMunicipal','cotaEstadual'].includes(comp.id);
@@ -1260,14 +1273,14 @@ function criarGraficoReceita(){
    const fundebLeg=componentesSankeyLegal.reduce((s,c)=>s+c.destinos.fundeb,0);
    const custeioLeg=componentesSankeyLegal.reduce((s,c)=>s+c.destinos.custeio,0);
    const pilaresSankeyLegal=[
-    {id:'origem',nome:'Tributos em Extinção',sub:'Origem',cor:'#C48B58',val:pOrigLeg},
-    {id:'transicao',nome:'Amortecedores',sub:'Transição',cor:'#008A5B',val:pHistLeg+pPayLeg},
-    {id:'destino',nome:'Novo Sistema',sub:'Destino',cor:'#1D4ED8',val:pDestLeg}
+    {id:'origem',nome:'Tributos em Extinção',sub:'Origem',cor:'#8C5029',val:pOrigLeg},
+    {id:'transicao',nome:'Amortecedores',sub:'Transição',cor:'#465E7A',val:pHistLeg+pPayLeg},
+    {id:'destino',nome:'Novo Sistema',sub:'Destino',cor:'#116358',val:pDestLeg}
    ].map(p=>({...p,valFmt:fmtPctLegal(p.val),share:p.val/100}));
    const destinosSankeyLegal=[
-    {id:'liquido',nome:'Receita Líquida',sub:'Municipal',cor:'#008A5B',val:liqLeg},
-    {id:'fundeb',nome:'Retenção FUNDEB',sub:'20% sobre a fração vinculada ao ICMS histórico',cor:'#D97706',val:fundebLeg},
-    {id:'custeio',nome:'Custeio CGIBS',sub:'Admin. IBS',cor:'#5E4B3C',val:custeioLeg}
+    {id:'liquido',nome:'Receita Líquida',sub:'Municipal',cor:'#2D7A5E',val:liqLeg},
+    {id:'fundeb',nome:'Retenção FUNDEB',sub:'20% sobre a fração vinculada ao ICMS histórico',cor:'#A66B1E',val:fundebLeg},
+    {id:'custeio',nome:'Custeio CGIBS',sub:'Admin. IBS',cor:'#5E6E82',val:custeioLeg}
    ].map(d=>({...d,valFmt:fmtPctLegal(d.val),share:d.val/100}));
 
    return {
@@ -1343,6 +1356,75 @@ function criarGraficoReceita(){
    atualizarTabelaAnual();
   },
   aplicarPremissas:()=>{if(_rafRedraw){cancelAnimationFrame(_rafRedraw);_rafRedraw=0;}return Boolean(redraw());},
+  selecionarMunicipio(codigo){
+   const cidade=perfilPorCodigo.get(codigo);
+   if(!cidade||!hfPodeVerAba('diagnosticoMunicipal'))return false;
+   if(cidade.codigo!==municipio.codigo){
+    seletorUF.value=cidade.uf;
+    listarMunicipios(cidade.uf,cidade.codigo);
+    seletorMunicipio.onchange();
+   }
+   return this.codigoMunicipioAtivo()===codigo;
+  },
+  codigoMunicipioAtivo(){
+   return municipio.codigo===model?.city?.code && municipio.codigo===Number(el('municipioConsulta').value)
+    ? municipio.codigo : null;
+  },
+  lerPremissasTrilha(){
+   const opcoes=['modoValores','modoPopulacao','modoCrescimentoNacional','baseDestino'];
+   return {
+    categoria:hfProjState.categoria,
+    ...Object.fromEntries(opcoes.map(id=>[id,el(id).value])),
+    // null conserva a referência calculada com precisão integral, inclusive após uma nova carga.
+    parametros:Object.fromEntries(camposCenario.map(c=>[c.dataset.param,c.value===c.defaultValue?null:c.value.trim()]))
+   };
+  },
+  premissasTrilhaValidas(p){
+   if(!['base','projetado'].includes(p?.categoria)||!p.parametros||typeof p.parametros!=='object')return false;
+   for(const id of ['modoValores','modoPopulacao','modoCrescimentoNacional','baseDestino']){
+    if(!Array.from(el(id).options).some(op=>op.value===p[id]))return false;
+   }
+   if(p.baseDestino==='consumo'&&!temPesosConsumo())return false;
+   for(const c of camposCenario){
+    const chave=c.dataset.param,valor=p.parametros[chave];
+    if(valor===null)continue;
+    if(typeof valor!=='string'||valor.length>64||(c.disabled&&c.dataset.taxaPadrao!==undefined))return false;
+    const n=numeroDoCampo({value:valor,dataset:c.dataset,defaultValue:c.defaultValue});
+    if(!Number.isFinite(n)||n<Number(c.dataset.min))return false;
+    if(chave==='participacao'){
+     const peso=pesoMunicipalPlanilha(p.baseDestino);
+     if(n>(peso>0?Math.floor(1000/peso)/10:100))return false;
+    }
+   }
+   return true;
+  },
+  restaurarPremissasTrilha(p){
+   if(!this.premissasTrilhaValidas(p))return false;
+   const anterior=this.lerPremissasTrilha(),modeloAnterior=model;
+   const preencher=valores=>{
+    for(const c of camposCenario)c.value=valores.parametros[c.dataset.param]??c.defaultValue;
+    for(const id of ['modoValores','modoPopulacao','modoCrescimentoNacional','baseDestino'])el(id).value=valores[id];
+    hfProjState.categoria=valores.categoria;
+    hfProjState.baseDestino=valores.baseDestino;
+    hfProjState.modoValor=valores.modoValores;
+    hfProjState.metricaProjetado=hfProjState.metrica=hfProjState.escala==='percapita'?'percapita':valores.modoValores;
+    atualizarUiBaseDestino();
+   };
+   let ok=false;
+   try{
+    preencher(p);
+    ok=this.aplicarPremissas();
+   }finally{
+    if(!ok){
+     preencher(anterior);
+     this.aplicarPremissas();
+    }
+   }
+   // Se somente as taxas fiscais mudaram, o motor do IBS pode reutilizar a projeção.
+   if(ok&&modeloAnterior===model)window.hfFlow?.invalidarEAtualizarVisiveis();
+   window.hfSyncPremissasUi?.();
+   return ok;
+  },
   redesenhar:()=>desenhar(),
   atualizarComparador:()=>{if(typeof comparador!=='undefined'&&el('projecao')&&!el('projecao').hidden)comparador.atualizar();},
   sincronizarUiDestino(){
@@ -1409,28 +1491,83 @@ function unidadeDaSerie(cenario){
 function unidadePrecos(cenario){
  return unidadeDaSerie(cenario);
 }
-function atualizarMemoria(cenario){
+let _metodoModelRenderizado=null,_tabelaAnualModelRenderizado=null,_filaModelRenderizado=null;
+function atualizarControlesPremissasCenario(cenario){
  const ehBase=cenario?.categoria==='base';
  const real=cenario.modo==='real';
  el('param-ipca').disabled=real||ehBase;
  for(const botao of document.querySelectorAll('button[data-campo="ipca"]'))botao.disabled=real||ehBase;
+ const modoCresc=cenario.modoCrescimento||'constante';
+ if(el('modoCrescimentoNacional'))el('modoCrescimentoNacional').disabled=ehBase;
+ const ajudaCresc=el('ajuda-crescimento-nacional');
+ if(ajudaCresc){
+  if(ehBase||modoCresc==='constante'){
+   ajudaCresc.textContent='';
+  }else{
+   ajudaCresc.textContent='Crescimento real da receita nacional de '+nf(taxaRealNacional(2050,cenario),2)+'% em 2050 e '+nf(taxaRealNacional(2070,cenario),2)+'% em 2070.';
+  }
+ }
  for(const item of document.querySelectorAll('[data-precos]'))item.textContent=ehBase?(real?'a preços constantes de dezembro de 2026 (Cenário Base · inflação futura 0%)':'em valores nominais de 2019 a 2026 e base fixa de 2026 após (Cenário Base · inflação futura 0%)'):real?'a preços de dezembro de 2026':'em valores nominais';
  for(const item of document.querySelectorAll('[data-unidade]'))item.textContent=unidadeDaSerie(cenario);
+}
+function atualizarTabelasMetodoSobDemanda(){
+ if(!model||_metodoModelRenderizado===model)return;
+ _metodoModelRenderizado=model;
+ atualizarMemoria(model.cenario);
+ atualizarBaseMunicipal(model.cenario);
+ el('pesoRows').innerHTML=Array.from(populacaoAnual,([ano,p])=>
+  linhaAjustavel('populacao-anual',[
+   ano,nf(p.popSC,0),p.taxaSC==null?'—':pct(p.taxaSC),nf(p.popItajai,0),
+   p.taxaItajai==null?'—':pct(p.taxaItajai),pct(p.popItajai/p.popSC,4)
+  ])
+ ).join('');
+ el('metodoConferencia').innerHTML=model.annual.filter(z=>(z.y>=2027&&z.y<=2034)||z.y===2040||z.y===2077||z.y===2078||z.y===2080||z.y===ultimoAnoSeguro||z.y===ultimoAnoSeguro+1||z.y===anoFinal).map(z=>
+  linhaAjustavel('conferencia-anual',[z.y,z.anoBaseRateio,pct(z.pesoAplicado,4),nf(z.hist),nf(z.ibsMunicipal),nf(z.cotaEstadual),nf(z.pay),nf(z.bruto)])
+ ).join('');
+ const ultimo=model.years.at(-1);
+ el('conferenciaCotaFinal').textContent='Em '+ultimo.y+', 25% da base estadual estimada de R$ '+nf(ultimo.baseEstadualRateio)+' milhões destinam R$ '+nf(ultimo.totalCotasSC)+' milhões aos municípios. Com IPM-IBS projetado de '+pct(ultimo.ipmIBS,6)+', a cota-parte de ' + municipio.nome + ' é de R$ '+nf(ultimo.cotaEstadual)+' milhões.';
+ el('nacRows').innerHTML=model.annual.filter(z=>z.y>=2027).map(z=>linhaAjustavel('seguro-nacional',[z.y,pct(z.h),pct(z.f),pct(z.fracaoDestino),nf(z.fund/1000),z.corteDezembro==null?'—':pct(z.corteDezembro,4),z.nm,z.n-z.nm,pct(z.share)])).join('');
+ el('coeficienteFundoExibido').textContent=pct(model.histCoef,10);
+ const labels=['ISS, incluindo o DF','Cota-parte do ICMS dos municípios','ICMS dos estados após as transferências, incluindo o DF'];
+ el('ipca2027').textContent=model.baseRef.totais.map((v,i)=>labels[i]+': R$ '+nf(v)+' milhões').join(' · ')+'. Total de 2026: R$ '+nf(model.baseRef.nacional)+' milhões.';
+ const cortesNac=resumoCortesNacional2026();
+ const mesesOrdenados=Array.from(cortesNac.porMes.keys()).sort((a,b)=>b-a);
+ const detalheCortes=mesesOrdenados.length
+  ?(' Cortes mais recentes da MSC: '+mesesOrdenados.slice(0,3).map(m=>{
+     const [cIss,cCota,cEst]=cortesNac.porMes.get(m);
+     return nomeMesComp(m)+' (ISS '+nf(cIss,0)+', cota ICMS '+nf(cCota,0)+', ICMS estadual '+nf(cEst,0)+')';
+    }).join('; ')+'.')
+  :'';
+ el('coberturaNacional').textContent='Cobertura com pares comparáveis 2025/2026 (MSC/SICONFI): ISS '+nf(cortesNac.cobertura[0],0)+'/5.570, cota-parte '+nf(cortesNac.cobertura[1],0)+'/5.569 e ICMS líquido '+nf(cortesNac.cobertura[2],0)+'/27.'+detalheCortes+' A cobertura dos acumulados precede a validação municipal. Consulte a validação das receitas para identificar as rubricas estimadas por crescimento nominal de 7% ou por anualização do acumulado de 2026.'+(nacional2026.ufsSemICMS?.length?' UFs sem comparação válida de ICMS líquido: '+nacional2026.ufsSemICMS.join(', ')+'.':'');
+ resumoExercicio();
+}
+function garantirTabelaAnualPronta(){
+ if(!model||_tabelaAnualModelRenderizado===model)return;
+ _tabelaAnualModelRenderizado=model;
+ atualizarTabelaAnual();
+}
+window.hfGarantirTabelaAnual=garantirTabelaAnualPronta;
+function atualizarMemoria(cenario){
+ const ehBase=cenario?.categoria==='base';
+ const real=cenario.modo==='real';
+ atualizarControlesPremissasCenario(cenario);
  
- el('memoriaIPCA').innerHTML=Array.from({length:anoFinal-2015+1},(_,i)=>{
-  const ano=2015+i;
-  const origem=ehBase&&ano>anoPrecos?'Inflação zero (Cenário Base 2026)':ano<anoPrecos?'IBGE':ano<2030?escapeHTML(ipcaPadrao[ano].fonte):cenario.ipca===ipcaPadrao[2030].taxa?'Premissa de longo prazo':'Taxa ajustada no cenário';
+ el('memoriaIPCA').innerHTML=Array.from({length:anoFinal-2001+1},(_,i)=>{
+  const ano=2001+i;
+  const origem=escapeHTML(origemIpca(ano,cenario));
   return bodyRow([ano,nf(ipcaDoAno(ano,cenario))+'%',origem,nf(fatorMonetario(ano,cenario),6)]);
  }).join('');
  const taxaExibida=valor=>valor.toLocaleString('pt-BR',{maximumFractionDigits:8})+'%';
- const ipmSc27=!ehBase&&typeof dadosIpmIcmsSc2027==='function'?dadosIpmIcmsSc2027(municipio):null;
+ const ipm=ipmIcmsDoCenario(cenario);
  const bases=[
-  ['ISS no Município',2027,'2027 e 2028',cenario.iss,ehBase?'Congelada em 0% (Cenário Base 2026)':'Ajustável nos parâmetros'],
-  ...(ipmSc27&&ipmSc27.ativo?[
-   ['Cota-parte bruta do ICMS (SC · IPM 2027)',2027,'2027',100*((1+cenario.icms/100)*ipmSc27.fator2027-1),'ICMS SC ('+taxaExibida(cenario.icms)+') recalibrado pelo IPM ('+nf(ipmSc27.ipm2026,4)+'% → '+nf(ipmSc27.ipm2027,4)+'%)'],
-   ['Cota-parte bruta do ICMS no Município',2028,'2028',cenario.icms,'Ajustável nos parâmetros']
+  ...(!ehBase && referenciaIssNormalizado(municipio,cenario.tipoBase)?.taxas[0]===cenario.iss
+   ? referenciaIssNormalizado(municipio,cenario.tipoBase).taxas.map((g,i)=>['ISS no Município',2027+i,String(2027+i),g,'Taxa municipal ajustada à meta da UF antes da transição'])
+   : [['ISS no Município',2027,'2027 a 2032',cenario.iss,ehBase?'Congelada em 0% (Cenário Base 2026)':'Taxa manual']]),
+  ...(ipm?[
+   ['Cota-parte bruta do ICMS ('+escapeHTML(ipm.uf)+' · IPM 2027)',2027,'2027',Number.isFinite(ipm.fator2027)?100*((1+cenario.icms/100)*ipm.fator2027-1):null,'Crescimento estadual de '+taxaExibida(cenario.icms)+'. '+escapeHTML(resumoIpmIcms(ipm))],
+   ['Cota-parte bruta do ICMS ('+escapeHTML(ipm.uf)+')',2028,'2028 a 2032',cenario.icms,'Crescimento estadual com o IPM de 2027 mantido']
   ]:[
-   ['Cota-parte bruta do ICMS no Município',2027,'2027 e 2028',cenario.icms,ehBase?'Congelada em 0% (Cenário Base 2026)':'Ajustável nos parâmetros']
+   ['Cota-parte bruta do ICMS no Município',2027,'2027 a 2032',cenario.icms,ehBase?'Congelada em 0% (Cenário Base 2026)':'Ajustável nos parâmetros']
   ]),
   ['Base nacional do IBS',2027,'2027 e 2028',taxaRealNacional(2027,cenario),ehBase?'Congelada em 0% (Cenário Base 2026)':'Premissa fixa do painel'],
   ['Receita nacional',2029,'2029 a 2100',taxaRealNacional(2029,cenario),ehBase?'Congelada em 0% (Cenário Base 2026)':((cenario.modoCrescimento||'constante')==='constante'?'Ajustável nos parâmetros':rotuloModoCrescimentoNacional(cenario.modoCrescimento)+' · '+nf(taxaRealNacional(2040,cenario),2)+'% (2040), '+nf(taxaRealNacional(2050,cenario),2)+'% (2050), '+nf(taxaRealNacional(2070,cenario),2)+'% (2070)')]
@@ -1442,16 +1579,21 @@ function atualizarMemoria(cenario){
   if(ehBase||modoCresc==='constante'){
    ajudaCresc.textContent='';
   }else{
-   ajudaCresc.textContent='População em Idade Ativa (IBGE): ajusta a receita à força de trabalho (15–64 anos). Cesta IBS (POF/LC 214): reflete o maior gasto idoso em saúde (−60%/0%), reduzindo a alíquota efetiva (2050: '+nf(taxaRealNacional(2050,cenario),2)+'% · 2070: '+nf(taxaRealNacional(2070,cenario),2)+'%).';
+   ajudaCresc.textContent='Crescimento real da receita nacional de '+nf(taxaRealNacional(2050,cenario),2)+'% em 2050 e '+nf(taxaRealNacional(2070,cenario),2)+'% em 2070.';
   }
  }
  el('tituloTaxaAplicada').textContent='Taxa nominal no primeiro ano de aplicação';
  el('metodoTaxas').innerHTML=bases.map(([nome,inicio,periodo,taxa,definicao])=>{
+  if(taxa==null)return bodyRow([nome,periodo,'—','—',definicao+' A cota de 2026 é zero.']);
   return bodyRow([nome,periodo,taxaExibida(taxa),taxaExibida(100*(fatorNominal(taxa,ipcaDoAno(inicio,cenario))-1)),definicao]);
  }).join('');
  const issExemplo=1000*fatorNominal(cenario.iss,ipcaDoAno(2027,cenario))*fatorMonetario(2027,cenario);
  const unidade=ehBase?(real?'a preços constantes de dezembro de 2026':'em valores nominais (base 2026 · inflação futura 0%)'):real?'a preços de dezembro de 2026':'em valores nominais';
  el('exemploBaseISS').textContent='Com os parâmetros selecionados, cada R$ 1.000,00 de ISS em 2026 equivale a R$ '+nf(issExemplo,2)+' em 2027, '+unidade+'. O cálculo aplica '+taxaExibida(ipcaDoAno(2027,cenario))+' de IPCA e '+taxaExibida(cenario.iss)+' de variação real.';
+ const cota27=model.annual.find(z=>z.y===2027)?.icms;
+ const detalheIcms=el('projecaoCotaIcms2027');
+ detalheIcms.hidden=!ipm||!Number.isFinite(cota27);
+ detalheIcms.textContent=detalheIcms.hidden?'':'Em 2027, a cota bruta de ICMS prevista para '+municipio.nome+' ('+ipm.uf+') é de R$ '+nf(cota27*1e6,2)+', '+unidade+', antes da retenção do Fundeb.';
  el('metodoCaixaIBS').innerHTML=model.annual.filter(r=>r.y>=2027&&r.y<=2033).map(r=>
   bodyRow([r.y,pct(r.fracaoLegado,0),nf(r.aliquotaMunicipal,3)+'%',nf(r.aliquotaEstadual,3)+'%',nf(r.mRef/1000,3),nf(r.eRef/1000,3),nf(r.T/1000,3)])).join('');
  const ano28=model.annual.find(z=>z.y===2028),ano29=model.years[0];
@@ -1481,6 +1623,14 @@ function linhaAnual(z,i,serie){
  const valores=colunasReceita.map(([campo])=>valorComVariacao(z[campo],anterior[campo],campo==='pay'));
  return linhaAjustavel('receita-anual',[z.y,z.situacao,...valores],z.situacao==='Projetado'&&anterior.situacao!=='Projetado'?'inicio-projecao':'');
 }
+// A autorização é consultada no momento da exportação, inclusive após tarefas assíncronas.
+function hfPodeExportarDados(){
+ try{
+  const controle=window.hfAccessControl;
+  if(typeof controle?.podeExportar==='function')return controle.podeExportar()===true;
+  return hfServidorLocalVerificado();
+ }catch{return false;}
+}
 const botaoPdf=el('imprimirReceita'), statusPdf=el('statusPdfReceita');
 let urlPdfReceita;
 async function imagemGraficoPdf(){
@@ -1489,11 +1639,12 @@ async function imagemGraficoPdf(){
  grafico.setAttribute('xmlns','http://www.w3.org/2000/svg');
  grafico.setAttribute('width',largura);
  grafico.setAttribute('height',altura);
+ const familia=getComputedStyle(el('linhasReceita')).fontFamily;
  grafico.querySelectorAll('text').forEach(t=>{
-  if(!t.getAttribute('font-family'))t.setAttribute('font-family','Inter, sans-serif');
+  t.setAttribute('font-family',familia);
   if(!t.dataset.rotuloDireto){
    if(!t.getAttribute('font-size'))t.setAttribute('font-size','11');
-   if(!t.getAttribute('fill'))t.setAttribute('fill','#5E4B3C');
+   if(!t.getAttribute('fill'))t.setAttribute('fill','#5E6E82');
   }
  });
  const imagem=new Image();
@@ -1517,10 +1668,12 @@ async function garantirPdfLib(statusEl){
  return PDFLib;
 }
 botaoPdf.onclick=async()=>{
+ if(!hfPodeExportarDados())return;
  botaoPdf.disabled=true;
  statusPdf.textContent='Gerando PDF…';
  try{
   await garantirPdfLib(statusPdf);
+  garantirTabelaAnualPronta();
   const tabela=el('receita-anual');
   const cabecalhos=Array.from(tabela.tHead.rows[0].cells,c=>c.textContent.trim());
   const textoVariacao=no=>no?.textContent.trim().replace(/↑\s*/g,'+').replace(/↓\s*/g,'-').replace(/→\s*/g,'')??'';
@@ -1545,16 +1698,18 @@ botaoPdf.onclick=async()=>{
   const pdf=await PDFDocument.create();
   pdf.setTitle('Receitas de ' + municipio.nome);
   const fonte=await pdf.embedFont(StandardFonts.Helvetica), negrito=await pdf.embedFont(StandardFonts.HelveticaBold);
-  const tinta=rgb(.047,.082,.188), branco=rgb(1,1,1);
-  const coresVariacao={alta:rgb(0,.541,.357),queda:rgb(.851,.275,.141),neutra:rgb(.369,.294,.235)};
+  const tinta=rgb(.059,.106,.200), branco=rgb(1,1,1);
+  const coresVariacao={alta:rgb(.063,.725,.506),queda:rgb(.882,.114,.282),neutra:rgb(.278,.333,.412)};
   const largura=842,altura=595,margem=28;
   const colunas=[39,65,87,93,99,94,115,85,109];
   const pagina=()=>pdf.addPage([largura,altura]);
   const texto=(p,t,x,y,size=9,font=fonte,color=tinta)=>p.drawText(t,{x,y,size,font,color});
+  const ipm=ipmIcmsDoCenario(model.cenario);
   for(let inicio=0;inicio<linhas.length;inicio+=25){
    const p=pagina();
    texto(p,'Receita anual de ' + municipio.nome,margem,552,18,negrito);
    texto(p,'R$ milhões · '+unidadeDaSerie(model.cenario),margem,531,10);
+   if(ipm)texto(p,'ICMS · '+ipm.uf+' · Crescimento real de '+nf(model.cenario.icms,2)+'% ao ano. '+resumoIpmIcms(ipm),margem,32,8);
    let x=margem;
    p.drawRectangle({x:margem,y:484,width:786,height:34,color:tinta});
    cabecalhos.forEach((t,i)=>{
@@ -1569,7 +1724,7 @@ botaoPdf.onclick=async()=>{
    });
    linhas.slice(inicio,inicio+25).forEach((r,j)=>{
     const y=470-j*17;
-    if(j%2===0)p.drawRectangle({x:margem,y:y-5,width:786,height:17,color:rgb(.976,.957,.922)});
+    if(j%2===0)p.drawRectangle({x:margem,y:y-5,width:786,height:17,color:rgb(.945,.961,.976)});
     let x=margem;
     r.forEach(({valor,variacao,direcao},i)=>{
      const w=(str,size)=>fonte.widthOfTextAtSize(str,size);
@@ -1597,6 +1752,7 @@ botaoPdf.onclick=async()=>{
    texto(p,rotulo,x+15,y,tamanho);
   });
   const bytes=await pdf.save();
+  if(!hfPodeExportarDados()){statusPdf.textContent='Exportação não autorizada.';return;}
   if(urlPdfReceita)URL.revokeObjectURL(urlPdfReceita);
   urlPdfReceita=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
   const linkPdf=document.createElement('a');
@@ -1607,7 +1763,7 @@ botaoPdf.onclick=async()=>{
  }catch(erro){
   console.error('Falha ao gerar o PDF da receita',erro);
   statusPdf.textContent='Não foi possível gerar o PDF. Tente novamente.';
- }finally{botaoPdf.disabled=false}
+ }finally{botaoPdf.disabled=!hfPodeExportarDados()}
 };
 function pdfSafe(texto){
  return String(texto??'')
@@ -1619,7 +1775,7 @@ function pdfSafe(texto){
 }
 let urlLaminaPdf;
 async function gerarLaminaPdf(){
- if(!model)return;
+ if(!hfPodeExportarDados()||!model)return;
  const statusEl=el('hfLaminaStatus')||statusPdf;
  if(statusEl)statusEl.textContent='Gerando lâmina…';
  try{
@@ -1634,10 +1790,10 @@ async function gerarLaminaPdf(){
   const W=842,H=595,M=28;
   const p=pdf.addPage([W,H]);
   const diag=ultimoDiagnosticoProj||calcularDiagnosticoExecutivo(hfProjState.anoInicio,hfProjState.anoFim);
-  const navy=rgb(.047,.082,.188),teal=rgb(0,.541,.357),crimson=rgb(.851,.275,.141);
+  const navy=rgb(.059,.106,.200),teal=rgb(.051,.522,.463),crimson=rgb(.882,.114,.282);
   const accent=diag?.ehQueda?crimson:teal;
-  const ink=rgb(.169,.114,.071),muted=rgb(.369,.294,.235),branco=rgb(1,1,1);
-  const softBg=diag?.ehQueda?rgb(.988,.925,.910):rgb(.886,.961,.933),border=rgb(.890,.835,.745);
+  const ink=rgb(.118,.161,.231),muted=rgb(.278,.333,.412),branco=rgb(1,1,1);
+  const softBg=diag?.ehQueda?rgb(1,.894,.902):rgb(.925,.992,.961),border=rgb(.796,.835,.882);
   const txt=(t,x,y,size=9,font=fonte,color=ink)=>p.drawText(pdfSafe(t),{x,y,size,font,color});
   const wrap=(str,maxW,size,font=fonte)=>{
    const words=pdfSafe(str).split(/\s+/),lines=[''];
@@ -1651,11 +1807,11 @@ async function gerarLaminaPdf(){
 
   p.drawRectangle({x:0,y:H-64,width:W,height:64,color:navy});
   p.drawRectangle({x:0,y:H-67,width:W,height:3,color:accent});
-  txt('OBSERVATORIO IBS  |  RELATORIO EXECUTIVO DE PROJECAO FISCAL',M,H-22,8.5,negrito,rgb(.902,.761,.502));
+  txt('OBSERVATORIO IBS  |  RELATORIO EXECUTIVO DE PROJECAO FISCAL',M,H-22,8.5,negrito,rgb(.961,.620,.043));
   txt(municipio.nome+' - '+ufAtiva()+' (IBGE: '+municipio.codigo+')',M,H-44,18,negrito,branco);
   const siconfi=obterStatusSiconfi();
   const metaDir='Gerado em '+new Date().toLocaleDateString('pt-BR')+'  |  '+siconfi.rotulo;
-  txt(metaDir,W-M-fonte.widthOfTextAtSize(pdfSafe(metaDir),8.5),H-22,8.5,fonte,rgb(.890,.835,.745));
+  txt(metaDir,W-M-fonte.widthOfTextAtSize(pdfSafe(metaDir),8.5),H-22,8.5,fonte,rgb(.796,.835,.882));
   const subDir='Cenario: '+nomePresetAtivo()+'  |  '+rotuloMetricaAtiva();
   txt(subDir,W-M-fonte.widthOfTextAtSize(pdfSafe(subDir),8.5),H-42,8.5,negrito,branco);
 
@@ -1705,7 +1861,7 @@ async function gerarLaminaPdf(){
    const r=model.annual.find(z=>z.y===ay);
    if(!r)return;
    const ry=grafY+grafBoxH-70-idx*27;
-   if(idx%2===0)p.drawRectangle({x:tabX+8,y:ry-7,width:tabW-16,height:25,color:rgb(.976,.957,.922)});
+   if(idx%2===0)p.drawRectangle({x:tabX+8,y:ry-7,width:tabW-16,height:25,color:rgb(.945,.961,.976)});
    const leg=converterValorMetrica((r.iss||0)+(r.icms||0),ay);
    const ibsV=converterValorMetrica((r.ibsBruto||0),ay);
    const tot=converterValorMetrica(r.bruto,ay);
@@ -1723,14 +1879,17 @@ async function gerarLaminaPdf(){
   });
 
   // Rodape Premissas
-  p.drawRectangle({x:M,y:26,width:W-2*M,height:84,color:rgb(.976,.957,.922),borderColor:border,borderWidth:1});
+  p.drawRectangle({x:M,y:26,width:W-2*M,height:84,color:rgb(.945,.961,.976),borderColor:border,borderWidth:1});
   txt('PREMISSAS APLICADAS E RASTREABILIDADE',M+10,96,8,negrito,navy);
   const c=model.cenario;
-  txt('Cenario: '+nomePresetAtivo()+'  |  IPCA longo prazo: '+nf(c.ipca,2)+'%  |  Cresc. Nacional (2029+): '+nf(c.receitaNacional,2)+'%'+(c.modoCrescimento&&c.modoCrescimento!=='constante'?' ('+rotuloModoCrescimentoNacional(c.modoCrescimento)+')':'')+'  |  ISS 2027-28: '+nf(c.iss,2)+'%  |  ICMS 2027-28: '+nf(c.icms,2)+'%',M+10,78,8,fonte,ink);
+  const ipm=ipmIcmsDoCenario(c);
+  txt('Cenario: '+nomePresetAtivo()+'  |  IPCA longo prazo: '+nf(c.ipca,2)+'%  |  Cresc. Nacional (2029+): '+nf(c.receitaNacional,2)+'%'+(c.modoCrescimento&&c.modoCrescimento!=='constante'?' ('+rotuloModoCrescimentoNacional(c.modoCrescimento)+')':'')+'  |  ISS 2027-32: '+nf(c.iss,2)+'%  |  ICMS '+(ipm?ipm.uf+' ':'')+'2027-32: '+nf(c.icms,2)+'%',M+10,78,8,fonte,ink);
   txt('Base Destino: '+rotuloBaseDestino(c.baseDestino)+'  |  Participacao destino: '+nf(c.participacao,1)+'%  |  Populacao: '+c.modoPop+'  |  Base 2026: '+(c.tipoBase==='fechado'?'Fechamento importado':'Projecao'),M+10,62,8,fonte,ink);
-  txt('Observatorio IBS - Simulacao baseada na LC 214/2025, LC 227/2026, SICONFI/STN e IBGE (Revisao 2024). Documento executivo para apoio a decisao.',M+10,41,7.5,fonte,muted);
+  if(ipm)txt('Cota-parte do ICMS · '+resumoIpmIcms(ipm),M+10,48,8,fonte,ink);
+  txt('Observatorio IBS - Simulacao baseada na LC 214/2025, LC 227/2026, SICONFI/STN e IBGE (Revisao 2024). Documento executivo para apoio a decisao.',M+10,ipm?34:41,7.5,fonte,muted);
 
   const bytes=await pdf.save();
+  if(!hfPodeExportarDados()){if(statusEl)statusEl.textContent='Exportação não autorizada.';return;}
   if(urlLaminaPdf)URL.revokeObjectURL(urlLaminaPdf);
   urlLaminaPdf=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
   const a=document.createElement('a');
@@ -1777,6 +1936,8 @@ periodoTabela.onclick=()=>{
 };
 function numeroDoCampo(campo){
  const texto=campo.value.trim();
+ // A taxa sugerida aparece com dois decimais, mas o modelo usa a média integral.
+ if(campo.dataset.taxaPadrao!==undefined && texto===campo.defaultValue)return Number(campo.dataset.taxaPadrao);
  return /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(texto)?Number(texto.replace(',','.')):NaN;
 }
 function maximoDoCampo(campo){
@@ -1784,13 +1945,71 @@ function maximoDoCampo(campo){
 }
 
 const crescimentosEditados=new Map();
-const crescimentoMunicipalPadrao={iss:4,icms:2.5};
-function taxasDeCrescimento(cidade){
- return crescimentosEditados.get(cidade.codigo)??crescimentoMunicipalPadrao;
+const referenciasPorCidade=new Map();
+const chavesTributos=['iss','icms'];
+const taxaPadraoIcmsEstadual=2.5;
+const taxasIcmsPorUF=new Map();
+function referenciasTributos(cidade,tipoBase=fechamento?'fechado':'realizado'){
+ // O perfil da Projeção traz o ano encerrado em R$ e o fechamento em R$ mi.
+ // A média é real mesmo no modo nominal. A transição e o IPM entram depois.
+ const salva=referenciasPorCidade.get(cidade.codigo);
+ if(salva?.tipoBase===tipoBase)return salva;
+ const ano23=cidade.receitas.find(([ano])=>ano===2023);
+ const ano26=projecaoDe2026(tipoBase,cidade);
+ const fator=fatorMonetario(2023,{modo:'real'});
+ const ipm=typeof dadosIpmIcms2027==='function'?dadosIpmIcms2027(cidade,tipoBase):null;
+ const media={},padrao={},editavel={};
+ for(const [i,k] of chavesTributos.entries()){
+  const inicio=milhoes(ano23?.[i+1])*fator;
+  const fim=ano26?.[k];
+  const estadual=k==='icms'&&ipm?.ativo===true;
+  editavel[k]=Number.isFinite(fim)&&(fim>0||(fim===0&&estadual&&ipm.implicito));
+  media[k]=Number.isFinite(inicio)&&inicio>0&&Number.isFinite(fim)&&fim>=0
+   ? 100*((fim/inicio)**(1/3)-1) : null;
+  // O motor aplica o IPM uma vez em 2027. A taxa anual é comum à UF.
+  const taxa=estadual?taxaPadraoIcmsEstadual:media[k]??(k==='iss'?4:2.5);
+  padrao[k]=editavel[k]?Math.max(-99.9,taxa):0;
+ }
+ const iss=typeof referenciaIssNormalizado==='function'?referenciaIssNormalizado(cidade,tipoBase):null;
+ if(iss){
+  media.iss=iss.media==null?null:100*iss.media;
+  padrao.iss=editavel.iss?iss.taxas[0]:0;
+ }
+ const ref={tipoBase,media,padrao,editavel,ipm};
+ referenciasPorCidade.set(cidade.codigo,ref);
+ return ref;
+}
+function ipmIcmsDoCenario(cenario){
+ if(cenario.categoria==='base')return null;
+ const {ipm}=referenciasTributos(municipio,cenario.tipoBase);
+ return ipm?.ativo?ipm:null;
+}
+function resumoIpmIcms(ipm){
+ return (ipm.implicito?'A participação estimada em 2026':'O IPM de 2026')+' foi de '+nf(ipm.ipm2026,7)+'%. O IPM de 2027 é de '+nf(ipm.ipm2027,7)+'% ('+ipm.situacao.toLowerCase()+').';
+}
+function taxasDeCrescimento(cidade,tipoBase){
+ const {padrao,editavel,ipm}=referenciasTributos(cidade,tipoBase);
+ const ajustes=crescimentosEditados.get(cidade.codigo);
+ const icms=ipm?.ativo?taxasIcmsPorUF.get(ipm.uf):ajustes?.icms;
+ return {iss:editavel.iss?ajustes?.iss??padrao.iss:0,icms:editavel.icms?icms??padrao.icms:0};
+}
+function guardarAjustesTributos(cenario){
+ if(cenario.categoria==='base')return;
+ const {padrao,editavel,ipm}=referenciasTributos(municipio,cenario.tipoBase);
+ const ajustes={};
+ if(cenario.iss!==padrao.iss)ajustes.iss=cenario.iss;
+ if(ipm?.ativo){
+  if(editavel.icms){
+   if(cenario.icms===padrao.icms)taxasIcmsPorUF.delete(ipm.uf);
+   else taxasIcmsPorUF.set(ipm.uf,cenario.icms);
+  }
+ }else if(cenario.icms!==padrao.icms)ajustes.icms=cenario.icms;
+ if(Object.keys(ajustes).length)crescimentosEditados.set(municipio.codigo,ajustes);
+ else crescimentosEditados.delete(municipio.codigo);
 }
 function parametrosDaCidade(cidade,cenario){
  if(cenario?.categoria==='base')return {...cenario,iss:0,icms:0};
- return cidade.codigo===municipio.codigo?cenario:{...cenario,...taxasDeCrescimento(cidade)};
+ return cidade.codigo===municipio.codigo?cenario:{...cenario,...taxasDeCrescimento(cidade,cenario?.tipoBase)};
 }
 function receitaComReformaDoMunicipio(modelo,cidade,indice,ano,parametros){
  const fator=fatorMonetario(ano,modelo.cenario);
@@ -1814,12 +2033,159 @@ function serieComparavel(modelo,cidade){
  return serie;
 }
 function configurarCrescimentosMunicipais(){
+ const {media,padrao,editavel,ipm}=referenciasTributos(municipio);
  const taxas=taxasDeCrescimento(municipio);
- for(const chave of ['iss','icms'])el('param-'+chave).value=numeroIPCA(taxas[chave]);
+ const ajudaIss=el('ajuda-prem-iss');
+ if(ajudaIss)ajudaIss.textContent='Média real municipal de 2024 a 2026. A taxa futura mostra 2027. O padrão é ajustado a cada ano até 2032 pelo porte e pela tendência da UF. Uma edição manual mantém a mesma taxa até 2032.';
+ const ajuda=el('ajuda-prem-icms');
+ if(ajuda)ajuda.textContent=ipm?.ativo
+  ? 'A média municipal serve para consulta. A taxa futura vale para todos os municípios da UF ('+ipm.uf+') até 2032. '+resumoIpmIcms(ipm)+' O painel mantém o índice de 2027 nos anos seguintes.'
+  : 'Reflexo até 2032';
+ const texto=v=>v.toFixed(2).replace('.',',');
+ for(const k of chavesTributos){
+  const campo=el('param-'+k);
+  const historico=el(k==='iss'?'hfPremMediaIss':'hfPremMediaIcms');
+  historico.textContent=media[k]===null?'—':nf(media[k],2)+'%';
+  historico.title=!editavel[k]?'Sem base positiva em 2026.':
+   k==='iss'?(media.iss===null?'Sem base comparável em 2024. Usa-se a tendência estadual.':'Crescimento real anual composto de 2024 a 2026.') :
+   media[k]===null?'Sem base comparável em 2023. Taxa de referência de '+nf(padrao[k],2)+'% ao ano.':
+   'Crescimento real anual composto de 2023 a 2026.'+(k==='icms'&&ipm?.ativo?' A projeção usa a taxa estadual e o IPM de 2027.':'');
+  campo.disabled=!editavel[k];
+  campo.closest('.entrada-cenario').querySelectorAll('button').forEach(b=>b.disabled=campo.disabled);
+  campo.dataset.taxaPadrao=String(padrao[k]);
+  campo.defaultValue=campo.disabled?'':texto(padrao[k]);
+  campo.value=taxas[k]===padrao[k]?campo.defaultValue:taxas[k].toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:12,useGrouping:false});
+  campo.setAttribute('aria-valuenow',taxas[k]);
+  campo.setAttribute('aria-invalid','false');
+ }
 }
-function numeroIPCA(valor){
- return valor.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:12,useGrouping:false});
+
+// Conferência opcional. A resposta do servidor nunca alimenta o modelo exibido.
+function conferirSerieProtegida(codigo,serie,resposta){
+ const invalida='A resposta do servidor não corresponde ao município ou à série anual.';
+ if(resposta?.codigo!==codigo||!Array.isArray(serie)||!serie.length||
+    !Array.isArray(resposta.annual)||resposta.annual.length!==serie.length)return invalida;
+ const porAno=new Map();
+ for(const linha of resposta.annual){
+  if(!Number.isInteger(linha?.y)||porAno.has(linha.y))return invalida;
+  porAno.set(linha.y,linha);
+ }
+ const campos=Object.entries({
+  iss:'ISS',icms:'ICMS',ibsMunicipal:'IBS municipal',cotaEstadual:'cota estadual',
+  hist:'transição',pay:'seguro',custeioCGIBS:'custeio do CGIBS',fundeb:'Fundeb',
+  bruto:'receita bruta',liquido:'receita líquida',totalLocal:'total local',popItajai:'população'
+ });
+ let divergencias=0,primeira='',maxReais=0,maxPop=0,inteiros=0,lacunas=0,monetarias=0;
+ for(const linha of serie){
+  const outra=porAno.get(linha?.y);
+  if(!outra)return invalida;
+  porAno.delete(linha.y);
+  for(const [chave,nome] of campos){
+   const a=linha[chave]??null,b=outra[chave];
+   if((a!==null&&!Number.isFinite(a))||(b!==null&&!Number.isFinite(b)))return invalida;
+   if(a===b)continue;
+   if(a!==null&&b!==null){
+    const delta=Math.abs(a-b);
+    if(chave==='popItajai'){
+     maxPop=Math.max(maxPop,delta);
+     // A escala demográfica multiplica e normaliza a população a cada ano.
+     // Não admitir que a tolerância troque um habitante inteiro sequer.
+     const ruido=Math.min(1e-7,8*Number.EPSILON*Math.max(1,Math.abs(a),Math.abs(b)));
+     if(Math.round(a)!==Math.round(b))inteiros++;
+     else if(delta<=ruido)continue;
+    }else{
+     const reais=delta*1e6;
+     maxReais=Math.max(maxReais,reais);
+     if(reais<=0.01+1e-9)continue;
+     monetarias++;
+    }
+   }else lacunas++;
+   if(!divergencias)primeira=nome+' em '+linha.y;
+   divergencias++;
+  }
+ }
+ const valor=x=>x.toLocaleString('pt-BR',{maximumSignificantDigits:5,useGrouping:false});
+ const maximos=' Maiores desvios de R$ '+valor(maxReais)+' e '+valor(maxPop)+' hab.';
+ if(!divergencias)return serie.length+' anos conferidos. Diferenças de até R$ 0,01 por valor e mesma população em habitantes inteiros.'+maximos;
+ const detalhes=maximos+' Valores acima de R$ 0,01 de diferença — '+monetarias+
+  '. Anos com diferença em habitantes inteiros — '+inteiros+'. Lacunas divergentes — '+lacunas+'.';
+ return (divergencias===1?'Uma diferença em '+primeira+'.':divergencias+' diferenças. Primeira em '+primeira+'.')+detalhes;
 }
+const atualizarConferenciaPrivada=(()=>{
+ if(window.HF_MOTOR_PRIVADO!==true)return null;
+ const parametros=document.querySelector('#ajustarCenario .parametros, #hfPremissasBody .parametros');
+ if(!parametros)return null;
+ const area=document.createElement('div'),botao=document.createElement('button'),aviso=document.createElement('div');
+ area.className='nota-precos';
+ area.style.marginTop='10px';
+ botao.type='button';
+ botao.className='hf-ed-btn';
+ botao.textContent='Conferir projeção no servidor';
+ aviso.setAttribute('role','status');
+ area.append(botao,aviso);
+ let geracao=0;
+ function sessao(){
+  const acesso=window.hfAccessControl,api=window.SupabaseIBS;
+  if(window.HF_MOTOR_PRIVADO!==true||api?.isLocalMode?.()!==false||
+     typeof api.projetarNoServidor!=='function'||acesso?.acessoValidado?.()!==true||
+     acesso.isAdmin?.()!==true||acesso.podeVerAba?.('projecao')!==true)return null;
+  const atual=api.getSession?.();
+  return atual?.user?.id&&!atual.user.is_anonymous?atual:null;
+ }
+ function impedimento(){
+  if(!model||model.city.code!==municipio.codigo)return 'Aguarde a atualização do município.';
+  if(fechamento||model.cenario.tipoBase==='fechado'||dadosAnuais.size||subindicesAnuais.size||materialIndices.size){
+   return 'Conferência indisponível com ajustes anuais ou fechamento importado.';
+  }
+  if(model.cenario.baseDestino==='consumo'&&!String(origemPesosConsumo??'').endsWith('(integrado)')){
+   return 'A conferência requer a matriz de consumo integrada ao painel.';
+  }
+  if(model.cenario.categoria!=='base'&&camposCenario.some(c=>numeroDoCampo(c)!==model.cenario[c.dataset.param])){
+   return 'Aplique as premissas antes de conferir.';
+  }
+  return '';
+ }
+ function atualizar(){
+  geracao++;
+  aviso.textContent='';
+  if(!sessao()){area.remove();return;}
+  if(!area.isConnected)parametros.append(area);
+  aviso.textContent=impedimento();
+  botao.disabled=!!aviso.textContent;
+ }
+ botao.addEventListener('click',async()=>{
+  const inicial=sessao();
+  if(!inicial||impedimento()){atualizar();return;}
+  if(botao.disabled)return;
+  const pedido=++geracao,atual=model,codigo=municipio.codigo,edicao=edicaoAnual;
+  botao.disabled=true;
+  aviso.textContent='Conferindo a projeção…';
+  let mensagem;
+  try{
+   const resposta=await window.SupabaseIBS.projetarNoServidor(codigo,atual.cenario);
+   mensagem=conferirSerieProtegida(codigo,atual.annual,resposta);
+   if(resposta?.versao==='bbdd48301be539c6' && atual.cenario.categoria==='projetado'){
+    mensagem+=' O servidor aplica o crescimento municipal do ISS e do ICMS até 2028. O painel aplica até 2032.';
+   }
+  }catch{
+   mensagem='Não foi possível conferir agora. Tente novamente.';
+  }
+  if(pedido!==geracao)return;
+  const final=sessao();
+  if(!final||final.user.id!==inicial.user.id||final.access_token!==inicial.access_token||
+     atual!==model||codigo!==municipio.codigo||edicao!==edicaoAnual||impedimento()){
+   atualizar();return;
+  }
+  aviso.textContent=mensagem;
+  botao.disabled=false;
+ });
+ parametros.addEventListener('input',e=>{if(e.target.matches('input[data-param]'))atualizar();});
+ document.addEventListener('click',e=>{
+  if(e.target.closest?.('#hfEdPremissasBtn,[data-hf-open-premissas]'))atualizar();
+ },true);
+ return atualizar;
+})();
+
 function redraw(){
  const ehBase=hfProjState.categoria==='base';
  const baseDest=baseDestinoAtiva();
@@ -1845,6 +2211,7 @@ function redraw(){
   cenario.participacao=100;
  }else{
   for(const campo of camposCenario){
+   if(campo.dataset.taxaPadrao!==undefined&&!campo.value.trim())campo.value=campo.defaultValue;
    const chave=campo.dataset.param,valor=numeroDoCampo(campo);
    const max=maximoDoCampo(campo);
    const valido=Number.isFinite(valor)&&valor>=Number(campo.dataset.min)&&valor<=max;
@@ -1864,10 +2231,24 @@ function redraw(){
  if(model&&model.cenario.categoria===cenario.categoria&&model.cenario.baseDestino===cenario.baseDestino&&model.cenario.edicaoAnual===edicaoAnual&&model.cenario.tipoBase===cenario.tipoBase&&model.cenario.modo===cenario.modo&&model.cenario.modoPop===cenario.modoPop&&model.cenario.modoCrescimento===cenario.modoCrescimento&&camposCenario.every(c=>model.cenario[c.dataset.param]===cenario[c.dataset.param])){
   el('status').textContent=ehBase?'Cenário Base (2026) aplicado.':'Cenário aplicado.';return true;
  }
- populacaoAnual=populacaoDoMunicipio(municipio,cenario.modoPop);
+ const _chaveSim=[municipio.codigo,cenario.categoria,cenario.baseDestino,cenario.edicaoAnual,cenario.tipoBase,cenario.modo,cenario.modoPop,cenario.modoCrescimento,...camposCenario.map(c=>cenario[c.dataset.param])].join('|');
+ if(!window.__HF_SIM_CACHE__)window.__HF_SIM_CACHE__=new Map();
+ const _hitSim=window.__HF_SIM_CACHE__.get(_chaveSim);
  const fecho=cenario.tipoBase==='fechado'?fechamento:null;
- const baseRevisada=referenciasCom2026(base,true,fecho);
- model=simulate(baseRevisada,cenario,{guardarFila:true});
+ let baseRevisada;
+ if(_hitSim){
+  populacaoAnual=_hitSim.populacaoAnual;
+  baseRevisada=_hitSim.baseRevisada;
+  model=_hitSim.model;
+ }else{
+  populacaoAnual=populacaoDoMunicipio(municipio,cenario.modoPop);
+  baseRevisada=referenciasCom2026(base,true,fecho);
+  model=simulate(baseRevisada,cenario,{guardarFila:true});
+  window.__HF_SIM_CACHE__.set(_chaveSim,{populacaoAnual,baseRevisada,model});
+  if(window.__HF_SIM_CACHE__.size>8)window.__HF_SIM_CACHE__.delete(window.__HF_SIM_CACHE__.keys().next().value);
+ }
+ atualizarConferenciaPrivada?.();
+ guardarAjustesTributos(cenario);
  if(!ehBase){
   for(const campo of camposCenario)campo.setAttribute('aria-valuenow',cenario[campo.dataset.param]);
  }
@@ -1875,8 +2256,7 @@ function redraw(){
  el('totalAliquotas').textContent=(aliqAtivas.municipal+aliqAtivas.estadual).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:2})+'%';
  const primeira=model.years[0];
  el('aliquotas2029').textContent='Em 2029, o cenário aplica '+nf(primeira.aliquotaMunicipal,2)+'% municipal e '+nf(primeira.aliquotaEstadual,2)+'% estadual.';
- atualizarMemoria(cenario);
- atualizarBaseMunicipal(cenario);
+ atualizarControlesPremissasCenario(cenario);
  if(el('rotuloBaseAjuda'))el('rotuloBaseAjuda').textContent=rotuloBaseDestino(cenario.baseDestino);
  el('indiceIpea').textContent=nf(indiceIpeaPercentual(),8)+'%';
  if(el('nomeMunAjuda'))el('nomeMunAjuda').textContent=municipio.nome;if(el('nomeUfAjuda'))el('nomeUfAjuda').textContent=nomeUF();if(el('pesoSCIpea'))el('pesoSCIpea').textContent=pct(pesoEstadualPlanilha(),8);
@@ -1888,59 +2268,49 @@ function redraw(){
  if(el('indiceSimulado'))el('indiceSimulado').textContent=nf(indiceIpeaPercentual()*cenario.participacao/100,8)+'%';
  const c=model.city;
  el('status').textContent=ehBase?'Cenário Base (2026) aplicado.':'Cenário aplicado.';
- const congelado=simulate(baseRevisada,cenario,{pesoFixo:true});
- model.annual.forEach((z,i)=>{
-  if(z.y<2027)return;
-  const fixo=congelado.annual[i];
-  z.deltaDest=z.dest-fixo.dest;z.deltaSeguro=z.pay-fixo.pay;z.deltaReceitaTotal=z.bruto-fixo.bruto;
- });
- el('pesoRows').innerHTML=Array.from(populacaoAnual,([ano,p])=>
-  linhaAjustavel('populacao-anual',[
-   ano,nf(p.popSC,0),p.taxaSC==null?'—':pct(p.taxaSC),nf(p.popItajai,0),
-   p.taxaItajai==null?'—':pct(p.taxaItajai),pct(p.popItajai/p.popSC,4)
-  ])
- ).join('');
- const chaveAnterior=[municipio.codigo,cenario.categoria,cenario.modo,cenario.modoPop,cenario.modoCrescimento,cenario.tipoBase,edicaoAnual,fecho?.fonte||''].join('|');
- if(!cacheAnteriorSim||cacheAnteriorSim.chave!==chaveAnterior){
-  cacheAnteriorSim={chave:chaveAnterior,sim:simulate(referenciasCom2026(base,false,fecho),cenario)};
- }
- const anterior=cacheAnteriorSim.sim;
- seguroAnterior=new Map(anterior.annual.filter(z=>z.y>=2027).map(z=>[z.y,z.pay]));
+ ultimoBaseRevisadaCsv=baseRevisada;
+ ultimoFechoCsv=fecho;
+ extrasCsvProntos=false;
+ _metodoModelRenderizado=null;
+ _tabelaAnualModelRenderizado=null;
+ _filaModelRenderizado=null;
  const somaAtual=model.years.reduce((s,z)=>s+z.pay,0);
  el('sum').textContent='R$ '+nf(somaAtual,2)+' mi';
  el('metodoAcumulado').textContent=el('sum').textContent;
- el('metodoConferencia').innerHTML=model.annual.filter(z=>(z.y>=2027&&z.y<=2034)||z.y===2040||z.y===2077||z.y===2078||z.y===2080||z.y===ultimoAnoSeguro||z.y===ultimoAnoSeguro+1||z.y===anoFinal).map(z=>
-  linhaAjustavel('conferencia-anual',[z.y,z.anoBaseRateio,pct(z.pesoAplicado,4),nf(z.hist),nf(z.ibsMunicipal),nf(z.cotaEstadual),nf(z.pay),nf(z.bruto)])
- ).join('');
- const ultimo=model.years.at(-1);
- el('conferenciaCotaFinal').textContent='Em '+ultimo.y+', 25% da base estadual estimada de R$ '+nf(ultimo.baseEstadualRateio)+' milhões destinam R$ '+nf(ultimo.totalCotasSC)+' milhões aos municípios. Com IPM-IBS projetado de '+pct(ultimo.ipmIBS,6)+', a cota-parte de ' + municipio.nome + ' é de R$ '+nf(ultimo.cotaEstadual)+' milhões.';
- atualizarTabelaAnual();
- atualizarGraficoReceita();
- el('nacRows').innerHTML=model.annual.filter(z=>z.y>=2027).map(z=>linhaAjustavel('seguro-nacional',[z.y,pct(z.h),pct(z.f),pct(z.fracaoDestino),nf(z.fund/1000),z.corteDezembro==null?'—':pct(z.corteDezembro,4),z.nm,z.n-z.nm,pct(z.share)])).join('');
- el('coeficienteFundoExibido').textContent=pct(model.histCoef,10);
- const labels=['ISS, incluindo o DF','Cota-parte do ICMS dos municípios','ICMS dos estados após as transferências, incluindo o DF'];
- el('ipca2027').textContent=model.baseRef.totais.map((v,i)=>labels[i]+': R$ '+nf(v)+' milhões').join(' · ')+'. Total de 2026: R$ '+nf(model.baseRef.nacional)+' milhões.';
- const cortesNac=resumoCortesNacional2026();
- const mesesOrdenados=Array.from(cortesNac.porMes.keys()).sort((a,b)=>b-a);
- const detalheCortes=mesesOrdenados.length
-  ?(' Cortes mais recentes da MSC: '+mesesOrdenados.slice(0,3).map(m=>{
-     const [cIss,cCota,cEst]=cortesNac.porMes.get(m);
-     return nomeMesComp(m)+' (ISS '+nf(cIss,0)+', cota ICMS '+nf(cCota,0)+', ICMS estadual '+nf(cEst,0)+')';
-    }).join('; ')+'.')
-  :'';
- el('coberturaNacional').textContent='Cobertura com pares comparáveis 2025/2026 (MSC/SICONFI): ISS '+nf(cortesNac.cobertura[0],0)+'/5.570, cota-parte '+nf(cortesNac.cobertura[1],0)+'/5.569 e ICMS líquido '+nf(cortesNac.cobertura[2],0)+'/27.'+detalheCortes+' A cobertura dos acumulados precede a validação municipal. Consulte a validação das receitas para identificar as rubricas estimadas por crescimento nominal de 7% ou por anualização do acumulado de 2026.'+(nacional2026.ufsSemICMS?.length?' UFs sem comparação válida de ICMS líquido: '+nacional2026.ufsSemICMS.join(', ')+'.':'');
- resumoExercicio();page=0;drawQueue();
- ultimaNarrativaSeguro=calcularNarrativaSeguro();
- window.dispatchEvent(new CustomEvent('hf:seguro-atualizado',{detail:ultimaNarrativaSeguro}));
- if(typeof hfFlow!=='undefined')hfFlow.invalidarEAtualizarVisiveis();
- else if(typeof comparador!=='undefined'&&el('projecao')&&el('projecao').hidden===false)comparador.atualizar();
+ if(el('metodo')&&!el('metodo').hidden)atualizarTabelasMetodoSobDemanda();
+ if(el('modalSerieAnual')?.classList.contains('open'))garantirTabelaAnualPronta();
+ page=0;
+ if(typeof hfFlow!=='undefined'){
+  // Dispara atualização leve de estado para sincronizar botões e badges imediatamente
+  window.dispatchEvent(new CustomEvent('hf:projecao-atualizada',{
+   detail:{
+    somenteEstado:true,
+    skipComparador:true,
+    categoria:hfProjState.categoria,
+    baseDestino:model?.cenario?.baseDestino||baseDestinoAtiva(),
+    preset:nomePresetAtivo(),
+    alterados:contarParametrosAlterados(model?.cenario),
+    modoValor:hfProjState.modoValor,
+    escala:hfProjState.escala,
+    metrica:hfProjState.metrica,
+    horizonteModo:hfProjState.horizonteModo
+   }
+  }));
+  hfFlow.invalidarEAtualizarVisiveis();
+ }else{
+  atualizarGraficoReceita();
+  drawQueue();
+  ultimaNarrativaSeguro=calcularNarrativaSeguro();
+  window.dispatchEvent(new CustomEvent('hf:seguro-atualizado',{detail:ultimaNarrativaSeguro}));
+  if(typeof comparador!=='undefined'&&el('projecao')&&el('projecao').hidden===false)comparador.atualizar();
+ }
  return true}
 function asci(s){return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
 function drawQueue(cidadeNaFila=false){const y=model.years.find(z=>z.y===+el('ano').value),q=asci(el('busca').value.trim()),t=el('tipo').value;
  const encerrado=y.y>ultimoAnoSeguro;
  el('fimSeguro').hidden=!encerrado;
  el('criterioRazao').hidden=encerrado;
- if(el('csvFila'))el('csvFila').disabled=encerrado;
+ if(el('csvFila'))el('csvFila').disabled=encerrado||!hfPodeExportarDados();
  el('verPosicaoFila').disabled=encerrado||y.T===0;
  el('exemploRazao').hidden=encerrado||y.T===0;
  if(encerrado||y.T===0){
@@ -1960,11 +2330,14 @@ function drawQueue(cidadeNaFila=false){const y=model.years.find(z=>z.y===+el('an
  const max=Math.max(1,Math.ceil(filtered.length/50));page=Math.max(0,Math.min(page,max-1));
  el('entes').innerHTML=filtered.slice(page*50,page*50+50).map(z=>{const esfCls=z.t==='M'?'is-m':z.t==='E'?'is-e':'is-df';const esfTxt=z.t==='M'?'Município':z.t==='E'?'Estado':'DF';return bodyRow(['<strong>'+z.rank+'º</strong>',z.uf,'<strong>'+escapeHTML(z.name)+'</strong>','<span class="fila-esf-badge '+esfCls+'">'+esfTxt+'</span>',nf(z.r,3),nf(z.ra,3),pct(z.razaoDezembro,4),nf(z.seguroDezembro,3),nf(z.pay)],z===c?'hi':'');}).join('');
  el('pagina').textContent=filtered.length?('Página '+(page+1)+' de '+max+' • '+nf(filtered.length,0)+' entes'):'Nenhum ente encontrado';el('prev').disabled=page===0;el('next').disabled=page+1>=max}
-function csv(name,headers,rows,meta=[]){const enc=v=>'"'+String(typeof v==='number'?String(Math.round(v*1e9)/1e9).replace('.',','):v).replace(/"/g,'""')+'"';
+function csv(name,headers,rows,meta=[]){
+ if(!hfPodeExportarDados())return;
+ const enc=v=>'"'+String(typeof v==='number'?String(Math.round(v*1e9)/1e9).replace('.',','):v).replace(/"/g,'""')+'"';
  const linhasMeta=meta.map(row=>row.map(enc).join(';'));
  const content='\uFEFF'+[...linhasMeta,...[headers,...rows].map(row=>row.map(enc).join(';'))].join('\r\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download=name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 if(el('csvPopulacao'))el('csvPopulacao').onclick=()=>{
+ if(!hfPodeExportarDados())return;
  const cabecalhos=['Ano','População de '+ufAtiva(),'Crescimento de '+ufAtiva()+' (%)','População de ' + municipio.nome,'Crescimento de ' + municipio.nome + ' (%)',municipio.nome + ' / '+ufAtiva()+' no ano (%)','Base da população de '+ufAtiva(),'Base da população de ' + municipio.nome];
  const linhas=Array.from(populacaoAnual,([ano,p])=>[
   ano,Math.round(p.popSC),p.taxaSC==null?'':100*p.taxaSC,Math.round(p.popItajai),
@@ -1975,6 +2348,8 @@ if(el('csvPopulacao'))el('csvPopulacao').onclick=()=>{
  csv(municipio.chave + '_'+ufAtiva()+'_populacao_2024_'+anoFinal,cabecalhos,linhas);
 };
 if(el('csvYears'))el('csvYears').onclick=()=>{
+ if(!hfPodeExportarDados())return;
+ garantirExtrasCsv();
  const colunas=colunasMemoriaReceita.flatMap(([,nome])=>[nome+' (R$ mi '+unidadeDaSerie(model.cenario)+')',nome+' · variação '+model.cenario.modo+' anual (%)']);
  const linhas=model.annual.map((z,i,serie)=>{
   const anterior=serie[i-1]??model.referencia2014;
@@ -1993,9 +2368,17 @@ if(el('csvYears'))el('csvYears').onclick=()=>{
   ['# Gerado em',new Date().toLocaleString('pt-BR'),'Categoria',cMeta.categoria==='base'?'Cenario Base (2026)':'Cenario Projetado','BaseDestino',rotuloBaseDestino(cMeta.baseDestino),'Cenario',nomePresetAtivo(),'Unidade',rotuloMetricaAtiva(),'Populacao',cMeta.modoPop],
   ['# Parametros (%)','IPCA='+nf(cMeta.ipca,2),'RecNac='+nf(cMeta.receitaNacional,2),'ModoCrescNac='+(cMeta.modoCrescimento||'constante'),'ISS='+nf(cMeta.iss,2),'ICMS='+nf(cMeta.icms,2),'VarAliqMun='+nf(cMeta.variacaoMunicipal,2),'VarAliqEst='+nf(cMeta.variacaoEstadual,2),'Participacao='+nf(cMeta.participacao,2)]
  ];
- csv(municipio.chave + '_revisado_receita_anual_'+model.cenario.modo+'_'+municipio.receitas[0][0]+'_'+anoFinal,['Ano','Situação','IPCA anual aplicado (%)','Multiplicador aplicado ao valor do exercício',...colunas,'IBS total bruto de ' + municipio.nome + ' (R$ mi '+unidadeDaSerie(model.cenario)+')','Percentual de custeio do CGIBS utilizado (%)','IBS de ' + municipio.nome + ' após custeio e antes do Fundeb (R$ mi '+unidadeDaSerie(model.cenario)+')','IBS Brasil às alíquotas de referência (R$ mi '+unidadeDaSerie(model.cenario)+')','Seguro Brasil (R$ mi '+unidadeDaSerie(model.cenario)+')','Corte normalizado em dezembro','Municípios beneficiários','Estados e DF beneficiários','Fração RMR nacional','Seguro anterior 2019–2025 (R$ mi '+unidadeDaSerie(model.cenario)+')','Diferença do seguro após incluir 2026 (R$ mi '+unidadeDaSerie(model.cenario)+')','População de ' + municipio.nome,'População de '+ufAtiva(),'População do Brasil','Peso populacional aplicado na cota estadual (%)','Parcela populacional incluída na cota-parte do IBS estadual (R$ mi '+unidadeDaSerie(model.cenario)+')','Variação do destino ante peso de 2026 (R$ mi '+unidadeDaSerie(model.cenario)+')','Variação do seguro ante peso de 2026 (R$ mi '+unidadeDaSerie(model.cenario)+')','Variação da soma das receitas ante peso de 2026 (R$ mi '+unidadeDaSerie(model.cenario)+')','Crescimento de '+ufAtiva()+' (%)','Crescimento de ' + municipio.nome + ' (%)','População ' + municipio.nome + ' / '+ufAtiva()+' (%)','Fonte da população de ' + municipio.nome,'ISS sem substituição pelo IBS (R$ mi '+unidadeDaSerie(model.cenario)+')','Cota ICMS sem substituição pelo IBS (R$ mi '+unidadeDaSerie(model.cenario)+')','Soma de ISS e cota ICMS sem substituição pelo IBS (R$ mi '+unidadeDaSerie(model.cenario)+')','Ano-base do rateio populacional','População de ' + municipio.nome + ' no ano-base do rateio','População de '+ufAtiva()+' no ano-base do rateio','Base distribuível estimada do IBS de '+ufAtiva()+' (R$ mi '+unidadeDaSerie(model.cenario)+')','25% destinados aos municípios de '+ufAtiva()+' (R$ mi '+unidadeDaSerie(model.cenario)+')','IPM-IBS projetado de ' + municipio.nome + ' (%)','Referência municipal aplicada no exercício (%)','Referência estadual aplicada no exercício (%)','Participação de ' + municipio.nome + ' na receita (% do índice recalibrado)','Participação de ' + municipio.nome + ' no IBS nacional de destino (%)','IBS estadual após retenções e diferença de alíquota, antes dos ajustes do art. 118 · '+ufAtiva()+' (R$ mi '+unidadeDaSerie(model.cenario)+')','Participação estadual bruta de '+ufAtiva()+' no IBS nacional de destino (%)','IBS nacional de destino antes do custeio (R$ mi '+unidadeDaSerie(model.cenario)+')','Premissa de IPCA de 2030 em diante (%)','Variação real da arrecadação de ISS no Município entre 2027 e 2028 (%)','Variação real da arrecadação de ICMS no Município entre 2027 e 2028 (%)','Crescimento real aplicado à receita nacional (%)','Variação relativa da alíquota municipal (%)','Variação relativa da alíquota estadual (%)','Corte de dezembro · média mensal sobre a referência ajustada (%)','Repartição histórica (% do IBS nacional)','Seguro (% do IBS nacional)','Destino (% do IBS nacional)', 'Receita líquida após Fundeb e CGIBS (R$ mi)','Alíquota própria ' + municipio.nome + ' (%)','Alíquota própria '+ufAtiva()+' (%)','Piso da referência (%)','Maior diferença mensal da reserva (R$ mi)','Multas e juros '+ufAtiva()+' (R$ mi)','Compensações e devoluções '+ufAtiva()+' (R$ mi)','Insuficiência estadual do período (R$ mi)','Saldo estadual a compensar (R$ mi)','Hipótese 2026','Coeficiente do Fundo (%)','Parcela histórica vinculada ao ICMS (%)','Fonte do ajuste anual','IBS nacional municipal à referência (R$ mi '+unidadeDaSerie(model.cenario)+')','IBS nacional estadual à referência (R$ mi '+unidadeDaSerie(model.cenario)+')','ISS e ICMS remanescentes (% da alíquota anterior)'],linhas,metaAuditoria);
+ const ipm=ipmIcmsDoCenario(cMeta);
+ if(ipm)metaAuditoria.push([
+  '# IPM-ICMS',ipm.uf,ipm.implicito?'Participação estimada de 2026 (%)':'IPM de 2026 (%)',ipm.ipm2026,
+  'IPM de 2027 (%)',ipm.ipm2027,'Situação de 2027',ipm.situacao,'Crescimento estadual real anual (%)',cMeta.icms
+ ]);
+ const premissaIcms=ipm?'Taxa real anual do ICMS estadual ('+ipm.uf+') de 2027 a 2032 (%)':'Taxa real anual da cota municipal do ICMS de 2027 a 2032 (%)';
+ csv(municipio.chave + '_revisado_receita_anual_'+model.cenario.modo+'_'+municipio.receitas[0][0]+'_'+anoFinal,['Ano','Situação','IPCA anual aplicado (%)','Multiplicador aplicado ao valor do exercício',...colunas,'IBS total bruto de ' + municipio.nome + ' (R$ mi '+unidadeDaSerie(model.cenario)+')','Percentual de custeio do CGIBS utilizado (%)','IBS de ' + municipio.nome + ' após custeio e antes do Fundeb (R$ mi '+unidadeDaSerie(model.cenario)+')','IBS Brasil às alíquotas de referência (R$ mi '+unidadeDaSerie(model.cenario)+')','Seguro Brasil (R$ mi '+unidadeDaSerie(model.cenario)+')','Corte normalizado em dezembro','Municípios beneficiários','Estados e DF beneficiários','Fração RMR nacional','Seguro anterior 2019–2025 (R$ mi '+unidadeDaSerie(model.cenario)+')','Diferença do seguro após incluir 2026 (R$ mi '+unidadeDaSerie(model.cenario)+')','População de ' + municipio.nome,'População de '+ufAtiva(),'População do Brasil','Peso populacional aplicado na cota estadual (%)','Parcela populacional incluída na cota-parte do IBS estadual (R$ mi '+unidadeDaSerie(model.cenario)+')','Variação do destino ante peso de 2026 (R$ mi '+unidadeDaSerie(model.cenario)+')','Variação do seguro ante peso de 2026 (R$ mi '+unidadeDaSerie(model.cenario)+')','Variação da soma das receitas ante peso de 2026 (R$ mi '+unidadeDaSerie(model.cenario)+')','Crescimento de '+ufAtiva()+' (%)','Crescimento de ' + municipio.nome + ' (%)','População ' + municipio.nome + ' / '+ufAtiva()+' (%)','Fonte da população de ' + municipio.nome,'ISS sem substituição pelo IBS (R$ mi '+unidadeDaSerie(model.cenario)+')','Cota ICMS sem substituição pelo IBS (R$ mi '+unidadeDaSerie(model.cenario)+')','Soma de ISS e cota ICMS sem substituição pelo IBS (R$ mi '+unidadeDaSerie(model.cenario)+')','Ano-base do rateio populacional','População de ' + municipio.nome + ' no ano-base do rateio','População de '+ufAtiva()+' no ano-base do rateio','Base distribuível estimada do IBS de '+ufAtiva()+' (R$ mi '+unidadeDaSerie(model.cenario)+')','25% destinados aos municípios de '+ufAtiva()+' (R$ mi '+unidadeDaSerie(model.cenario)+')','IPM-IBS projetado de ' + municipio.nome + ' (%)','Referência municipal aplicada no exercício (%)','Referência estadual aplicada no exercício (%)','Participação de ' + municipio.nome + ' na receita (% do índice recalibrado)','Participação de ' + municipio.nome + ' no IBS nacional de destino (%)','IBS estadual após retenções e diferença de alíquota, antes dos ajustes do art. 118 · '+ufAtiva()+' (R$ mi '+unidadeDaSerie(model.cenario)+')','Participação estadual bruta de '+ufAtiva()+' no IBS nacional de destino (%)','IBS nacional de destino antes do custeio (R$ mi '+unidadeDaSerie(model.cenario)+')','Premissa de IPCA de 2030 em diante (%)','Variação real da arrecadação de ISS no Município entre 2027 e 2028 (%)',premissaIcms,'Crescimento real aplicado à receita nacional (%)','Variação relativa da alíquota municipal (%)','Variação relativa da alíquota estadual (%)','Corte de dezembro · média mensal sobre a referência ajustada (%)','Repartição histórica (% do IBS nacional)','Seguro (% do IBS nacional)','Destino (% do IBS nacional)', 'Receita líquida após Fundeb e CGIBS (R$ mi)','Alíquota própria ' + municipio.nome + ' (%)','Alíquota própria '+ufAtiva()+' (%)','Piso da referência (%)','Maior diferença mensal da reserva (R$ mi)','Multas e juros '+ufAtiva()+' (R$ mi)','Compensações e devoluções '+ufAtiva()+' (R$ mi)','Insuficiência estadual do período (R$ mi)','Saldo estadual a compensar (R$ mi)','Hipótese 2026','Coeficiente do Fundo (%)','Parcela histórica vinculada ao ICMS (%)','Fonte do ajuste anual','IBS nacional municipal à referência (R$ mi '+unidadeDaSerie(model.cenario)+')','IBS nacional estadual à referência (R$ mi '+unidadeDaSerie(model.cenario)+')','ISS e ICMS remanescentes (% da alíquota anterior)'],linhas,metaAuditoria);
 };
-if(el('csvFila'))el('csvFila').onclick=()=>{const y=model.years.find(z=>z.y===+el('ano').value);csv('Fila_nacional_IBS_revisado_'+model.cenario.modo+'_'+y.y,['Posicao','UF','Esfera','Ente','RMR mi de referência','RMR ajustada mi de referência','Participação destino anual','Participação de destino na janela de dezembro','Razão normalizada em dezembro','Seguro anual (R$ mi '+unidadeDaSerie(model.cenario)+')','Razão de dezembro · média mensal sobre a referência ajustada (%)','Seguro em dezembro (R$ mi '+unidadeDaSerie(model.cenario)+')'],filtered.map(z=>[z.rank,z.uf,z.t,z.name,z.r,z.ra,z.d,z.dFila,z.q,z.pay,100*z.razaoDezembro,z.seguroDezembro]))};
+if(el('csvFila'))el('csvFila').onclick=()=>{
+ if(!hfPodeExportarDados())return;
+ const y=model.years.find(z=>z.y===+el('ano').value);csv('Fila_nacional_IBS_revisado_'+model.cenario.modo+'_'+y.y,['Posicao','UF','Esfera','Ente','RMR mi de referência','RMR ajustada mi de referência','Participação destino anual','Participação de destino na janela de dezembro','Razão normalizada em dezembro','Seguro anual (R$ mi '+unidadeDaSerie(model.cenario)+')','Razão de dezembro · média mensal sobre a referência ajustada (%)','Seguro em dezembro (R$ mi '+unidadeDaSerie(model.cenario)+')'],filtered.map(z=>[z.rank,z.uf,z.t,z.name,z.r,z.ra,z.d,z.dFila,z.q,z.pay,100*z.razaoDezembro,z.seguroDezembro]))};
 const seletorMunicipio=el('municipioConsulta');
 const textoMunicipal=[];
 const textos=document.createTreeWalker(document.querySelector('main'),NodeFilter.SHOW_TEXT);
@@ -2288,9 +2671,6 @@ function atualizarRotulosMunicipais(){
 seletorMunicipio.onchange=()=>{
  buscaMunicipio.value='';el('statusBuscaMunicipio').textContent='';
  const anterior=ufAtiva();
- if(model?.cenario?.categoria!=='base'){
-  crescimentosEditados.set(municipio.codigo,{iss:model.cenario.iss,icms:model.cenario.icms});
- }
  municipio=perfisMunicipais.find(p=>p.codigo===Number(seletorMunicipio.value));
  if(ufAtiva()!==anterior){
   for(const [ano,regra] of dadosAnuais){
@@ -2336,6 +2716,15 @@ function moduloInstanciado(nome){
  if(nome==='demografia')return Boolean(HF_MODS.demografia||demografiaModule||HF_MODS.explorador2100||explorador2100);
  if(nome==='evolucao')return Boolean(HF_MODS.evolucao||evolucaoModule);
  if(nome==='equilibrio')return Boolean(HF_MODS.equilibrio||equilibrioFiscal);
+ if(nome==='msc_referencias')return Boolean(window.HFReferenciasMSC);
+ if(nome==='msc_conciliacao')return Boolean(window.HFConciliacaoMSC);
+ if(nome==='msc_complementos')return Boolean(window.HFComplementosMSC);
+ if(nome==='previdencia_referencias')return Array.isArray(window.HFPrevidenciaControles);
+ if(nome==='receitas_fundeb')return Boolean(window.HFReceitasFundeb);
+ if(nome==='rendimentos_depositos')return Boolean(window.HFRendimentosDepositos);
+ if(nome==='recursos_540')return Boolean(window.HFRecursos540);
+ if(nome==='msc_consulta')return Boolean(window.HFConsultaMSC);
+ if(nome==='despesas_livres')return typeof window.HFDespesasLivres?.atualizar==='function';
  return Boolean(HF_MODULOS_ESTADO[nome]);
 }
 
@@ -2347,7 +2736,7 @@ function mostrarAvisoModuloAusente(nome){
  const div=document.createElement('div');
  div.id=idBanner;
  div.setAttribute('role','alert');
- div.style.cssText='margin:0 0 14px;padding:11px 14px;border-radius:10px;background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;font-size:13px;line-height:1.45;';
+ div.style.cssText='margin:0 0 14px;padding:11px 14px;border-radius:10px;background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;font-size:var(--hf-fs-controle);line-height:1.45;';
  div.innerHTML='<strong>Módulo js/modulos/'+escapeHTML(nome)+'.js não encontrado no servidor.</strong> Envie a pasta <code>js/modulos/</code> (tributario.js, diagnostico.js, demografia.js, evolucao.js e equilibrio.js) para o repositório no GitHub e recarregue a página.';
  host.insertBefore(div,host.firstChild);
 }
@@ -2401,19 +2790,30 @@ function garantirModuloApp(nome){
 }
 window.hfGarantirModulo=garantirModuloApp;
 
-const HF_SCROLL_PANES=['projecao','issIcms','transicaoReceita','ibsMunicipal','cotaIbsEstadual','fila','demografia','evolucaoReceita','evolucaoDespesa','equilibrioFiscal'];
+const HF_SCROLL_PANES=['issIcms','ibsMunicipal','cotaIbsEstadual','transicaoReceita','fila','projecao','demografia','evolucaoReceita','evolucaoDespesa','equilibrioFiscal'];
 const HF_STANDALONE_PANES=['diagnostico','cashback','regimesDiferenciados','fundoDesenvolvimentoRegional','origemDestino','metodo','novidades'];
 const HF_SCROLL_SET=new Set(HF_SCROLL_PANES);
 
+function hfServidorLocalVerificado(){
+ return window.SupabaseIBS?.isLocalMode?.()===true&&
+  ['http:','https:'].includes(location.protocol)&&['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+}
+function hfPodeVerAba(id){
+ try{
+  const controle=window.hfAccessControl;
+  if(typeof controle?.acessoValidado!=='function'||typeof controle.podeVerAba!=='function')return hfServidorLocalVerificado();
+  return controle.acessoValidado()===true&&controle.podeVerAba(id)===true;
+ }catch{return false;}
+}
 const hfFlow=(()=>{
  let modoAtual='scroll';
- let paneAtivo='projecao';
+ let paneAtivo=HF_SCROLL_PANES[0];
  let versaoDados=1;
  let scrollLockUntil=0;
  let rafSpy=0;
  let iniciado=false;
  const versaoRenderizada=new Map();
- const secoesNaTela=new Set(['projecao']);
+ const secoesNaTela=new Set();
 
  function painelVisivel(){
   const dv=el('hfDashboardView');
@@ -2422,7 +2822,6 @@ const hfFlow=(()=>{
   return true;
  }
  function marcarBotaoAtivo(id){
-  if(!id)return;
   paneAtivo=id;
   document.querySelectorAll('[data-pane]').forEach(x=>{
    x.setAttribute('aria-selected',String(x.dataset.pane===id));
@@ -2431,11 +2830,11 @@ const hfFlow=(()=>{
  function aplicarVisibilidade(ehScroll,alvoId){
   for(const id of HF_SCROLL_PANES){
    const sec=el(id);
-   if(sec)sec.hidden=!ehScroll;
+   if(sec)sec.hidden=!ehScroll||!hfPodeVerAba(id)||window.hfTrilha?.inclui(id)===false;
   }
   for(const id of HF_STANDALONE_PANES){
    const sec=el(id);
-   if(sec)sec.hidden=ehScroll||(id!==alvoId);
+   if(sec)sec.hidden=ehScroll||(id!==alvoId)||!hfPodeVerAba(id);
   }
   modoAtual=ehScroll?'scroll':'standalone';
  }
@@ -2446,7 +2845,7 @@ const hfFlow=(()=>{
   return r.bottom>=-margem&&r.top<=vh+margem;
  }
  function renderizarSecaoSeNecessario(id,forcar=false){
-  if(!id||!model)return;
+  if(!id||!model||!hfPodeVerAba(id)||window.hfTrilha?.inclui(id)===false)return;
   const sec=el(id);
   if(!sec||sec.hidden)return;
   if(!forcar&&versaoRenderizada.get(id)===versaoDados)return;
@@ -2454,7 +2853,7 @@ const hfFlow=(()=>{
   if(modNome&&(!HF_MODULOS_ESTADO[modNome]||!moduloInstanciado(modNome))){
    garantirModuloApp(modNome).then(ok=>{
     if(ok){
-     renderizarSecaoSeNecessario(id,true);
+     if(painelVisivel())renderizarSecaoSeNecessario(id);
      verificarVisiveisAgora();
     }
    });
@@ -2470,6 +2869,8 @@ const hfFlow=(()=>{
     if(modTrib)modTrib.atualizar(id);
    }else if(id==='fila'){
     drawQueue();
+    ultimaNarrativaSeguro=calcularNarrativaSeguro();
+    window.dispatchEvent(new CustomEvent('hf:seguro-atualizado',{detail:ultimaNarrativaSeguro}));
    }else if(id==='demografia'){
     const modDem=HF_MODS.demografia||demografiaModule;
     const modExp=HF_MODS.explorador2100||explorador2100;
@@ -2496,11 +2897,10 @@ const hfFlow=(()=>{
   if(!painelVisivel())return;
   if(modoAtual!=='scroll'){
    if(paneAtivo==='diagnostico')renderizarSecaoSeNecessario('diagnostico');
+   if(paneAtivo==='metodo')atualizarTabelasMetodoSobDemanda();
    return;
   }
-  renderizarSecaoSeNecessario('projecao');
   for(const id of HF_SCROLL_PANES){
-   if(id==='projecao')continue;
    if(secoesNaTela.has(id)||estaPertoDaViewport(el(id))){
     renderizarSecaoSeNecessario(id);
    }
@@ -2519,10 +2919,12 @@ const hfFlow=(()=>{
  function atualizarScrollSpy(){
   if(modoAtual!=='scroll'||!painelVisivel())return;
   const limiar=175;
-  let escolhido=HF_SCROLL_PANES[0];
+  const visiveis=HF_SCROLL_PANES.filter(id=>el(id)&&!el(id).hidden);
+  if(!visiveis.length)return;
+  let escolhido=visiveis[0];
   const noFundo=(window.innerHeight+window.scrollY)>=(document.documentElement.scrollHeight-24);
   if(noFundo){
-   escolhido=HF_SCROLL_PANES[HF_SCROLL_PANES.length-1];
+   escolhido=visiveis.at(-1);
   }else{
    for(const id of HF_SCROLL_PANES){
     const sec=el(id);
@@ -2538,23 +2940,32 @@ const hfFlow=(()=>{
   }
  }
  function navegarPara(id,opts={}){
+  if(!hfPodeVerAba(id))return;
   const ehScroll=HF_SCROLL_SET.has(id);
   const mudouModo=(ehScroll&&modoAtual!=='scroll')||(!ehScroll&&modoAtual!=='standalone');
   aplicarVisibilidade(ehScroll,id);
+  if(ehScroll&&window.hfTrilha?.inclui(id)===false){
+   // Planilhas e documento usam o estado da simulação, sem abrir o capítulo fonte.
+   modoAtual='standalone';
+   marcarBotaoAtivo(null);
+   HF_MODS.equilibrio?.suspender?.();
+   return;
+  }
+  if(ehScroll)perfilMunicipioModule.agendarPerfil();
   marcarBotaoAtivo(id);
   if(!ehScroll){
    const modEqSusp=HF_MODS.equilibrio||equilibrioFiscal;if(modEqSusp)modEqSusp.suspender();
    if(id==='diagnostico')renderizarSecaoSeNecessario('diagnostico');
+   if(id==='metodo')atualizarTabelasMetodoSobDemanda();
    if(id==='novidades'&&typeof window.carregarLegislacaoCGIBS==='function')window.carregarLegislacaoCGIBS(false);
    if(!opts.semRolar)window.scrollTo({top:0,behavior:'auto'});
    return;
   }
   renderizarSecaoSeNecessario(id);
-  if(id!=='projecao')renderizarSecaoSeNecessario('projecao');
   if(!opts.semRolar){
    scrollLockUntil=Date.now()+(opts.instant?120:950);
    const behavior=(opts.instant||mudouModo)?'auto':'smooth';
-   if(id==='projecao'){
+   if(id===HF_SCROLL_PANES.find(p=>el(p)?.hidden===false)){
     window.scrollTo({top:0,behavior});
    }else{
     const alvo=el(id);
@@ -2566,8 +2977,8 @@ const hfFlow=(()=>{
  function iniciar(){
   if(iniciado)return;
   iniciado=true;
-  aplicarVisibilidade(true,'projecao');
-  marcarBotaoAtivo('projecao');
+  aplicarVisibilidade(true,HF_SCROLL_PANES[0]);
+  marcarBotaoAtivo(HF_SCROLL_PANES.find(id=>el(id)?.hidden===false));
   if(typeof IntersectionObserver==='function'){
    const io=new IntersectionObserver(entries=>{
     if(!painelVisivel()||modoAtual!=='scroll')return;
@@ -2594,27 +3005,11 @@ const hfFlow=(()=>{
     atualizarScrollSpy();
    });
   },{passive:true});
-  let precarregadoScroll=false;
-  function precarregarModulosScroll(){
-   if(precarregadoScroll||!painelVisivel())return;
-   precarregadoScroll=true;
-   const fila=['tributario','demografia','evolucao','equilibrio'];
-   setTimeout(()=>{
-    fila.forEach(nome=>{
-     garantirModuloApp(nome).then(ok=>{
-      if(ok&&painelVisivel()&&modoAtual==='scroll'){
-       for(const secId of HF_SCROLL_PANES){
-        if(HF_MODULO_POR_SECAO[secId]===nome)renderizarSecaoSeNecessario(secId);
-       }
-      }
-     });
-    });
-   },250);
-  }
+  // Carregar apenas o capítulo solicitado ou próximo da área visível.
+  // O observador e o scroll também atendem à leitura contínua.
   window.addEventListener('hf:painel-visivel',()=>{
    verificarVisiveisAgora();
    atualizarScrollSpy();
-   precarregarModulosScroll();
   });
   verificarVisiveisAgora();
  }
@@ -2623,7 +3018,6 @@ const hfFlow=(()=>{
   renderizarSecaoSeNecessario('projecao',true);
   verificarVisiveisAgora();
   atualizarScrollSpy();
-  precarregarModulosScroll();
  }
  return {iniciar,navegarPara,invalidarEAtualizarVisiveis,verificarVisiveisAgora,renderizarSecaoSeNecessario,liberarEAtualizar};
 })();
@@ -2631,13 +3025,14 @@ const hfFlow=(()=>{
 window.hfNavegarModulo=hfFlow.navegarPara;
 window.hfFlow=hfFlow;
 document.querySelectorAll('[data-pane]').forEach(b=>{
- b.onclick=()=>{hfFlow.navegarPara(b.dataset.pane);};
+ if(b.dataset.hfBound!=='1')b.onclick=()=>{hfFlow.navegarPara(b.dataset.pane);};
 });
 
 el('ano').innerHTML=Array.from({length:anoFinal-inicioReparticao+1},(_,i)=>'<option>'+String(inicioReparticao+i)+'</option>').join('');el('ano').value='2032';
 el('anoIndicadores').innerHTML=el('ano').innerHTML;
 el('anoIndicadores').onchange=()=>{el('ano').value=el('anoIndicadores').value;page=0;drawQueue();ultimaNarrativaSeguro=calcularNarrativaSeguro();window.dispatchEvent(new CustomEvent('hf:seguro-atualizado',{detail:ultimaNarrativaSeguro}));};
 el('verPosicaoFila').onclick=()=>{
+ if(!hfPodeVerAba('fila'))return;
  el('busca').value='';
  el('tipo').value='';
  hfFlow.navegarPara('fila',{semRolar:true});
@@ -2665,7 +3060,7 @@ function ajustarPasso(campo,sentido){
  const max=maximoDoCampo(campo);
  const min=Number(campo.dataset.min);
  const finalVal=Math.min(max,Math.max(min,proximo));
- const dec=campo.dataset.param==='receitaNacional'?2:1;
+ const dec=campo.dataset.param==='receitaNacional'||campo.dataset.taxaPadrao!==undefined?2:1;
  campo.value=finalVal.toFixed(dec).replace('.',',');
  agendarRedraw();
 }
@@ -2698,7 +3093,7 @@ el('modoPopulacao').onchange=()=>{
 };
 if(el('modoCrescimentoNacional')){
  el('modoCrescimentoNacional').onchange=()=>{
-  if(!redraw()&&model)el('modoCrescimentoNacional').value=model.cenario.modoCrescimento||'constante';
+  if(!redraw()&&model)el('modoCrescimentoNacional').value=model.cenario.modoCrescimento||'demografico';
  };
 }
 function atualizarUiBaseDestino(){
@@ -2778,15 +3173,18 @@ async function carregarPesosConsumoRemoto(){
  }
 }
 el('reset').onclick=()=>{
+ const {ipm}=referenciasTributos(municipio);
+ if(ipm?.ativo)taxasIcmsPorUF.delete(ipm.uf);
  crescimentosEditados.delete(municipio.codigo);
  for(const campo of camposCenario)campo.value=campo.defaultValue;
- configurarCrescimentosMunicipais();
  fechamento=null;el('msgFecho').textContent='';dadosAnuais.clear();subindicesAnuais.clear();materialIndices.clear();edicaoAnual++;
+ referenciasPorCidade.clear();
+ configurarCrescimentosMunicipais();
  hfProjState.modoValor='real';
  hfProjState.metrica=hfProjState.escala==='percapita'?'percapita':'real';
  el('modoValores').value='real';
  el('modoPopulacao').value='ponderada-20';
- if(el('modoCrescimentoNacional'))el('modoCrescimentoNacional').value='constante';
+ if(el('modoCrescimentoNacional'))el('modoCrescimentoNacional').value='demografico';
  redraw();lerExercicio();
 };
 let edicaoAnual=0;
@@ -2877,10 +3275,10 @@ el('aplicaAno').onclick=async()=>{
 };
 el('limpaAno').onclick=()=>{const y=Number(el('exRegra').value);for(const m of [dadosAnuais,subindicesAnuais,materialIndices])m.delete(y);edicaoAnual++;redraw();lerExercicio()};
 el('exRegra').onchange=lerExercicio;
-el('modeloSC').onclick=()=>csv('Modelo_IPM_SC_'+el('exRegra').value,['municipio','ipm'],Object.keys(rateioUF()).sort().map(nome=>[nome,'']));
-el('modeloComponentes').onclick=()=>csv('Modelo_Anexo_II_SC',['municipio','oe','rti','rei','ambiental'],Object.keys(rateioUF()).sort().map(nome=>[nome,'','','','']));
+el('modeloSC').onclick=()=>hfPodeExportarDados()&&csv('Modelo_IPM_SC_'+el('exRegra').value,['municipio','ipm'],Object.keys(rateioUF()).sort().map(nome=>[nome,'']));
+el('modeloComponentes').onclick=()=>hfPodeExportarDados()&&csv('Modelo_Anexo_II_SC',['municipio','oe','rti','rei','ambiental'],Object.keys(rateioUF()).sort().map(nome=>[nome,'','','','']));
 const camposFecho=['ibge','principal_2026','cota_icms_ou_iss_df_2026','rmr_oficial','rmr_cota_ou_iss_df_oficial','coeficiente_oficial_pct'];
-el('modeloFecho').onclick=()=>csv('Modelo_fechamento_2026_em_reais',camposFecho,base.map(e=>[e[8],'','','','','']));
+el('modeloFecho').onclick=()=>hfPodeExportarDados()&&csv('Modelo_fechamento_2026_em_reais',camposFecho,base.map(e=>[e[8],'','','','','']));
 function lerFecho(texto){
  const linhas=texto.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
  const separar=line=>line.split(';').map(v=>v.trim().replace(/^"(.*)"$/,'$1'));
@@ -2912,12 +3310,16 @@ el('aplicaFecho').onclick=async()=>{
   const soma=[...mapa.values()].reduce((s,r)=>s+r.ano,0);
   if(Math.abs(soma-n)>.01)throw Error('O total informado diverge da soma dos entes em '+nf(Math.abs(soma-n))+' milhões.');
   if(!redraw())throw Error(el('status').textContent);
-  fechamento={mapa,fonte,n};edicaoAnual++;redraw();el('msgFecho').textContent='Série nacional aplicada. Fonte: '+fonte;
+  fechamento={mapa,fonte,n};edicaoAnual++;
+  referenciasPorCidade.clear();
+  configurarCrescimentosMunicipais();
+  redraw();el('msgFecho').textContent='Série nacional aplicada. Fonte: '+fonte;
  }catch(e){el('msgFecho').textContent=e.message}
 };
-if(el('csvMensal'))el('csvMensal').onclick=()=>csv('Seguro_IBS_conferencia_mensal', ['Ano','Mês',...['Reserva nacional','Pago no Brasil','Pago a '+municipio.nome,'Diferença'].map(nome=>nome+' (R$ mi '+unidadeDaSerie(model.cenario)+')')],model.meses.map(v=>[...v,v[3]-v[2]]));
+if(el('csvMensal'))el('csvMensal').onclick=()=>hfPodeExportarDados()&&csv('Seguro_IBS_conferencia_mensal', ['Ano','Mês',...['Reserva nacional','Pago no Brasil','Pago a '+municipio.nome,'Diferença'].map(nome=>nome+' (R$ mi '+unidadeDaSerie(model.cenario)+')')],model.meses.map(v=>[...v,v[3]-v[2]]));
 
 if(el('csvBaseNacional'))el('csvBaseNacional').onclick=()=>{
+ if(!hfPodeExportarDados())return;
  const rubricas=['ISS','Cota-parte do ICMS','ICMS líquido das transferências municipais'];
  const cabecalho=['IBGE','UF','Esfera','Ente',...rubricas.flatMap(k=>[k+' acumulado 2025 (R$)',k+' acumulado 2026 (R$)',k+' de 2026 (R$ mi)',k+' — origem da projeção']),'Receita média de referência em 2026 (R$ mi)','Coeficiente do fundo (%)','Referência ajustada do seguro (R$ mi)'];
  const registros=model.baseRef.entes.map(e=>{
@@ -2934,7 +3336,9 @@ if(el('csvBaseNacional'))el('csvBaseNacional').onclick=()=>{
  });
  csv('Base_nacional_IBS_2026',cabecalho,registros);
 };
-if(el('csvValidacaoReceitas'))el('csvValidacaoReceitas').onclick=()=>{window.location.href=(window.IBS_API_BASE||'')+'/api/v1/exportar/auditoria-csv';return; /* original below */
+if(el('csvValidacaoReceitas'))el('csvValidacaoReceitas').onclick=()=>{
+ if(!hfPodeExportarDados())return;
+ window.location.href=(window.IBS_API_BASE||'')+'/api/v1/exportar/auditoria-csv';return; /* original below */
  const linhas=perfisMunicipais.flatMap(p=>registrosValidacao(p.codigo).map(([ano,i,original,dca,rreo,valor,status,motivo,acumulado,mes])=>{
   const dinheiro=v=>valorAuditado(v)??'';
   const estimativa=status===0?auditoriaReceitas.estimativas[p.codigo]?.[i]:null;
@@ -2951,7 +3355,7 @@ if(el('csvValidacaoReceitas'))el('csvValidacaoReceitas').onclick=()=>{window.loc
   'Acumulado revisado de 2025 (R$)','Mês de corte','MSC consultada',
   'MSC agregada de dezembro (R$)','MSC de encerramento (R$)','Repasse bruto FECAM (R$)','Demonstrativo FECAM','Siope/FNDE (R$)','Consulta Siope/FNDE','Base local (R$)','Fonte local','Documento local'],linhas);
 };
-if(el('csvReferencia'))el('csvReferencia').onclick=()=>csv('Referencias_IBS_'+model.cenario.tipoBase,['IBGE','UF','Esfera','Ente','RMR em R$ mi','RMR ajustada do seguro em R$ mi','Coeficiente histórico (%)','População média 2019–2026','Coeficiente CGIBS informado (%)','Diferença (p.p.)'],model.baseRef.entes.map(e=>[e.code,e.uf,e.t,e.name,e.r,e.ra,100*e.r/model.total,e.pop,e.oficial??'',e.oficial===null?'':100*e.r/model.total-e.oficial]));
+if(el('csvReferencia'))el('csvReferencia').onclick=()=>hfPodeExportarDados()&&csv('Referencias_IBS_'+model.cenario.tipoBase,['IBGE','UF','Esfera','Ente','RMR em R$ mi','RMR ajustada do seguro em R$ mi','Coeficiente histórico (%)','População média 2019–2026','Coeficiente CGIBS informado (%)','Diferença (p.p.)'],model.baseRef.entes.map(e=>[e.code,e.uf,e.t,e.name,e.r,e.ra,100*e.r/model.total,e.pop,e.oficial??'',e.oficial===null?'':100*e.r/model.total-e.oficial]));
 
 
 function criarComparador(){
@@ -2960,7 +3364,7 @@ function criarComparador(){
  const tipEl=el('cmpTooltip'),sugEl=el('cmpSugestoes'),sugLblEl=el('cmpSugLbl');
  const sliderHoriz=el('limiteComparar'),horizValEl=el('cmpHorizonVal'),horizTicksEl=el('cmpHorizonTicks');
  const btnTodaUf=el('btnCmpTodaUf'),tblWrapEl=el('cmpTblWrap');
- const cores=window.HF_THEME?.comparador||['#008A5B','#1D4ED8','#D94624','#0284C7','#D97706'];
+ const cores=window.HF_THEME?.comparador||['#0F2942','#116358','#3B749B','#465E7A','#942A2A'];
  const selecionados=new Map(),cacheSerie=new Map(),cachePop=new Map(),cacheUF=new Map();
  const ROTULO_PORTE_CMP={
   ate_20k:'até 20 mil hab.',
@@ -3297,7 +3701,7 @@ function criarComparador(){
   if(todaUF){
    linhas=obterLinhasUF(ufAtual,anoFixado).map(item=>({
     ...item,
-    cor:selecionados.get(item.codigo)||'#E3D5BE',
+    cor:selecionados.get(item.codigo)||'#DCE4EB',
     noGrafico:selecionados.has(item.codigo)
    }));
   }else{
@@ -3340,7 +3744,7 @@ function criarComparador(){
    else if(l.codigo===municipio.codigo)clsList.push('is-header-row');
    const rowCls=clsList.length?' class="'+clsList.join(' ')+'"':'';
    const rowAttr=l.noGrafico?' data-cmp-row="'+l.codigo+'"':'';
-   const barCor=l.noGrafico?l.cor:'#5E4B3C';
+   const barCor=l.noGrafico?l.cor:'#5E6E82';
    return '<tr'+rowCls+rowAttr+'>'+
     '<td><div class="cmp-city-wrap"><span class="cmp-rank-num">'+(idx+1)+'.</span><span class="marca-municipio" aria-hidden="true" style="--cor:'+l.cor+'"></span><span class="cmp-city-name">'+escapeHTML(l.nome)+'</span></div></td>'+
     '<td>'+(Number.isFinite(l.pop)&&l.pop>0?nf(Math.round(l.pop),0):'—')+'</td>'+
@@ -3385,7 +3789,7 @@ function criarComparador(){
   if(!g)return;
   const {series,x,y,topo,fundo}=vista;
   const px=x(anoFixado);
-  let pts='<line x1="'+px.toFixed(1)+'" x2="'+px.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#0C1530" stroke-opacity="0.32" stroke-width="1.5"/>';
+  let pts='<line x1="'+px.toFixed(1)+'" x2="'+px.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#0F2942" stroke-opacity="0.32" stroke-width="1.5"/>';
   for(const s of series){
    const r=s.anos.get(anoFixado);
    const v=valorMetrica(r);
@@ -3414,7 +3818,7 @@ function criarComparador(){
   const {series,x,y,topo,fundo}=vista;
   const px=x(anoHover);
   if(g){
-   let pts='<line x1="'+px.toFixed(1)+'" x2="'+px.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#5E4B3C" stroke-width="1.15" stroke-dasharray="3 3"/>';
+   let pts='<line x1="'+px.toFixed(1)+'" x2="'+px.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#5E6E82" stroke-width="1.15" stroke-dasharray="3 3"/>';
    for(const s of series){
     const r=s.anos.get(anoHover);
     const v=valorMetrica(r);
@@ -3447,7 +3851,7 @@ function criarComparador(){
   sincronizarControlesVista();
   const ultimo=atualizarVisualHorizonte(sliderHoriz?.value||2040);
   const largura=Math.max(280,svg.clientWidth||720);
-  const dir=largura-16,topo=36,fundo=320;
+  const dir=largura-18,topo=36,fundo=320;
 
   const series=Array.from(selecionados,([codigo,cor])=>{
    const cidade=perfilPorCodigo.get(codigo);
@@ -3479,7 +3883,7 @@ function criarComparador(){
    const esq=34;
    const x=a=>esq+(a-inicio)*(dir-esq)/(ultimo-inicio);
    vista={series,x,y:()=>fundo,esq,dir,topo,fundo,largura,ultimo};
-   svg.innerHTML='<text text-anchor="middle" x="50%" y="50%" fill="#5E4B3C">'+(series.length?'Mude o horizonte ou a métrica para visualizar a série.':'Adicione um município para comparar.')+'</text>';
+   svg.innerHTML='<text text-anchor="middle" x="50%" y="50%" fill="#5E6E82">'+(series.length?'Mude o horizonte ou a métrica para visualizar a série.':'Adicione um município para comparar.')+'</text>';
    atualizarAnoFixado(atualizarTab);
    atualizarCursorHover(false);
    return;
@@ -3497,7 +3901,7 @@ function criarComparador(){
    const lbl=fmtEixoY(i*passo);
    if(lbl.length>maxCharsY)maxCharsY=lbl.length;
   }
-  const esq=Math.max(30,Math.min(54,Math.ceil(maxCharsY*7.0)+10));
+  const esq=Math.max(30,maxCharsY*8+10);
   const x=a=>esq+(a-inicio)*(dir-esq)/(ultimo-inicio);
   const y=v=>fundo-(v-baseY)*(fundo-topo)/(tetoY-baseY);
 
@@ -3508,14 +3912,14 @@ function criarComparador(){
   const xDiv=Math.min(dir,Math.max(esq,x(2025.5)));
   if(xDiv>esq+4){
    partes.push(
-    '<rect x="'+esq+'" y="'+topo+'" width="'+(xDiv-esq).toFixed(1)+'" height="'+(fundo-topo)+'" fill="#F9F4EB" rx="3"/>',
-    '<line x1="'+xDiv.toFixed(1)+'" x2="'+xDiv.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#E3D5BE" stroke-width="1.1" stroke-dasharray="3 3"/>'
+    '<rect x="'+esq+'" y="'+topo+'" width="'+(xDiv-esq).toFixed(1)+'" height="'+(fundo-topo)+'" fill="#F1F5F9" rx="3"/>',
+    '<line x1="'+xDiv.toFixed(1)+'" x2="'+xDiv.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#DCE4EB" stroke-width="1.1" stroke-dasharray="3 3"/>'
    );
    if(xDiv-esq>=58){
-    partes.push('<text x="'+(esq+8)+'" y="'+(topo+13)+'" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#5E4B3C">REALIZADO</text>');
+    partes.push('<text x="'+(esq+8)+'" y="'+(topo+13)+'" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#5E6E82">REALIZADO</text>');
    }
    if(dir-xDiv>=72){
-    partes.push('<text x="'+(xDiv+8).toFixed(1)+'" y="'+(topo+13)+'" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#008A5B">PROJEÇÃO</text>');
+    partes.push('<text x="'+(xDiv+8).toFixed(1)+'" y="'+(topo+13)+'" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#116358">PROJEÇÃO</text>');
    }
   }
 
@@ -3524,8 +3928,8 @@ function criarComparador(){
    const v=i*passo,py=y(v);
    const ehBase=i===Math.round(baseY/passo);
    partes.push(
-    '<line x1="'+esq+'" x2="'+dir+'" y1="'+py.toFixed(1)+'" y2="'+py.toFixed(1)+'" stroke="'+(ehBase?'#E3D5BE':'#E3D5BE')+'" stroke-width="'+(ehBase?'1.2':'1')+'"'+(ehBase?'':' stroke-dasharray="3 3"')+'/>',
-    '<text x="'+(esq-6)+'" y="'+(py+3.5).toFixed(1)+'" text-anchor="end" font-size="12" fill="#5E4B3C">'+fmtEixoY(v)+'</text>'
+    '<line x1="'+esq+'" x2="'+dir+'" y1="'+py.toFixed(1)+'" y2="'+py.toFixed(1)+'" stroke="'+(ehBase?'#DCE4EB':'#DCE4EB')+'" stroke-width="'+(ehBase?'1.2':'1')+'"'+(ehBase?'':' stroke-dasharray="3 3"')+'/>',
+    '<text data-hf-axis="y" x="'+(esq-6)+'" y="'+(py+3.5).toFixed(1)+'" text-anchor="end" font-size="10" font-weight="400" fill="#5E6E82">'+fmtEixoY(v)+'</text>'
    );
   }
 
@@ -3533,7 +3937,7 @@ function criarComparador(){
   const refVal=metrica==='varAnual'?0:(metrica==='base100'?100:null);
   if(refVal!=null&&refVal>=baseY&&refVal<=tetoY){
    const yr=y(refVal);
-   partes.push('<line x1="'+esq+'" x2="'+dir+'" y1="'+yr.toFixed(1)+'" y2="'+yr.toFixed(1)+'" stroke="#5E4B3C" stroke-width="1.25" stroke-dasharray="4 3"/>');
+   partes.push('<line x1="'+esq+'" x2="'+dir+'" y1="'+yr.toFixed(1)+'" y2="'+yr.toFixed(1)+'" stroke="#5E6E82" stroke-width="1.25" stroke-dasharray="4 3"/>');
   }
 
   // Marcos regulatórios verticais (2029 Transição e 2033 Destino)
@@ -3545,9 +3949,9 @@ function criarComparador(){
   for(const m of marcos){
    if(m.y<=inicio||m.y>ultimo)continue;
    partes.push(
-    '<line x1="'+m.mx.toFixed(1)+'" x2="'+m.mx.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#E3D5BE" stroke-width="1.2" stroke-dasharray="4 3"/>',
-    '<text x="'+(m.mx+m.dx).toFixed(1)+'" y="14" text-anchor="'+m.anchor+'" font-size="10" font-weight="700" fill="#0C1530">'+m.y+'</text>',
-    '<text x="'+(m.mx+m.dx).toFixed(1)+'" y="26" text-anchor="'+m.anchor+'" font-size="9.5" fill="#5E4B3C">('+m.t+')</text>'
+    '<line x1="'+m.mx.toFixed(1)+'" x2="'+m.mx.toFixed(1)+'" y1="'+topo+'" y2="'+fundo+'" stroke="#DCE4EB" stroke-width="1.2" stroke-dasharray="4 3"/>',
+    '<text x="'+(m.mx+m.dx).toFixed(1)+'" y="14" text-anchor="'+m.anchor+'" font-size="10" font-weight="700" fill="#0F2942">'+m.y+'</text>',
+    '<text x="'+(m.mx+m.dx).toFixed(1)+'" y="26" text-anchor="'+m.anchor+'" font-size="9.5" fill="#5E6E82">('+m.t+')</text>'
    );
   }
 
@@ -3559,7 +3963,7 @@ function criarComparador(){
   }
   marcasX.push(ultimo);
   for(const a of marcasX){
-   partes.push('<text x="'+x(a).toFixed(1)+'" y="'+(fundo+22)+'" text-anchor="middle" font-size="12" fill="'+(a===inicio||a===ultimo?'#0C1530':'#5E4B3C')+'" font-weight="'+(a===inicio||a===ultimo?'700':'500')+'">'+a+'</text>');
+   partes.push('<text data-hf-axis="x" x="'+x(a).toFixed(1)+'" y="'+(fundo+22)+'" text-anchor="middle" font-size="10" font-weight="400" fill="'+(a===inicio||a===ultimo?'#0F2942':'#5E6E82')+'">'+a+'</text>');
   }
 
   // Curvas comparativas
@@ -3752,7 +4156,10 @@ function criarComparador(){
   if(anoHover!=null)atualizarCursorHover(true);
  };
 
- if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(!painel.hidden&&svg.clientWidth>0&&svg.clientWidth!==vista?.largura)desenhar(false);}).observe(svg);
+ if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
+  const mudou=()=>!painel.hidden&&svg.clientWidth>0&&Math.max(280,svg.clientWidth)!==vista?.largura;
+  if(mudou())requestAnimationFrame(()=>{if(mudou())desenhar(false);});
+ }).observe(svg);
  else window.addEventListener('resize',()=>desenhar(false));
  return {atualizar};
 }
@@ -3762,10 +4169,11 @@ const comparador=criarComparador();
 
 // Botões de atalho do ribbon de cenário (#projecao)
 el('hfBtnAbrirCenario')?.addEventListener('click',()=>{
-  if(el('hfPremissasModal'))window.abrirModal?.('hfPremissasModal');
+  if(window.hfAbrirPremissasModal)window.hfAbrirPremissasModal();
   else{const d=el('ajustarCenario');if(d){d.open=true;d.scrollIntoView({behavior:'smooth',block:'start'});}}
  });
  el('hfBtnAbrirSerie')?.addEventListener('click',()=>{
+  garantirTabelaAnualPronta();
   const tit=el('tituloModalSerieAnual');
   if(tit)tit.textContent='Valores Anuais · '+municipio.nome+' - '+ufAtiva();
   window.abrirModal?.('modalSerieAnual');
@@ -3804,6 +4212,7 @@ el('hfBtnAbrirCenario')?.addEventListener('click',()=>{
   filtrar();
 
   btnCsv?.addEventListener('click', () => {
+   if(!hfPodeExportarDados())return;
    const visiveis = linhas.filter(tr => !tr.hidden);
    const dados = (visiveis.length ? visiveis : linhas).map(tr =>
     Array.from(tr.cells, td => td.textContent.replace(/\s+/g, ' ').trim())
@@ -3817,11 +4226,46 @@ el('hfBtnAbrirCenario')?.addEventListener('click',()=>{
  })();
 
 const perfilMunicipioModule = (()=>{
+ // Bases nacionais por competência. Atualizar com tests/perfil_brasil.sql
+ // quando houver nova carga. Os somatórios da DCA são em centavos.
+ const brasil = {
+  areaKm2: 8509360.850, // IBGE, AR_BR_2025
+  pib2023: 10943345438880, // IBGE, soma dos 5.570 PIBs de 2023, inclusive o DF
+  caged: { 'out/2026': 48374598 }, // Novo Caged, estoque Brasil (caged_meta.brasil_total_serie)
+  receitas2025: { centavos: 133931833947845, municipios: 5512 },
+  despesas2025: { centavos: 124276618462525, municipios: 5518 }
+ };
+ // IBGE, AR_BR_MUN_2025. Usar apenas se faltar a área no perfil.
  const FALLBACK_EXTRAS = {
-  4208203: { area_km2: 289.215 }
+  4208203: { area_km2: 289.215 },
+  5101837: { area_km2: 4704.488 },
+  5106240: { area_km2: 8720.777 },
+  5107925: { area_km2: 8454.830 }
  };
  let pibMap = null;
  let reqSeq = 0;
+ let agendamentoPerfil;
+ let perfilPendente = false;
+ let primeiroPerfilExecutado = false;
+
+ function perfilVisivel(){
+  return !el('hfDashboardView')?.hidden && el('demografia')?.hidden === false &&
+   hfPodeVerAba('demografia') && window.hfTrilha?.inclui('demografia') !== false;
+ }
+
+ // Aguarde a seleção do município e confirme a etapa antes da consulta.
+ function agendarPerfil(){
+  if (!perfilPendente || !perfilVisivel()) return;
+  clearTimeout(agendamentoPerfil);
+  const atraso = primeiroPerfilExecutado ? 120 : 0;
+  agendamentoPerfil = setTimeout(() => {
+   if (!perfilVisivel()) return;
+   perfilPendente = false;
+   primeiroPerfilExecutado = true;
+   carregarPerfil();
+  }, atraso);
+ }
+ window.addEventListener('hf:painel-visivel', agendarPerfil);
 
  function obterPibMap(){
   if (pibMap) return pibMap;
@@ -3848,6 +4292,20 @@ const perfilMunicipioModule = (()=>{
   return 'R$ ' + nf(n / 1e6, 1) + ' milhões';
  }
 
+ // O PIB de 2023 só pode ser dividido pela população do próprio ano.
+ function atualizarPibConsumo(pop2023, interpolada){
+  const pib = Number(obterPibMap()[municipio.codigo]);
+  const disponivel = Number.isFinite(pib) && pib > 0;
+  const temPop = Number.isFinite(pop2023) && pop2023 > 0;
+  el('demConsumoCidade').textContent = municipio.nome + ' (' + ufAtiva() + ')';
+  el('demConsumoPib').textContent = formatarPibReais(pib);
+  el('demConsumoPibPc').textContent = disponivel && temPop ? 'R$ ' + nf(pib / pop2023, 2) : '—';
+  el('demConsumoPibNota').textContent = !disponivel ? 'PIB municipal de 2023 indisponível.' :
+   !temPop ? 'Falta a população de 2023 para calcular o PIB por habitante.' :
+   'O painel divide o PIB de 2023 por ' + nf(pop2023, 0) + ' habitantes' +
+   (interpolada ? ', população estimada entre os anos disponíveis na série demográfica.' : ', população de 2023 na série demográfica.');
+ }
+
  function formatarCaged(val){
   const n = Number(val);
   if (!Number.isFinite(n) || n < 0) return '—';
@@ -3862,109 +4320,134 @@ const perfilMunicipioModule = (()=>{
   return 'R$ ' + nf(n, 1) + ' milhões';
  }
 
- function aplicarExtras(extra){
-  const terrEl = el('hfPerfilTerritorio');
-  const cagedEl = el('hfPerfilCaged');
-  const cagedLblEl = el('hfPerfilCagedLbl');
-  if (terrEl) terrEl.textContent = formatarAreaKm2(extra?.area_km2 ?? extra?.territorio_km2);
-  if (cagedEl) cagedEl.textContent = formatarCaged(extra?.empregos_caged ?? extra?.empregos_formais_caged);
-  if (cagedLblEl){
-   const ref = extra?.caged_referencia ? ' (' + String(extra.caged_referencia).trim() + ')' : '';
-   cagedLblEl.textContent = 'Empregos formais' + ref;
+ // Calcular antes de abreviar o número principal. Conservar algarismos
+ // significativos para municípios cuja participação ficaria em 0,00%.
+ function exibir(id, texto, valor, total, fonte){
+  const campo = el(id), fatia = el(id + 'Brasil');
+  if (campo) {
+   campo.textContent = texto;
+   campo.title = fonte || '';
   }
+  if (!fatia) return;
+  const temValor = valor != null && Number.isFinite(valor) && valor >= 0;
+  const mostrar = temValor && Number.isFinite(total) && total > 0 && valor <= total;
+  fatia.hidden = !mostrar;
+  fatia.textContent = '';
+  fatia.title = '';
+  fatia.removeAttribute?.('aria-label');
+  if (!mostrar) return;
+
+  const percentual = 100 * valor / total;
+  const casas = percentual > 0 && percentual < 0.01
+   ? Math.min(6, 1 - Math.floor(Math.log10(percentual))) : 2;
+  const rotulo = percentual > 0 && percentual < 0.0000005 ? '< 0,000001%' : nf(percentual, casas) + '%';
+  fatia.textContent = '– ' + rotulo;
+  fatia.title = 'Participação no Brasil · ' + fonte;
+  fatia.setAttribute?.('aria-label', rotulo + ' do total brasileiro. ' + fonte);
  }
 
- async function atualizar(){
+ function aplicarExtras(extra, cod){
+  const area = Number(extra?.area_km2 ?? extra?.territorio_km2 ?? FALLBACK_EXTRAS[cod]?.area_km2);
+  exibir('hfPerfilTerritorio', formatarAreaKm2(area), area > 0 ? area : null, brasil.areaKm2,
+   (area > 0 ? nf(area, 3) + ' km² no município. ' : '') + 'IBGE · Área do Brasil em 2025 · ' + nf(brasil.areaKm2, 3) + ' km²');
+
+  const valor = extra?.empregos_caged ?? extra?.empregos_formais_caged;
+  const empregos = valor == null || valor === '' ? null : Number(valor);
+  const ref = String(extra?.caged_referencia || '').trim();
+  const total = brasil.caged[ref.toLowerCase()];
+  const lbl = el('hfPerfilCagedLbl');
+  if (lbl) lbl.textContent = 'Empregos formais' + (ref ? ' (' + ref + ')' : '');
+  exibir('hfPerfilCaged', empregos == null ? '—' : formatarCaged(empregos), empregos, total,
+   total ? 'Novo Caged · ' + nf(total, 0) + ' vínculos no Brasil em ' + ref : 'Total nacional indisponível para esta competência.');
+ }
+
+ function exibirFiscal(tipo, info){
+  const receita = tipo === 'Receitas';
+  const base = receita ? brasil.receitas2025 : brasil.despesas2025;
+  const mi = Number(info?.ano) === 2025 ? Number(info.valorMi) : NaN;
+  const valido = Number.isFinite(mi) && mi > 0;
+  const criterio = receita ? 'Receitas correntes após deduções' : 'Despesas correntes liquidadas';
+  const fonte = valido
+   ? 'Siconfi · DCA 2025 · ' + criterio + ' · ' + nf(base.municipios, 0) + ' municípios com dados no Brasil, sem o DF. Total de R$ ' + nf(base.centavos / 100, 2) + '.'
+   : 'Sem valor comparável de 2025 para este município.';
+  exibir('hfPerfil' + tipo, formatarFinanceiroMi(mi), valido ? Math.round(mi * 1e8) : null, base.centavos, fonte);
+ }
+
+ function atualizar(){
   if (!el('hfPerfilMunicipio') || typeof municipio === 'undefined' || !municipio) return;
   const cod = Number(municipio.codigo);
-  const seq = ++reqSeq;
-
+  ++reqSeq;
+  perfilPendente = true;
   const tituloEl = el('hfPerfilCidade');
   const ibgeEl = el('hfPerfilIbge');
-  const popEl = el('hfPerfilPopulacao');
-  const pibEl = el('hfPerfilPib');
-  const recEl = el('hfPerfilReceitas');
-  const recLblEl = el('hfPerfilReceitasLbl');
-  const despEl = el('hfPerfilDespesas');
-  const despLblEl = el('hfPerfilDespesasLbl');
-
   if (tituloEl) tituloEl.textContent = municipio.nome + ' - ' + ufAtiva();
   if (ibgeEl) ibgeEl.textContent = 'IBGE ' + cod;
 
-  const pop26 = populacaoAnual?.get(2026)?.popItajai || Number(municipio.pop2026) || 0;
-  if (popEl) popEl.textContent = pop26 > 0 ? (nf(Math.round(pop26), 0) + ' hab.') : '—';
+  const pop = populacaoAnual?.get(2026);
+  const pop26 = Math.round(Number(pop?.popItajai) || Number(municipio.pop2026) || 0);
+  const popBr = Math.round(Number(pop?.popBrasil));
+  exibir('hfPerfilPopulacao', pop26 > 0 ? nf(pop26, 0) + ' hab.' : '—', pop26 > 0 ? pop26 : null, popBr,
+   popBr > 0 ? 'IBGE · ' + nf(popBr, 0) + ' habitantes no Brasil em 2026, incluindo o DF.' : '');
+  const pib = Number(obterPibMap()[cod]);
+  exibir('hfPerfilPib', formatarPibReais(pib), pib > 0 ? pib : null, brasil.pib2023,
+   'IBGE · PIB do Brasil em 2023, incluindo o DF · R$ ' + nf(brasil.pib2023, 0));
 
-  const pibVal = obterPibMap()[cod];
-  if (pibEl) pibEl.textContent = formatarPibReais(pibVal);
-
-  const fallback = FALLBACK_EXTRAS[cod] || null;
-  aplicarExtras(fallback);
-
-  if (recLblEl) recLblEl.textContent = 'Receitas Correntes (2025)';
-  if (recEl) recEl.textContent = '…';
-  if (despLblEl) despLblEl.textContent = 'Despesas Correntes (2025)';
-  if (despEl) despEl.textContent = '…';
-
-  const [extraRemoto, recInfo, despSupabase] = await Promise.all([
-   window.SupabaseIBS?.buscarPerfilMunicipioExtra
-    ? window.SupabaseIBS.buscarPerfilMunicipioExtra(cod).catch(() => null)
-    : Promise.resolve(null),
-   typeof (HF_MODS.recursosLivres||recursosLivresEquilibrio)?.obterReceitaCorrenteRecente === 'function'
-    ? (HF_MODS.recursosLivres||recursosLivresEquilibrio).obterReceitaCorrenteRecente(cod).catch(() => null)
-    : Promise.resolve(null),
-   window.SupabaseIBS?.buscarDespesaCorrenteRecente
-    ? window.SupabaseIBS.buscarDespesaCorrenteRecente(cod).catch(() => null)
-    : Promise.resolve(null)
-  ]);
-
-  if (seq !== reqSeq || Number(municipio?.codigo) !== cod) return;
-
-  const combinado = extraRemoto ? { ...(fallback || {}), ...extraRemoto } : fallback;
-  aplicarExtras(combinado);
-
-  let recFinal = recInfo;
-  if (!recFinal && !(combinado?.receitas_correntes_mi != null && Number.isFinite(Number(combinado.receitas_correntes_mi)))){
-   await garantirModuloApp('equilibrio');
-   const modRl=HF_MODS.recursosLivres||recursosLivresEquilibrio;
-   if (typeof modRl?.obterReceitaCorrenteRecente === 'function'){
-    recFinal = await modRl.obterReceitaCorrenteRecente(cod).catch(() => null);
-   }
-  }
-  if (seq !== reqSeq || Number(municipio?.codigo) !== cod) return;
-
-  if (combinado?.receitas_correntes_mi != null && Number.isFinite(Number(combinado.receitas_correntes_mi))){
-   if (recEl) recEl.textContent = formatarFinanceiroMi(combinado.receitas_correntes_mi);
-   if (recLblEl) recLblEl.textContent = 'Receitas Correntes (' + (combinado.receitas_correntes_ano || 2025) + ')';
-  } else if (recFinal && Number.isFinite(recFinal.valorMi)){
-   if (recEl) recEl.textContent = formatarFinanceiroMi(recFinal.valorMi);
-   if (recLblEl) recLblEl.textContent = 'Receitas Correntes (' + recFinal.ano + ')';
-  } else {
-   if (recEl) recEl.textContent = '—';
-  }
-
-  let despInfo = despSupabase;
-  if (!despInfo && !(combinado?.despesas_correntes_mi != null && Number.isFinite(Number(combinado.despesas_correntes_mi)))){
-   await garantirModuloApp('evolucao');
-   const modEv=HF_MODS.evolucao||evolucaoModule;
-   if (typeof modEv?.obterDespesaCorrenteRecente === 'function'){
-    despInfo = await modEv.obterDespesaCorrenteRecente(cod).catch(() => null);
-   }
-  }
-
-  if (seq !== reqSeq || Number(municipio?.codigo) !== cod) return;
-
-  if (combinado?.despesas_correntes_mi != null && Number.isFinite(Number(combinado.despesas_correntes_mi))){
-   if (despEl) despEl.textContent = formatarFinanceiroMi(combinado.despesas_correntes_mi);
-   if (despLblEl) despLblEl.textContent = 'Despesas Correntes (' + (combinado.despesas_correntes_ano || 2025) + ')';
-  } else if (despInfo && Number.isFinite(despInfo.valorMi)){
-   if (despEl) despEl.textContent = formatarFinanceiroMi(despInfo.valorMi);
-   if (despLblEl) despLblEl.textContent = 'Despesas Correntes (' + despInfo.ano + ')';
-  } else {
-   if (despEl) despEl.textContent = '—';
-  }
+  aplicarExtras(null, cod);
+  exibir('hfPerfilReceitas', '…');
+  exibir('hfPerfilDespesas', '…');
+  agendarPerfil();
  }
 
- return { atualizar };
+ async function carregarPerfil(){
+  const cod = Number(municipio.codigo);
+  const seq = reqSeq;
+  const atual = () => seq === reqSeq && Number(municipio?.codigo) === cod;
+  const api = window.SupabaseIBS;
+
+  // Nunca somar estágios da despesa ou comparar outra competência com 2025.
+  const valorFiscal = (obj, tipo) => {
+   const valorMi = Number(obj?.[tipo + '_correntes_mi']);
+   const ano = Number(obj?.[tipo + '_correntes_ano']);
+   return ano === 2025 && valorMi > 0 ? { ano, valorMi } : null;
+  };
+
+  // Consulta perfil_municipios_extras primeiro: se receitas e despesas de 2025 já
+  // estiverem preenchidas no cadastro consolidado, evita consultar fato_receita,
+  // fato_despesa e carregar equilibrio.js na abertura inicial do perfil.
+  const extra = await (api?.buscarPerfilMunicipioExtra?.(cod).catch(() => null) || Promise.resolve(null));
+  if (!atual()) return;
+  aplicarExtras(extra, cod);
+
+  const recExtra = valorFiscal(extra, 'receitas');
+  const despExtra = valorFiscal(extra, 'despesas');
+  if (recExtra) exibirFiscal('Receitas', recExtra);
+  if (despExtra) exibirFiscal('Despesas', despExtra);
+
+  const tarefasFaltantes = [];
+  if (!despExtra) {
+   tarefasFaltantes.push(
+    (api?.buscarDespesaCorrenteRecente?.(cod, { liquidada2025: true }).catch(() => null) || Promise.resolve(null))
+     .then(desp => { if (atual()) exibirFiscal('Despesas', desp); })
+   );
+  }
+  if (!recExtra) {
+   tarefasFaltantes.push((async () => {
+    let rec = null;
+    try {
+     if (!(HF_MODS.recursosLivres || recursosLivresEquilibrio)?.obterReceitaCorrenteRecente) {
+      await garantirModuloApp('equilibrio');
+     }
+     if (!atual()) return;
+     const mod = HF_MODS.recursosLivres || recursosLivresEquilibrio;
+     rec = await mod?.obterReceitaCorrenteRecente?.(cod, { aposDeducoes2025: true });
+    } catch (_) { rec = null; }
+    if (atual()) exibirFiscal('Receitas', rec);
+   })());
+  }
+  if (tarefasFaltantes.length) await Promise.all(tarefasFaltantes);
+ }
+
+ return { atualizar, agendarPerfil, atualizarPibConsumo };
 })();
 
 atualizarUiBaseDestino();
@@ -3973,10 +4456,14 @@ configurarCrescimentosMunicipais();
 redraw();lerExercicio();
 hfFlow.iniciar();
 carregarPesosConsumoRemoto();
-window.addEventListener('hf:ipm-icms-sc-atualizado',()=>{
+function atualizarPremissasIpmIcms(){
+ referenciasPorCidade.clear();
+ configurarCrescimentosMunicipais();
  edicaoAnual++;
  redraw();
-});
+}
+window.addEventListener('hf:ipm-icms-atualizado',atualizarPremissasIpmIcms);
+window.addEventListener('hf:ipm-icms-sc-atualizado',atualizarPremissasIpmIcms);
 if(window.__HF_PENDING_SCENARIO__){
  const pend=window.__HF_PENDING_SCENARIO__;
  window.__HF_PENDING_SCENARIO__=null;

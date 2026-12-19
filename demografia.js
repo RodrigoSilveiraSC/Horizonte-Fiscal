@@ -20,11 +20,12 @@ explorador2100=(()=>{
  let abaAtiva='pop',anoPopAtivo=2022,anoPartAtivo=2040;
  let modeloCacheRec=null,serieRecCache=null;
  let popCacheChave='',seriePopCache=null,piramideMapsCache=null,reqPopSeq=0;
- let chartState=null,ultimaLarguraSvg=0,rafHover=0,eventoPendente=null;
+ let chartState=null,ultimaLarguraSvg=0,ultimaAlturaSvg=0,rafHover=0,eventoPendente=null;
  const cachePiramidePop=new Map();
 
  const tabs=Array.from(document.querySelectorAll('#hfExplorador2100 [data-exp-tab]'));
  const range=el('hfExpAnoRange'),anoLabel=el('hfExpAnoLabel'),kpis=el('hfExpKpis');
+ const anoConsumo=el('demConsumoAno');
  const svg=el('hfExpSvg'),legend=el('hfExpLegend'),marcosBody=el('hfExpMarcosBody');
  const jumpsWrap=document.querySelector('#hfExplorador2100 .hf-exp-jumps');
  const expTitulo=el('hfExpTitulo'),expSub=el('hfExpSub');
@@ -89,13 +90,20 @@ explorador2100=(()=>{
   if(popCacheChave===chave&&seriePopCache)return seriePopCache;
   const seq=++reqPopSeq;
   const codUf=CODIGOS_UF[uf]||42;
-  const [mapMun,mapUf,mapBr]=await Promise.all([
+  const [serieMun,serieUf,serieBr]=await Promise.all([
    buscarPopPiramide(cod,uf,'M'),
    buscarPopPiramide(codUf,uf,'E'),
    buscarPopPiramide(0,'BR','BR')
   ]);
   if(seq!==reqPopSeq)return seriePopCache;
 
+  // Em 2026 o quadro geral usa os totais cadastrados. A soma das faixas
+  // etárias pode diferir por arredondamento. Preservar a pirâmide original.
+  const base26=populacaoAnual.get(2026);
+  const comTotal2026=(serie,total)=>total>0?new Map(serie).set(2026,Math.round(total)):serie;
+  const mapMun=comTotal2026(serieMun,base26?.popItajai||municipio.pop2026);
+  const mapUf=comTotal2026(serieUf,base26?.popSC);
+  const mapBr=comTotal2026(serieBr,base26?.popBrasil);
   const serie=ANOS_POP_12.map(y=>{
    const popEng=y>=2026?populacaoAnual.get(y):null;
    const popMun=mapMun.get(y)??(popEng?.popItajai>0?popEng.popItajai:null);
@@ -176,55 +184,9 @@ explorador2100=(()=>{
 
  function calcularSerieReceita2019_2070(){
   if(modeloCacheRec===model&&serieRecCache)return serieRecCache;
-  const c=model.cenario,uf=ufAtiva(),cod=municipio.codigo;
-  const {entes}=model.baseRef;
-  const muns=[];
-  let totMunsUF=0,totMunsBR=0;
-  for(let i=0;i<entes.length;i++){
-   if(entes[i].t!=='M')continue;
-   const p=perfilPorCodigo.get(entes[i].code);
-   const ehUF=entes[i].uf===uf;
-   totMunsBR++;
-   if(ehUF)totMunsUF++;
-   muns.push({i,p,ehUF,ehCid:entes[i].code===cod});
-  }
   const anos=[];
   for(let y=ANO_MIN_PART;y<=ANO_MAX_EXP;y++){
-   let recMun=null,recUF=0,recBR=0,nUF=0,nBR=0;
-   if(y<=2025){
-    const fator=fatorMonetario(y,c);
-    for(const m of muns){
-     const row=m.p.receitas.find(r=>r[0]===y);
-     if(row&&row[1]!=null&&row[2]!=null){
-      const v=milhoes(row[1]+row[2])*fator;
-      recBR+=v;nBR++;
-      if(m.ehUF){recUF+=v;nUF++;}
-      if(m.ehCid)recMun=v;
-     }
-    }
-   }else if(y===2026){
-    for(const m of muns){
-     const b=projecaoDe2026(c.tipoBase,m.p);
-     const v=(b.iss||0)+(b.icms||0);
-     recBR+=v;nBR++;
-     if(m.ehUF){recUF+=v;nUF++;}
-     if(m.ehCid)recMun=v;
-    }
-   }else{
-    const ibsArr=model.ibsPorAno.get(y);
-    const legado=transicao(y).legado;
-    const fator=fatorMonetario(y,c);
-    for(const m of muns){
-     let v=ibsArr[m.i];
-     if(legado>0){
-      const {iss,icms}=projetaTributos(y,legado,parametrosDaCidade(m.p,c),m.p);
-      v+=(iss+icms)*fator;
-     }
-     recBR+=v;nBR++;
-     if(m.ehUF){recUF+=v;nUF++;}
-     if(m.ehCid)recMun=v;
-    }
-   }
+   const {recMun,recUF,recBR,nUF,nBR,totMunsUF,totMunsBR}=totaisReceitaConsumo(model,y);
    const cobUF=totMunsUF>0?nUF/totMunsUF:0;
    const cobBR=totMunsBR>0?nBR/totMunsBR:0;
    const shareRecUF=(recMun!=null&&recUF>0&&cobUF>=0.80)?100*recMun/recUF:null;
@@ -251,7 +213,7 @@ explorador2100=(()=>{
   const dSel=serie.find(d=>d.y===anoSelecionado)??validos1.at(-1)??serie[0];
   if(!dSel){g.innerHTML='';return;}
   const xSel=xPos(dSel.y);
-  let out='<line x1="'+xSel.toFixed(1)+'" x2="'+xSel.toFixed(1)+'" y1="'+padT+'" y2="'+(padT+plotH)+'" stroke="#0C1530" stroke-width="1.5" stroke-dasharray="3 2"/>';
+  let out='<line x1="'+xSel.toFixed(1)+'" x2="'+xSel.toFixed(1)+'" y1="'+padT+'" y2="'+(padT+plotH)+'" stroke="#0F2942" stroke-width="1.5" stroke-dasharray="3 2"/>';
   if(Number.isFinite(fn1(dSel))){
    out+='<circle cx="'+xSel.toFixed(1)+'" cy="'+y1(fn1(dSel)).toFixed(1)+'" r="5.5" fill="'+cor1+'" stroke="#FFFFFF" stroke-width="2.2"/>';
   }
@@ -261,33 +223,35 @@ explorador2100=(()=>{
   const pillW=40,pillH=18;
   const pillX=Math.max(padL,Math.min(W-padR-pillW,xSel-pillW/2));
   const pillY=1;
-  out+='<rect x="'+pillX.toFixed(1)+'" y="'+pillY+'" width="'+pillW+'" height="'+pillH+'" rx="5" fill="#008A5B"/>';
+  out+='<rect x="'+pillX.toFixed(1)+'" y="'+pillY+'" width="'+pillW+'" height="'+pillH+'" rx="5" fill="#116358"/>';
   out+='<text x="'+(pillX+pillW/2).toFixed(1)+'" y="'+(pillY+12.5)+'" text-anchor="middle" fill="#FFFFFF" font-size="10.5" font-weight="700">'+dSel.y+'</text>';
   g.innerHTML=out;
  }
 
  function desenharSVG(serie,fn1,fn2,cor1,cor2,fmt1,fmt2,anoSelecionado,eixoXAnos,marcosVert,opts={}){
   const eixoUnico=Boolean(opts?.eixoUnico);
-  const W=Math.max(360,Math.round(svg.clientWidth||720));
-  const H=268;
+  const {W,H}=dimensoesGrafico();
   ultimaLarguraSvg=W;
+  ultimaAlturaSvg=H;
   const v1=serie.map(fn1).filter(Number.isFinite);
   const v2=fn2?serie.map(fn2).filter(Number.isFinite):[];
   if(!v1.length&&!v2.length){
    chartState=null;
    svg.setAttribute('viewBox','0 0 '+W+' '+H);
-   svg.innerHTML='<text x="50%" y="50%" text-anchor="middle" fill="#5E4B3C">Dados insuficientes para exibir o gráfico neste recorte.</text>';
+   svg.innerHTML='<text x="50%" y="50%" text-anchor="middle" fill="#5E6E82">Dados insuficientes para exibir o gráfico neste recorte.</text>';
    return;
   }
 
   const baseEsq=(eixoUnico&&v2.length)?v1.concat(v2):(v1.length?v1:v2);
-  let min1=Math.min(...baseEsq),max1=Math.max(...baseEsq);
-  if(max1<=min1){min1*=0.9;max1=max1*1.1||1;}
-  const margem1=(max1-min1)*0.12;min1=Math.max(0,min1-margem1);max1+=margem1;
+  // A base do gráfico é sempre zero, inclusive para séries constantes.
+  const teto=valores=>Math.max(0,...valores)*1.12||1;
+  const max1=teto(baseEsq);
 
+  const casasPercentual=Math.min(8,Math.max(3,1-Math.floor(Math.log10(max1/4))));
   const fmt1Eixo=v=>{
+   if(v===0)return fn2?'0%':'0';
    if(!fn2&&max1>=1e6)return nf(v/1e6,v>=1e7?1:2)+' mi';
-   if(eixoUnico&&max1<0.1)return nf(v,max1<0.01?4:3)+'%';
+   if(eixoUnico&&max1<0.1)return nf(v,casasPercentual)+'%';
    return fmt1(v);
   };
   const temEixoDir=Boolean(fn2&&!eixoUnico&&v2.length);
@@ -297,29 +261,20 @@ explorador2100=(()=>{
   const plotW=Math.max(120,W-padL-padR),plotH=H-padT-padB;
   const yMin=serie[0].y,yMax=serie.at(-1).y;
   const xPos=y=>yMax>yMin?padL+(y-yMin)/(yMax-yMin)*plotW:padL+plotW/2;
-  const y1=v=>padT+plotH-(v-min1)/(max1-min1)*plotH;
-
-  let y2=null,min2=0,max2=1;
-  if(fn2&&v2.length){
-   if(eixoUnico){
-    y2=y1;
-   }else{
-    min2=Math.min(...v2);max2=Math.max(...v2);
-    if(max2<=min2){min2*=0.9;max2=max2*1.1||1;}
-    const margem2=(max2-min2)*0.12;min2=Math.max(0,min2-margem2);max2+=margem2;
-    y2=v=>padT+plotH-(v-min2)/(max2-min2)*plotH;
-   }
-  }
+  const max2=temEixoDir?teto(v2):max1;
+  const escalaY=maximo=>v=>padT+plotH-(v/maximo)*plotH;
+  const y1=escalaY(max1);
+  const y2=fn2&&v2.length?(eixoUnico?y1:escalaY(max2)):null;
 
   let out='<rect x="0" y="0" width="'+W+'" height="'+H+'" fill="transparent"/>';
   for(let k=0;k<=4;k++){
    const frac=k/4,yy=padT+plotH*(1-frac);
-   const val1=min1+frac*(max1-min1);
-   out+='<line x1="'+padL+'" x2="'+(W-padR)+'" y1="'+yy.toFixed(1)+'" y2="'+yy.toFixed(1)+'" stroke="#E3D5BE" stroke-width="1"/>';
-   out+='<text x="'+(padL-8)+'" y="'+(yy+4).toFixed(1)+'" text-anchor="end">'+fmt1Eixo(val1)+'</text>';
+   const val1=frac*max1;
+   out+='<line x1="'+padL+'" x2="'+(W-padR)+'" y1="'+yy.toFixed(1)+'" y2="'+yy.toFixed(1)+'" stroke="#DCE4EB" stroke-width="1"/>';
+   out+='<text data-hf-axis="y" font-size="10" font-weight="400" x="'+(padL-8)+'" y="'+(yy+4).toFixed(1)+'" text-anchor="end">'+fmt1Eixo(val1)+'</text>';
    if(temEixoDir){
-    const val2=min2+frac*(max2-min2);
-    out+='<text x="'+(W-padR+8)+'" y="'+(yy+4).toFixed(1)+'" text-anchor="start" fill="'+cor2+'">'+fmt2(val2)+'</text>';
+    const val2=frac*max2;
+    out+='<text data-hf-axis="y" font-size="10" font-weight="400" x="'+(W-padR+8)+'" y="'+(yy+4).toFixed(1)+'" text-anchor="start" fill="'+cor2+'">'+fmt2(val2)+'</text>';
    }
   }
 
@@ -333,17 +288,17 @@ explorador2100=(()=>{
     if(xx-prevX<minGapX||ultimoX-xx<minGapX)return;
    }
    prevX=xx;
-   out+='<text x="'+xx.toFixed(1)+'" y="'+(H-8)+'" text-anchor="middle">'+ano+'</text>';
+   out+='<text data-hf-axis="x" font-size="10" font-weight="400" x="'+xx.toFixed(1)+'" y="'+(H-8)+'" text-anchor="middle">'+ano+'</text>';
   });
 
   (marcosVert||[]).forEach(m=>{
    if(m.y<yMin||m.y>yMax)return;
    const xm=xPos(m.y);
-   out+='<line x1="'+xm.toFixed(1)+'" x2="'+xm.toFixed(1)+'" y1="'+padT+'" y2="'+(padT+plotH)+'" stroke="#E3D5BE" stroke-dasharray="3 3"/>';
+   out+='<line x1="'+xm.toFixed(1)+'" x2="'+xm.toFixed(1)+'" y1="'+padT+'" y2="'+(padT+plotH)+'" stroke="#DCE4EB" stroke-dasharray="3 3"/>';
    if(m.lbl){
     const anchor=(W-padR-xm<62)?'end':'start';
     const dx=anchor==='end'?-4:4;
-    out+='<text x="'+(xm+dx).toFixed(1)+'" y="'+(padT+11)+'" text-anchor="'+anchor+'" font-size="9.5" fill="#5E4B3C">'+escapeHTML(m.lbl)+'</text>';
+    out+='<text x="'+(xm+dx).toFixed(1)+'" y="'+(padT+11)+'" text-anchor="'+anchor+'" font-size="9.5" fill="#5E6E82">'+escapeHTML(m.lbl)+'</text>';
    }
   });
 
@@ -470,19 +425,19 @@ explorador2100=(()=>{
    const brVarRec=temBrRec?(' e de '+nf(r26.shareRecBR,4)+'% para '+nf(r70.shareRecBR,4)+'% no país'):'';
    if(recDir>0){
     if(popDir>0){
-     fraseRec=' Sob a ótica fiscal, essa dinâmica deve melhorar a expectativa de arrecadação relativa do município, cuja participação na receita municipal '+doUf+' avança de '+nf(r26.shareRecUF,3)+'% para '+nf(r70.shareRecUF,3)+'%'+brVarRec+', impulsionada pelo peso de 80% da população na cota estadual do IBS e pelo consumo local no destino.';
+     fraseRec=' Sob a ótica fiscal, essa dinâmica deve melhorar a expectativa de arrecadação relativa do município, cuja participação na receita sobre consumo '+doUf+' avança de '+nf(r26.shareRecUF,3)+'% para '+nf(r70.shareRecUF,3)+'%'+brVarRec+', impulsionada pelo peso de 80% da população na cota estadual do IBS e pelo consumo local no destino.';
     }else{
-     fraseRec=' Sob a ótica fiscal, mesmo diante dessa trajetória demográfica, a transição para a tributação no destino tende a melhorar a expectativa de arrecadação relativa, elevando a participação na receita municipal '+doUf+' de '+nf(r26.shareRecUF,3)+'% para '+nf(r70.shareRecUF,3)+'%'+brVarRec+'.';
+     fraseRec=' Sob a ótica fiscal, mesmo diante dessa trajetória demográfica, a transição para a tributação no destino tende a melhorar a expectativa de arrecadação relativa, elevando a participação na receita sobre consumo '+doUf+' de '+nf(r26.shareRecUF,3)+'% para '+nf(r70.shareRecUF,3)+'%'+brVarRec+'.';
     }
    }else if(recDir<0){
     if(popDir<0){
-     fraseRec=' No campo fiscal, esse movimento tende a pressionar negativamente a expectativa de arrecadação relativa, com a fatia na receita municipal '+doUf+' recuando de '+nf(r26.shareRecUF,3)+'% para '+nf(r70.shareRecUF,3)+'%'+brVarRec+', o que reforça a necessidade de ampliar receitas próprias e conter despesas rígidas no longo prazo.';
+     fraseRec=' No campo fiscal, esse movimento tende a pressionar negativamente a expectativa de arrecadação relativa, com a fatia na receita sobre consumo '+doUf+' recuando de '+nf(r26.shareRecUF,3)+'% para '+nf(r70.shareRecUF,3)+'%'+brVarRec+', o que reforça a necessidade de ampliar receitas próprias e conter despesas rígidas no longo prazo.';
     }else{
-     fraseRec=' No campo fiscal, contudo, a migração da cobrança da origem para o destino tende a piorar a expectativa de arrecadação relativa, reduzindo a participação na receita municipal '+doUf+' de '+nf(r26.shareRecUF,3)+'% para '+nf(r70.shareRecUF,3)+'%'+brVarRec+', o que reforça a importância de fortalecer receitas próprias e controlar despesas rígidas no longo prazo.';
+     fraseRec=' No campo fiscal, contudo, a migração da cobrança da origem para o destino tende a piorar a expectativa de arrecadação relativa, reduzindo a participação na receita sobre consumo '+doUf+' de '+nf(r26.shareRecUF,3)+'% para '+nf(r70.shareRecUF,3)+'%'+brVarRec+', o que reforça a importância de fortalecer receitas próprias e controlar despesas rígidas no longo prazo.';
     }
    }else{
     const brEstRec=temBrRec?(' e de '+nf(r70.shareRecBR,4)+'% no país'):'';
-    fraseRec=' No campo fiscal, a expectativa de arrecadação relativa permanece equilibrada até 2070, com a participação na receita municipal mantida em torno de '+nf(r70.shareRecUF,3)+'% '+emUf+brEstRec+'.';
+    fraseRec=' No campo fiscal, a expectativa de arrecadação relativa permanece equilibrada até 2070, com a participação na receita sobre consumo mantida em torno de '+nf(r70.shareRecUF,3)+'% '+emUf+brEstRec+'.';
    }
   }
   sintEl.textContent=frasePop+fraseRec;
@@ -507,6 +462,7 @@ explorador2100=(()=>{
    const idxDisp=Math.max(0,dispAnos.indexOf(anoPopAtivo));
    if(range){
     range.value=String(idxDisp);
+    range.setAttribute('aria-valuetext',String(anoPopAtivo));
     const maxR=Math.max(1,Number(range.max)||1);
     range.style.setProperty('--cmp-prog',((idxDisp/maxR)*100).toFixed(2)+'%');
     range.setAttribute('aria-label','Selecionar ano entre 1970 e 2070');
@@ -538,13 +494,13 @@ explorador2100=(()=>{
      demoTexto='No Censo de '+anoPopAtivo+', '+nome+' somava '+nf(atual.popMun,0)+' habitantes ('+nf(atual.sharePopUF,3)+'% de '+uf+' e '+nf(atual.sharePopBR,4)+'% do Brasil), '+(crescHist>=0?'avançando +':'recuando ')+nf(crescHist,1)+'% até a estimativa de '+nf(base26.popMun,0)+' habitantes em 2026 ('+nf(base26.sharePopUF,3)+'% de '+uf+').';
     }else if(anoPopAtivo===2026){
      demoTitulo='Ponto de partida demográfico de '+nome+' em 2026.';
-     demoTexto='Com '+nf(base26.popMun,0)+' habitantes estimados em 2026, '+nome+' responde por '+nf(base26.sharePopUF,3)+'% da população de '+uf+' e '+nf(base26.sharePopBR,4)+'% do Brasil'+(drAtual?.shareRecUF!=null?(', concentrando '+nf(drAtual.shareRecUF,3)+'% da receita municipal estadual.'):'.');
+     demoTexto='Com '+nf(base26.popMun,0)+' habitantes estimados em 2026, '+nome+' responde por '+nf(base26.sharePopUF,3)+'% da população de '+uf+' e '+nf(base26.sharePopBR,4)+'% do Brasil'+(drAtual?.shareRecUF!=null?(', concentrando '+nf(drAtual.shareRecUF,3)+'% da receita sobre consumo dos municípios da UF.'):'.');
     }else if(dPopUf>0.015||relShareUf>0.05){
      demoTitulo='A demografia joga a favor de '+nome+' até '+anoPopAtivo+'.';
-     demoTexto='A população projetada chega a '+nf(atual.popMun,0)+' habitantes em '+anoPopAtivo+' ('+(var26Pop>=0?'+':'')+nf(var26Pop,1)+'% frente a 2026), elevando a fatia do município em '+uf+' de '+nf(base26.sharePopUF,3)+'% para '+nf(atual.sharePopUF,3)+'%. Como 80% do rateio estadual do IBS seguem a população, esse dinamismo fortalece o peso fiscal de '+nome+(drAtual?.shareRecUF!=null?' ('+nf(drAtual.shareRecUF,3)+'% da receita municipal de '+uf+')':'')+'.';
+     demoTexto='A população projetada chega a '+nf(atual.popMun,0)+' habitantes em '+anoPopAtivo+' ('+(var26Pop>=0?'+':'')+nf(var26Pop,1)+'% frente a 2026), elevando a fatia do município em '+uf+' de '+nf(base26.sharePopUF,3)+'% para '+nf(atual.sharePopUF,3)+'%. Como 80% do rateio estadual do IBS seguem a população, esse dinamismo fortalece o peso fiscal de '+nome+(drAtual?.shareRecUF!=null?' ('+nf(drAtual.shareRecUF,3)+'% da receita sobre consumo dos municípios de '+uf+')':'')+'.';
     }else if(dPopUf<-0.015||relShareUf<-0.05){
      demoTitulo='O ritmo demográfico impõe pressão estrutural sobre '+nome+' até '+anoPopAtivo+'.';
-     demoTexto='Com '+nf(atual.popMun,0)+' habitantes estimados em '+anoPopAtivo+' ('+(var26Pop>=0?'+':'')+nf(var26Pop,1)+'% ante 2026), a participação populacional de '+nome+' em '+uf+' recua de '+nf(base26.sharePopUF,3)+'% para '+nf(atual.sharePopUF,3)+'%, pressionando o peso relativo no IPM-IBS'+(drAtual?.shareRecUF!=null?' ('+nf(drAtual.shareRecUF,3)+'% da receita estadual)':'')+'.';
+     demoTexto='Com '+nf(atual.popMun,0)+' habitantes estimados em '+anoPopAtivo+' ('+(var26Pop>=0?'+':'')+nf(var26Pop,1)+'% ante 2026), a participação populacional de '+nome+' em '+uf+' recua de '+nf(base26.sharePopUF,3)+'% para '+nf(atual.sharePopUF,3)+'%, pressionando o peso relativo no IPM-IBS'+(drAtual?.shareRecUF!=null?' ('+nf(drAtual.shareRecUF,3)+'% da receita sobre consumo dos municípios da UF)':'')+'.';
     }else{
      demoTitulo='A trajetória demográfica de '+nome+' acompanha a média de '+uf+' até '+anoPopAtivo+'.';
      demoTexto='Projetando '+nf(atual.popMun,0)+' habitantes em '+anoPopAtivo+', o município mantém estabilidade em sua participação populacional no estado (em torno de '+nf(atual.sharePopUF,3)+'%), sustentando o equilíbrio relativo na cota estadual do IBS.';
@@ -561,6 +517,7 @@ explorador2100=(()=>{
    anoPartAtivo=Math.max(ANO_MIN_PART,Math.min(ANO_MAX_EXP,anoPartAtivo));
    if(range){
     range.value=String(anoPartAtivo);
+    range.setAttribute('aria-valuetext',String(anoPartAtivo));
     const progP=((anoPartAtivo-ANO_MIN_PART)/(ANO_MAX_EXP-ANO_MIN_PART))*100;
     range.style.setProperty('--cmp-prog',progP.toFixed(2)+'%');
     range.setAttribute('aria-label','Selecionar ano entre 2019 e 2070');
@@ -589,7 +546,7 @@ explorador2100=(()=>{
    const razaoRecPop=(Number.isFinite(shareRec)&&Number.isFinite(sharePop)&&sharePop>0)?(shareRec/sharePop):null;
 
    kpis.innerHTML=
-    '<div class="hf-exp-kpi"><span>Participação na receita municipal '+alvoPrep+' ('+anoPartAtivo+')</span><strong>'+(shareRec!=null?nf(shareRec,dec)+'%':'—')+'</strong><small class="'+dRec.cls+'">'+dRec.txt+(atual.recMun!=null?' · R$ '+nf(atual.recMun,1)+' mi':'')+'</small></div>'+
+    '<div class="hf-exp-kpi"><span>Fatia da Receita sobre Consumo ('+anoPartAtivo+')</span><strong>'+(shareRec!=null?nf(shareRec,dec)+'%':'—')+'</strong><small class="'+dRec.cls+'">'+dRec.txt+(atual.recMun!=null?' · R$ '+nf(atual.recMun,1)+' mi':'')+'</small></div>'+
     '<div class="hf-exp-kpi"><span>Participação na população '+alvoPrep+' ('+anoPartAtivo+')</span><strong>'+(sharePop!=null?nf(sharePop,dec)+'%':'—')+'</strong><small class="'+dPop.cls+'">'+dPop.txt+(atual.popMun>0?' · '+nf(atual.popMun,0)+' hab.':'')+'</small></div>'+
     '<div class="hf-exp-kpi"><span>Diferença Receita − População ('+alvoNome+')</span><strong>'+(difRecPop!=null?((difRecPop>=0?'+':'')+nf(difRecPop,dec)+' p.p.'):'—')+'</strong><small class="'+(difRecPop!=null?(difRecPop>0.0005?'is-gain':difRecPop<-0.0005?'is-loss':''):'')+'">'+(razaoRecPop!=null?('Razão fiscal/demográfica: '+nf(razaoRecPop,2)+'× a média '+alvoPrep):('Valores '+unid))+'</small></div>';
 
@@ -600,8 +557,8 @@ explorador2100=(()=>{
       ?('abaixo do peso populacional em '+nf(difRecPop,dec)+' p.p. ('+nf(razaoRecPop,2)+'× a média per capita '+alvoPrep+')')
       :'em linha com o peso populacional '+alvoPrep);
     emitirNarrativaDemografia(
-     'Participação de '+nome+' '+alvoEm+' em '+anoPartAtivo+': '+nf(shareRec,dec)+'% na receita municipal e '+nf(sharePop,dec)+'% na população.',
-     'Em '+anoPartAtivo+', a participação de '+nome+' na receita municipal '+alvoPrep+' está '+relTxt+'. Frente a 2026, o peso na receita varia '+dRec.txt.replace(' vs. 2026','')+' e o peso populacional varia '+dPop.txt.replace(' vs. 2026','')+'.',
+     'Participação de '+nome+' '+alvoEm+' em '+anoPartAtivo+' é de '+nf(shareRec,dec)+'% na receita sobre consumo e de '+nf(sharePop,dec)+'% na população.',
+     'Em '+anoPartAtivo+', a participação de '+nome+' na receita sobre consumo '+alvoPrep+' está '+relTxt+'. Frente a 2026, o peso na receita varia '+dRec.txt.replace(' vs. 2026','')+' e o peso populacional varia '+dPop.txt.replace(' vs. 2026','')+'.',
      {anoAtivo:anoPartAtivo,escopo:ehUf?'UF':'BR',atual,base26}
     );
    }
@@ -612,6 +569,35 @@ explorador2100=(()=>{
    atualizarCursorSvg(anoPartAtivo);
   }
  }
+
+ // A série de receitas usa percentuais sem o DF. O índice de destino é uma fração com o DF.
+ function atualizarParticipacaoConsumo(){
+  if(!anoConsumo||!model||modeloCacheRec!==model||!serieRecCache)return;
+  const ano=Number(anoConsumo.value);
+  const realizado=serieRecCache.find(d=>d.y===2025);
+  const base=serieRecCache.find(d=>d.y===2026);
+  const futuro=serieRecCache.find(d=>d.y===ano);
+  const peso=model.annual.find(d=>d.y===ano)?.wMunNacional;
+  const formatar=d=>Number.isFinite(d?.shareRecBR)?nf(d.shareRecBR,5)+'%':'—';
+  el('demConsumoRealizado').textContent=formatar(realizado);
+  el('demConsumoRotuloBase').textContent=model.cenario.tipoBase==='fechado'?'2026 · Fechamento importado':'2026 · Estimativa';
+  el('demConsumoBase').textContent=formatar(base);
+  el('demConsumoAnoFuturo').textContent=String(ano);
+  el('demConsumoFuturo').textContent=formatar(futuro);
+  const cobertura=realizado?.totMunsBR?' Em 2025, '+nf(realizado.nBR,0)+' de '+nf(realizado.totMunsBR,0)+' municípios têm dados completos.':'';
+  const aviso=!Number.isFinite(realizado?.shareRecBR)?
+   (realizado?.recMun==null?' Faltam dados municipais de ISS ou ICMS em 2025.':' A cobertura nacional é insuficiente para a comparação de 2025.'):'';
+  el('demConsumoCobertura').textContent='Cada percentual compara a receita bruta da cidade com a soma das receitas dos municípios com dados no Brasil, sem o Distrito Federal.'+cobertura+aviso;
+  el('demConsumoAnoDestino').textContent=String(ano);
+  el('demConsumoPeso').textContent=Number.isFinite(peso)?pct(peso,5):'—';
+  const origem=(model.cenario.baseDestino||baseDestinoAtiva())==='ipea'?'O cenário usa a base IPEA para distribuir a parcela municipal.':
+   'O modelo combina o consumo estimado das famílias com compras públicas, turismo e outras atividades locais.';
+  const demografia=model.cenario.modoPop==='fixa'||model.cenario.categoria==='base'?
+   'Neste cenário, o peso populacional fica fixo.' :
+   'A projeção ajusta a participação conforme a população da cidade cresce ou diminui em relação às demais.';
+  el('demConsumoModelo').textContent=origem+' '+demografia+' O percentual representa a fatia de '+municipio.nome+' no IBS municipal de destino do país, incluindo o DF. A cota estadual, a transição e o seguro entram separadamente no cálculo da receita.';
+ }
+ anoConsumo?.addEventListener('change',atualizarParticipacaoConsumo);
 
  async function desenhar(){
   if(!model||!svg)return;
@@ -624,14 +610,18 @@ explorador2100=(()=>{
   }
   tabs.forEach(t=>t.setAttribute('aria-selected',String(t.dataset.expTab===abaAtiva)));
 
-  const uf=ufAtiva(),nome=municipio.nome;
+  const uf=ufAtiva(),nome=municipio.nome,codigo=municipio.codigo,cenarioAtual=model;
   const seriePop=await carregarSeriePopulacao12();
+  if(codigo!==municipio.codigo||cenarioAtual!==model||!seriePop)return;
   const serieRec=enriquecerPopulacaoNaSerieRec(calcularSerieReceita2019_2070(),seriePop);
   const recPorAno=new Map(serieRec.map(d=>[d.y,d]));
+  if(anoConsumo){
+   perfilMunicipioModule.atualizarPibConsumo(recPorAno.get(2023)?.popMun,!piramideMapsCache?.mapMun.has(2023));
+   atualizarParticipacaoConsumo();
+  }
   atualizarSinteseEvolucao(seriePop,serieRec);
 
   if(abaAtiva==='pop'){
-   if(!seriePop)return;
    const dispAnos=seriePop.filter(d=>d.popMun>0).map(d=>d.y);
    const dispSet=new Set(dispAnos);
    if(!dispSet.has(anoPopAtivo)){
@@ -648,14 +638,15 @@ explorador2100=(()=>{
    renderJumps(ANOS_POP_12,anoPopAtivo,dispSet);
    if(expTitulo)expTitulo.textContent='Evolução da população';
    if(expSub)expSub.textContent='Série censitária (1970–2022) e projeção demográfica (2026–2070) para '+nome+' ('+uf+') e Brasil.';
-   if(expHint)expHint.textContent='Passe o mouse ou clique sobre o gráfico, nos anos acima ou arraste o controle para inspecionar os 12 marcos de 1970 a 2070.';
+   if(expHint)expHint.hidden=true;
+   svg.setAttribute('aria-label','Evolução da população de '+nome+' de 1970 a 2070');
 
    if(legend)legend.innerHTML='';
-   desenharSVG(seriePop,d=>d.popMun,null,'#008A5B',null,v=>nf(v,0),null,anoPopAtivo,[1970,1980,1991,2000,2010,2022,2030,2040,2050,2060,2070],[{y:2022,lbl:'Censo 2022'}]);
+   desenharSVG(seriePop,d=>d.popMun,null,'#116358',null,v=>nf(v,0),null,anoPopAtivo,[1970,1980,1991,2000,2010,2022,2030,2040,2050,2060,2070],[{y:2022,lbl:'Censo 2022'}]);
 
    marcosBody.innerHTML=seriePop.map(d=>{
     const dr=recPorAno.get(d.y);
-    return '<tr data-exp-row-ano="'+d.y+'"'+(d.y===anoPopAtivo?' class="hi"':'')+'><td>'+d.y+'</td><td>'+nf(d.popMun,0)+'</td><td>'+(d.sharePopUF!=null?nf(d.sharePopUF,3)+'%':'—')+'</td><td>'+(d.sharePopBR!=null?nf(d.sharePopBR,4)+'%':'—')+'</td><td>'+(dr?.shareRecUF!=null?nf(dr.shareRecUF,3)+'%':'—')+'</td><td>'+(dr?.shareRecBR!=null?nf(dr.shareRecBR,4)+'%':'—')+'</td></tr>';
+    return '<tr data-exp-row-ano="'+d.y+'" data-pop-uf="'+(d.popUF??'')+'"'+(d.y===anoPopAtivo?' class="hi"':'')+'><td>'+d.y+'</td><td>'+nf(d.popMun,0)+'</td><td>'+(d.sharePopUF!=null?nf(d.sharePopUF,3)+'%':'—')+'</td><td>'+(d.sharePopBR!=null?nf(d.sharePopBR,4)+'%':'—')+'</td><td>'+(dr?.shareRecUF!=null?nf(dr.shareRecUF,3)+'%':'—')+'</td><td>'+(dr?.shareRecBR!=null?nf(dr.shareRecBR,4)+'%':'—')+'</td></tr>';
    }).join('');
    atualizarPainelAnoAtivo();
   }else{
@@ -674,8 +665,13 @@ explorador2100=(()=>{
    const alvoPrep=ehUf?('de '+uf):'do Brasil';
 
    if(expTitulo)expTitulo.textContent='Evolução da população';
-   if(expSub)expSub.textContent='Participação de '+nome+' na receita municipal e na população '+alvoPrep+' na mesma escala percentual (2019–2070).';
-   if(expHint)expHint.textContent='Escala única (% '+alvoPrep+'): quando a linha da receita está acima da linha da população, a receita municipal per capita de '+nome+' supera a média '+alvoPrep+'.';
+   if(expSub)expSub.textContent='Participação de '+nome+' na receita sobre consumo e na população '+alvoPrep+' de 2019 a 2070.';
+   svg.setAttribute('aria-label','Fatia da Receita sobre Consumo e participação na população · '+alvoNome+' · 2019 a 2070');
+   if(expHint){
+    expHint.hidden=false;
+    expHint.textContent='A linha verde mostra a fatia de '+nome+' na Receita Total dos municípios '+(ehUf?DO_UF_GRAM[uf]||alvoPrep:'do Brasil, sem o DF')+
+     '. Em “Projete o IBS”, essa coluna reúne ISS, ICMS, Transição, IBS, IBS Cota-parte e Seguro-Receita. A linha tracejada mostra a fatia da população.';
+   }
 
    if(legend)legend.innerHTML='';
 
@@ -683,7 +679,7 @@ explorador2100=(()=>{
     serieRec,
     d=>ehUf?d.shareRecUF:d.shareRecBR,
     d=>ehUf?d.sharePopUF:d.sharePopBR,
-    '#008A5B','#D94624',
+    '#116358','#942A2A',
     v=>nf(v,ehUf?2:3)+'%',
     v=>nf(v,ehUf?2:3)+'%',
     anoPartAtivo,
@@ -695,7 +691,7 @@ explorador2100=(()=>{
    const marcosRec=[2019,2022,2026,2029,2033,2040,2050,2060,2070];
    marcosBody.innerHTML=marcosRec.map(ano=>{
     const dr=recPorAno.get(ano);
-    return '<tr data-exp-row-ano="'+ano+'"'+(ano===anoPartAtivo?' class="hi"':'')+'><td>'+ano+'</td><td>'+nf(dr?.popMun,0)+'</td><td>'+(dr?.sharePopUF!=null?nf(dr.sharePopUF,3)+'%':'—')+'</td><td>'+(dr?.sharePopBR!=null?nf(dr.sharePopBR,4)+'%':'—')+'</td><td>'+(dr?.shareRecUF!=null?nf(dr.shareRecUF,3)+'%':'—')+'</td><td>'+(dr?.shareRecBR!=null?nf(dr.shareRecBR,4)+'%':'—')+'</td></tr>';
+    return '<tr data-exp-row-ano="'+ano+'" data-pop-uf="'+(dr?.popUF??'')+'"'+(ano===anoPartAtivo?' class="hi"':'')+'><td>'+ano+'</td><td>'+nf(dr?.popMun,0)+'</td><td>'+(dr?.sharePopUF!=null?nf(dr.sharePopUF,3)+'%':'—')+'</td><td>'+(dr?.sharePopBR!=null?nf(dr.sharePopBR,4)+'%':'—')+'</td><td>'+(dr?.shareRecUF!=null?nf(dr.shareRecUF,3)+'%':'—')+'</td><td>'+(dr?.shareRecBR!=null?nf(dr.shareRecBR,4)+'%':'—')+'</td></tr>';
    }).join('');
    atualizarPainelAnoAtivo();
   }
@@ -777,21 +773,23 @@ explorador2100=(()=>{
   }
  });
 
- if(typeof ResizeObserver==='function'&&svg){
-  new ResizeObserver(()=>{
-   const w=Math.round(svg.clientWidth||0);
-   if(w>100&&Math.abs(w-ultimaLarguraSvg)>=4)desenhar();
-  }).observe(svg);
- }else{
-  window.addEventListener('resize',()=>{
-   const w=Math.round(svg?.clientWidth||0);
-   if(w>100&&Math.abs(w-ultimaLarguraSvg)>=4)desenhar();
-  });
+ // A altura da coluna de indicadores varia com o ano e os nomes das cidades.
+ function dimensoesGrafico(){
+  return {W:Math.max(260,Math.round(svg.clientWidth||720)),H:Math.max(262,Math.round(svg.clientHeight||262))};
  }
+ function ajustarGrafico(){
+  if(!svg||svg.clientWidth<=100)return;
+  const {W,H}=dimensoesGrafico();
+  if(Math.abs(W-ultimaLarguraSvg)>=4||Math.abs(H-ultimaAlturaSvg)>=4)desenhar();
+ }
+ if(typeof ResizeObserver==='function'&&svg)new ResizeObserver(ajustarGrafico).observe(svg);
+ else window.addEventListener('resize',ajustarGrafico);
 
  el('hfExpCsv')?.addEventListener('click',async()=>{
+  if(!hfPodeExportarDados())return;
   const uf=ufAtiva(),unid=unidadePrecos(model.cenario);
   const seriePop=await carregarSeriePopulacao12();
+  if(!hfPodeExportarDados())return;
   if(abaAtiva==='pop'){
    const cab=['Ano','População '+municipio.nome,'População '+uf,'População Brasil','Participação População '+uf+' (%)','Participação População Brasil (%)'];
    const linhas=seriePop.map(d=>[d.y,d.popMun!=null?Math.round(d.popMun):'',d.popUF!=null?Math.round(d.popUF):'',d.popBR!=null?Math.round(d.popBR):'',d.sharePopUF??'',d.sharePopBR??'']);
@@ -803,8 +801,8 @@ explorador2100=(()=>{
    const sufixo=ehUf?'UF':'BR';
    const cab=[
     'Ano',
-    'Receita '+municipio.nome+' (R$ mi '+unid+')',
-    'Participação Receita Municipal '+alvoNome+' (%)',
+    'Receita Total sobre Consumo · '+municipio.nome+' (R$ mi '+unid+')',
+    'Fatia da Receita sobre Consumo · '+alvoNome+' (%)',
     'Participação População '+alvoNome+' (%)',
     'Diferença Receita - População (p.p.)',
     'Razão Receita / População',
@@ -855,7 +853,7 @@ function criarDemografia(){
  const medScale=sec.querySelector('.dem-median-scale');
  if(medScale)medScale.innerHTML='<span>15</span><span>30</span><span>45</span><span>65+</span>';
 
- let esfera='M',ufEscolhida=ufAtiva(),unidade='pct';
+ let esfera='M',ufEscolhida=ufAtiva();
  let anos=[...ANOS_FIXOS_12],idxAno=5;
  let dadosAtuais=null,timerPlay=null,metaCache=null,reqSeq=0;
  const cacheLocal=new Map();
@@ -1108,12 +1106,11 @@ function criarDemografia(){
   const anosValidos=[...porAno.keys()].sort((a,b)=>a-b);
   if(!anosValidos.length)return null;
 
-  let maxPct=0,maxAbs=0;
+  let maxPct=0;
   for(const d of porAno.values()){
    const n=d.faixas.length;
    for(let i=0;i<n;i++){
     const vh=d.h[i]||0,vm=d.m[i]||0;
-    maxAbs=Math.max(maxAbs,vh,vm);
     maxPct=Math.max(maxPct,100*vh/d.total,100*vm/d.total);
    }
   }
@@ -1122,7 +1119,7 @@ function criarDemografia(){
    nome:row?.nome||(esfera==='BR'?'Brasil':esfera==='E'?(UFS_NOMES[ufEscolhida]||ufEscolhida):municipio.nome),
    uf:row?.uf||(esfera==='BR'?'BR':ufEscolhida),
    fonte:row?.fonte||'',
-   anos:anosValidos,porAno,maxPct:maxPct||1,maxAbs:maxAbs||1
+   anos:anosValidos,porAno,maxPct:maxPct||1
   };
  }
 
@@ -1133,7 +1130,7 @@ function criarDemografia(){
   host.innerHTML=rev.map(({f,i},pos)=>
    '<div class="dem-pyr-row" data-faixa-idx="'+i+'" style="--wave-delay:'+(pos*14)+'ms">'+
     '<div class="dem-bar-track is-left"><div class="dem-bar dem-bar-h"></div></div>'+
-    '<span class="dem-age-label">'+escapeHTML(f)+'</span>'+
+    '<span class="dem-age-label" data-hf-axis="y">'+escapeHTML(f)+'</span>'+
     '<div class="dem-bar-track is-right"><div class="dem-bar dem-bar-m"></div></div>'+
    '</div>'
   ).join('');
@@ -1154,6 +1151,7 @@ function criarDemografia(){
    slider.max=String(Math.max(0,dadosAtuais.anos.length-1));
    slider.step='1';
    slider.value=String(idxAno);
+   slider.setAttribute('aria-valuetext',String(ano));
    slider.setAttribute('aria-label','Selecionar ano entre '+dadosAtuais.anos[0]+' e '+dadosAtuais.anos.at(-1));
    const prog=dadosAtuais.anos.length>1?(100*idxAno/(dadosAtuais.anos.length-1)):0;
    slider.style.setProperty('--dem-prog',prog.toFixed(1)+'%');
@@ -1161,7 +1159,6 @@ function criarDemografia(){
   if(el('demAnoDisplay'))el('demAnoDisplay').textContent=String(ano);
   if(el('demEnteBadge'))el('demEnteBadge').textContent=enteRotulo+' · '+rotuloTipoAno(ano);
   el('demPiramideTitulo').textContent='Pirâmide Etária ('+ano+') · '+enteRotulo;
-  el('demPiramideSub').textContent='Distribuição por faixas etárias quinquenais e sexo (escala fixa '+dadosAtuais.anos[0]+'–'+dadosAtuais.anos.at(-1)+')';
   const elFonte=el('demPiramideFonte');
   if(elFonte)elFonte.textContent=dadosAtuais.fonte?('Fonte: '+dadosAtuais.fonte+'.'):FONTE_PADRAO;
   if(el('demBoundMin'))el('demBoundMin').textContent=String(dadosAtuais.anos[0]);
@@ -1174,20 +1171,20 @@ function criarDemografia(){
 
   const rowsHost=el('demPiramideRows');
   if(rowsHost&&rowsHost.querySelectorAll('.dem-pyr-row').length!==d.faixas.length)montarLinhasPiramide(d.faixas);
-  const escala=unidade==='pct'?dadosAtuais.maxPct*1.05:dadosAtuais.maxAbs*1.05;
+  const escala=dadosAtuais.maxPct*1.05;
   rowsHost?.querySelectorAll('.dem-pyr-row').forEach(row=>{
    const i=Number(row.dataset.faixaIdx);
-   const vh=unidade==='pct'?(100*(d.h[i]||0)/d.total):(d.h[i]||0);
-   const vm=unidade==='pct'?(100*(d.m[i]||0)/d.total):(d.m[i]||0);
+   const vh=100*(d.h[i]||0)/d.total;
+   const vm=100*(d.m[i]||0)/d.total;
    row.querySelector('.dem-bar-h').style.width=Math.min(100,100*vh/escala).toFixed(2)+'%';
    row.querySelector('.dem-bar-m').style.width=Math.min(100,100*vm/escala).toFixed(2)+'%';
   });
 
-  const fmtEixo=v=>unidade==='pct'?nf(v,1)+'%':new Intl.NumberFormat('pt-BR',{notation:'compact',maximumFractionDigits:1}).format(v);
+  const fmtEixo=v=>nf(v,1)+'%';
   el('demPiramideAxis').innerHTML=
-   '<div class="dem-axis-side"><span>'+fmtEixo(escala)+'</span><span>'+fmtEixo(escala/2)+'</span><span>0</span></div>'+
-   '<span class="dem-axis-center">'+(unidade==='pct'?'% pop.':'hab.')+'</span>'+
-   '<div class="dem-axis-side"><span>0</span><span>'+fmtEixo(escala/2)+'</span><span>'+fmtEixo(escala)+'</span></div>';
+   '<div class="dem-axis-side" data-hf-axis="x"><span>'+fmtEixo(escala)+'</span><span>'+fmtEixo(escala/2)+'</span><span>0</span></div>'+
+   '<span class="dem-axis-center" data-hf-axis="x">% pop.</span>'+
+   '<div class="dem-axis-side" data-hf-axis="x"><span>0</span><span>'+fmtEixo(escala/2)+'</span><span>'+fmtEixo(escala)+'</span></div>';
 
   el('demIdadeMediana').textContent=nf(d.mediana,1);
   const deltaMed=d.mediana-ref.mediana;
@@ -1284,13 +1281,6 @@ function criarDemografia(){
   });
  });
  ufSelect?.addEventListener('change',()=>{ufEscolhida=ufSelect.value;carregarPiramide();});
- document.querySelectorAll('[data-dem-unit]').forEach(btn=>{
-  btn.addEventListener('click',()=>{
-   unidade=btn.dataset.demUnit;
-   document.querySelectorAll('[data-dem-unit]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
-   renderizarAno();
-  });
- });
  el('demAnoSlider')?.addEventListener('input',e=>{pararAnimacao();idxAno=Number(e.target.value);renderizarAno();});
  el('demTicks')?.addEventListener('click',e=>{
   const b=e.target.closest('button[data-dem-idx]');

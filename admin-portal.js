@@ -5,9 +5,9 @@
   var ADMIN_STYLE_ID = "hfAdminPortalCss";
   var LOCAL_STORE_KEY = "hf_admin_local_store_v1";
   var NEWS_MODAL_ID = "hfNoticiaLeitorModal";
-
-  // Opcional: adicione e-mails aqui caso deseje acesso admin imediato antes de rodar o SQL no Supabase
-  var ADMIN_BOOTSTRAP_EMAILS = Array.isArray(window.HF_ADMIN_EMAILS) ? window.HF_ADMIN_EMAILS : [];
+  var NEWS_CACHE_KEY = "hf_noticias_pub_cache_v1";
+  var NEWS_CACHE_TTL_MS = 5 * 60 * 1000;
+  var noticiasEmCurso = null;
 
   // Catálogo oficial de todas as 19 abas/seções da plataforma, agrupadas por pilar
   var SECOES_GRUPOS = [
@@ -186,19 +186,21 @@
     arquivado: "Arquivado"
   };
 
+  var geracaoAcesso = 0;
+  var tentativaPerfil = 0;
   var ESTADO = {
     abaAtiva: "usuarios",
-    fonteDados: "local", // "supabase" | "local"
+    fonteDados: null, // atribuído somente após validar o acesso
     supabaseLegDisponivel: false,
-    perfis: PERFIS_PADRAO.slice(),
+    perfis: [],
     usuarios: [],
     noticias: [],
+    noticiasPublicas: [],
     legislacao: [],
     usuarioAtual: null, // registro ativo
-    ehAdmin: false,
     perfilSimuladoSlug: null, // permite ao admin pré-visualizar como outro plano
-    permissoesEfetivas: new Set(TODAS_ABAS),
-    permiteExportacao: true,
+    permissoesEfetivas: new Set(),
+    permiteExportacao: false,
     noticiasCarregadas: false,
     noticiaFiltroCat: "todas"
   };
@@ -248,40 +250,33 @@
     } catch (_) {}
     return {
       perfis: PERFIS_PADRAO.map(function (p) { return Object.assign({}, p, { permissoes_abas: p.permissoes_abas.slice() }); }),
-      usuarios: [
-        {
-          id: "admin-local-1",
-          email: "admin@observatorioibs.com.br",
-          nome: "Administrador Local",
-          organizacao: "Observatório IBS",
-          perfil_slug: "administrador",
-          role: "admin",
-          status: "ativo",
-          validade_ate: null,
-          permissoes_custom: null,
-          permite_exportacao: true,
-          observacoes: "Conta administrativa inicial (armazenamento local)."
-        }
-      ],
+      usuarios: [],
       noticias: NOTICIAS_PADRAO.slice()
     };
   }
 
   function salvarStoreLocal() {
+    if (usarAdminRemoto()) throw new Error("Não é possível gravar a administração remota no navegador.");
     try {
       localStorage.setItem(LOCAL_STORE_KEY, JSON.stringify({
         perfis: ESTADO.perfis,
         usuarios: ESTADO.usuarios,
         noticias: ESTADO.noticias
       }));
-    } catch (_) {}
+    } catch (_) {
+      throw new Error("Não foi possível salvar os dados locais neste navegador.");
+    }
+  }
+
+  function abaConhecida(id) {
+    return typeof id === "string" && Object.prototype.hasOwnProperty.call(MAPA_ABAS, id);
   }
 
   function extrairArrayAbas(raw) {
     if (!raw) return null;
-    if (Array.isArray(raw)) return raw.filter(function (id) { return !!MAPA_ABAS[id]; });
+    if (Array.isArray(raw)) return raw.filter(abaConhecida);
     if (typeof raw === "object") {
-      return Object.keys(raw).filter(function (k) { return raw[k] === true && !!MAPA_ABAS[k]; });
+      return Object.keys(raw).filter(function (k) { return raw[k] === true && abaConhecida(k); });
     }
     return null;
   }
@@ -294,54 +289,43 @@
       descricao: String(p.descricao || ""),
       cor_badge: String(p.cor_badge || "#007F73"),
       permissoes_abas: abas,
-      permite_exportacao: Boolean(p.permite_exportacao),
-      ativo: p.ativo !== false,
+      permite_exportacao: p.permite_exportacao === true,
+      ativo: p.ativo === true,
       ordem: Number(p.ordem) || 10
     };
   }
 
   function ehAmbienteLocalMac() {
-    if (window.SupabaseIBS && typeof window.SupabaseIBS.isLocalMode === "function" && window.SupabaseIBS.isLocalMode()) {
-      return true;
-    }
-    var proto = String(location.protocol || "");
-    var host = String(location.hostname || "").toLowerCase();
-    return proto === "file:" || host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+    var api = window.SupabaseIBS;
+    return (location.protocol === "http:" || location.protocol === "https:") &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname.toLowerCase()) &&
+      !!api && typeof api.isLocalMode === "function" && api.isLocalMode() === true;
   }
 
   function podeUsarSupabase() {
-    if (!window.SupabaseIBS || typeof window.SupabaseIBS.sbRequest !== "function") return false;
-    if (typeof window.SupabaseIBS.isLocalMode === "function" && window.SupabaseIBS.isLocalMode()) return false;
-    return true;
+    var api = window.SupabaseIBS;
+    return !!api && typeof api.sbRequest === "function" &&
+      !(typeof api.isLocalMode === "function" && api.isLocalMode());
   }
 
   function sbReq(tabela, opts) {
-    if (!window.SupabaseIBS || typeof window.SupabaseIBS.sbRequest !== "function") {
-      return Promise.reject(new Error("Cliente Supabase indisponível."));
-    }
+    if (!podeUsarSupabase()) throw new Error("Cliente Supabase indisponível.");
+    if (opts.method !== "GET" && !usarAdminRemoto()) throw new Error("A operação exige acesso administrativo remoto.");
     return window.SupabaseIBS.sbRequest(tabela, opts);
   }
 
-  function lerUsuarioSessao() {
+  function uidSessao() {
     try {
-      var raw = sessionStorage.getItem("observatorio_ibs_user");
-      if (raw) return JSON.parse(raw);
-    } catch (_) {}
-    return window.__HF_USER_ATUAL__ || null;
-  }
-
-  function salvarUsuarioSessao(u) {
-    if (u) window.__HF_USER_ATUAL__ = u;
-    try {
-      if (u) sessionStorage.setItem("observatorio_ibs_user", JSON.stringify(u));
-    } catch (_) {}
-  }
-
-  function emailEhBootstrapAdmin(email) {
-    var em = String(email || "").trim().toLowerCase();
-    if (!em) return false;
-    var lista = ADMIN_BOOTSTRAP_EMAILS.concat(Array.isArray(window.HF_ADMIN_EMAILS) ? window.HF_ADMIN_EMAILS : []);
-    return lista.some(function (x) { return String(x || "").trim().toLowerCase() === em; });
+      if (!podeUsarSupabase()) return null;
+      var sessao = window.SupabaseIBS.getSession();
+      var usuario = sessao && sessao.user;
+      if (!usuario || usuario.is_anonymous === true ||
+          typeof sessao.access_token !== "string" || !sessao.access_token.trim()) return null;
+      if (sessao.expires_at != null && !(Number(sessao.expires_at) * 1000 > Date.now())) return null;
+      return typeof usuario.id === "string" && usuario.id.trim() ? usuario.id : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   function mostrarToast(msg, tipo) {
@@ -368,199 +352,193 @@
     return ESTADO.perfis.find(function (p) { return p.slug.toLowerCase() === alvo; }) || null;
   }
 
+  // A coluna validade_ate é do tipo date. O dia do vencimento inteiro é válido.
+  var dataBrasilia = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit"
+  });
+
+  function vigenciaValida(ate) {
+    if (ate === null) return true;
+    if (typeof ate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(ate)) return false;
+    var dia = new Date(ate + "T00:00:00Z");
+    return Number.isFinite(dia.getTime()) && dia.toISOString().slice(0, 10) === ate &&
+      ate >= dataBrasilia.format(new Date());
+  }
+
+  function exigirCadastroAtivo(registro) {
+    if (registro.status === "suspenso") throw new Error("Sua assinatura está suspensa. Consulte a administração.");
+    if (registro.status === "pendente") throw new Error("Seu cadastro aguarda aprovação da administração.");
+    if (registro.status === "expirado" || !vigenciaValida(registro.validade_ate)) {
+      throw new Error("Sua assinatura está vencida ou com validade inválida. Consulte a administração.");
+    }
+    if (registro.status !== "ativo" || !["admin", "assinante"].includes(registro.role)) {
+      throw new Error("Cadastro sem autorização ativa.");
+    }
+  }
+
+  function acessoValidado() {
+    var usuario = ESTADO.usuarioAtual;
+    if (!usuario) return false;
+    var valido = ESTADO.fonteDados === "local" ? ehAmbienteLocalMac() :
+      ESTADO.fonteDados === "supabase" && usuario.auth_user_id === uidSessao() &&
+      usuario.status === "ativo" && vigenciaValida(usuario.validade_ate);
+    if (!valido) encerrarEstadoAdmin();
+    return valido;
+  }
+
+  function administradorValidado() {
+    return acessoValidado() && ESTADO.usuarioAtual.role === "admin";
+  }
+
+  function usarAdminRemoto() {
+    if (!administradorValidado()) throw new Error("A operação exige uma sessão de administrador válida.");
+    return ESTADO.fonteDados === "supabase";
+  }
+
   function recalcularPermissoesEfetivas() {
-    // Se o admin escolheu pré-visualizar como um perfil específico
-    if (ESTADO.ehAdmin && ESTADO.perfilSimuladoSlug) {
-      var perfSim = obterPerfilPorSlug(ESTADO.perfilSimuladoSlug);
-      if (perfSim) {
-        ESTADO.permissoesEfetivas = new Set(perfSim.permissoes_abas);
-        ESTADO.permiteExportacao = Boolean(perfSim.permite_exportacao);
-        return;
-      }
+    var usuario = acessoValidado() ? ESTADO.usuarioAtual : null;
+    var perfil = usuario;
+    if (usuario && usuario.role === "admin" && ESTADO.perfilSimuladoSlug) {
+      var simulado = obterPerfilPorSlug(ESTADO.perfilSimuladoSlug);
+      perfil = simulado && simulado.ativo ? simulado : null;
     }
+    var abas = perfil ? perfil.permissoes_abas.filter(function (id) { return usuario.permissoes_abas.includes(id); }) : [];
+    ESTADO.permissoesEfetivas = new Set(abas);
+    ESTADO.permiteExportacao = abas.length > 0 && usuario.permite_exportacao && perfil.permite_exportacao;
+  }
 
-    if (ESTADO.ehAdmin) {
-      ESTADO.permissoesEfetivas = new Set(TODAS_ABAS);
-      ESTADO.permiteExportacao = true;
-      return;
-    }
-
-    var u = ESTADO.usuarioAtual || lerUsuarioSessao();
-    if (!u) {
-      ESTADO.permissoesEfetivas = new Set(TODAS_ABAS);
-      ESTADO.permiteExportacao = true;
-      return;
-    }
-
-    var custom = extrairArrayAbas(u.permissoes_custom || u.permissoes_abas);
-    var perf = obterPerfilPorSlug(u.perfil_slug || gerarSlug(u.plano || "corporativo"));
-
-    if (custom && custom.length) {
-      ESTADO.permissoesEfetivas = new Set(custom);
-    } else if (perf) {
-      ESTADO.permissoesEfetivas = new Set(perf.permissoes_abas);
-    } else {
-      ESTADO.permissoesEfetivas = new Set(TODAS_ABAS);
-    }
-
-    if (typeof u.permite_exportacao === "boolean") {
-      ESTADO.permiteExportacao = u.permite_exportacao;
-    } else if (typeof u.permiteExportacao === "boolean") {
-      ESTADO.permiteExportacao = u.permiteExportacao;
-    } else if (perf) {
-      ESTADO.permiteExportacao = Boolean(perf.permite_exportacao);
-    } else {
-      ESTADO.permiteExportacao = true;
-    }
+  function podeExportar() {
+    return acessoValidado() && ESTADO.permiteExportacao;
   }
 
   function podeVerAba(abaId) {
-    if (!abaId) return true;
+    if (!acessoValidado()) return false;
     if (abaId === "diagnosticoMunicipal") {
       return ABAS_MUNICIPAIS.some(function (id) { return ESTADO.permissoesEfetivas.has(id); });
     }
-    if (!MAPA_ABAS[abaId]) return true;
-    return ESTADO.permissoesEfetivas.has(abaId);
+    return abaConhecida(abaId) && ESTADO.permissoesEfetivas.has(abaId);
   }
 
   function primeiraAbaPermitidaNoGrupo(listaIds) {
+    if (!acessoValidado()) return null;
     for (var i = 0; i < listaIds.length; i++) {
       if (ESTADO.permissoesEfetivas.has(listaIds[i])) return listaIds[i];
     }
     return null;
   }
 
-  function validarStatusUsuario(reg) {
-    if (!reg) return { ok: true };
-    if (reg.status === "suspenso") {
-      return { ok: false, motivo: "Sua assinatura está suspensa. Entre em contato com o administrador da plataforma." };
+  function exigirMesmaSessao(tentativa, uid) {
+    if (!uid || uid !== uidSessao() || tentativa !== tentativaPerfil) {
+      throw new Error("A sessão mudou ou expirou. Entre novamente.");
     }
-    if (reg.status === "expirado") {
-      return { ok: false, motivo: "Sua assinatura expirou. Renove seu plano ou contate o administrador." };
-    }
-    if (reg.status === "pendente") {
-      return { ok: false, motivo: "Seu cadastro aguarda aprovação do administrador para liberação de acesso." };
-    }
-    if (reg.validade_ate) {
-      var hoje = new Date().toISOString().slice(0, 10);
-      if (String(reg.validade_ate).slice(0, 10) < hoje && reg.role !== "admin") {
-        return { ok: false, motivo: "A vigência da sua assinatura encerrou em " + fmtDataBR(reg.validade_ate) + "." };
-      }
-    }
-    return { ok: true };
-  }
-
-  async function carregarPerfis() {
-    if (podeUsarSupabase()) {
-      try {
-        var rows = await sbReq("perfis_acesso", {
-          method: "GET",
-          query: "select=*&order=ordem.asc,nome.asc"
-        });
-        if (Array.isArray(rows) && rows.length) {
-          ESTADO.perfis = rows.map(normalizarPerfil);
-          ESTADO.fonteDados = "supabase";
-          return ESTADO.perfis;
-        }
-      } catch (err) {
-        console.warn("[Admin] perfis_acesso indisponível no Supabase, usando padrão/local:", err && err.message);
-      }
-    }
-    var st = lerStoreLocal();
-    ESTADO.perfis = (Array.isArray(st.perfis) && st.perfis.length ? st.perfis : PERFIS_PADRAO).map(normalizarPerfil);
-    return ESTADO.perfis;
   }
 
   async function carregarPerfilUsuario(email, opcoes) {
-    opcoes = opcoes || {};
-    await carregarPerfis();
+    // Uma revalidação periódica do mesmo UID não deve desmontar a tela em uso.
+    if (!acessoValidado()) encerrarEstadoAdmin();
+    var tentativa = ++tentativaPerfil;
+    try {
+      return await resolverPerfilUsuario(email, opcoes, tentativa);
+    } catch (erro) {
+      if (tentativa === tentativaPerfil) encerrarEstadoAdmin();
+      throw erro;
+    }
+  }
 
-    var emailLimpo = String(email || "").trim().toLowerCase();
-    var ehLocal = ehAmbienteLocalMac();
-    var registro = null;
-
-    if (emailLimpo && podeUsarSupabase()) {
-      try {
-        var rows = await sbReq("usuarios_assinaturas", {
+  async function resolverPerfilUsuario(email, opcoes, tentativa) {
+    var local = ehAmbienteLocalMac();
+    var registro, perfil;
+    if (local) {
+      perfil = normalizarPerfil(PERFIS_PADRAO[0]);
+      registro = {
+        nome: "Administrador local", organizacao: "Acesso Local (SQLite)",
+        role: "admin", status: "ativo", validade_ate: null
+      };
+    } else {
+      // O e-mail e as opções da tela são apenas para apresentação. A identidade vem do Auth.
+      var uid = uidSessao();
+      exigirMesmaSessao(tentativa, uid);
+      // Dispara cadastro do usuário e perfis ativos em paralelo (elimina 1 round-trip no boot)
+      var resParalelo = await Promise.all([
+        sbReq("usuarios_assinaturas", {
           method: "GET",
-          query: "select=*&email=ilike." + encodeURIComponent(emailLimpo) + "&limit=1"
+          query: "select=id,auth_user_id,nome,email,organizacao,perfil_slug,role,status,validade_ate,permissoes_custom,permite_exportacao" +
+            "&auth_user_id=eq." + encodeURIComponent(uid) + "&limit=2"
+        }),
+        sbReq("perfis_acesso", {
+          method: "GET",
+          query: "select=slug,nome,permissoes_abas,permite_exportacao,ativo&ativo=eq.true&limit=50"
+        }).catch(function () { return null; })
+      ]);
+      var cadastros = resParalelo[0];
+      var perfisAtivos = resParalelo[1];
+      exigirMesmaSessao(tentativa, uid);
+      if (!Array.isArray(cadastros) || cadastros.length !== 1 || cadastros[0]?.auth_user_id !== uid) {
+        throw new Error("Não foi encontrado um cadastro único vinculado à sua conta. Consulte a administração.");
+      }
+      registro = cadastros[0];
+      exigirCadastroAtivo(registro);
+      var slug = registro.perfil_slug;
+      if (typeof slug !== "string" || !slug.trim()) throw new Error("Cadastro sem perfil de acesso.");
+      var perfis = Array.isArray(perfisAtivos)
+        ? perfisAtivos.filter(function (p) { return p?.slug === slug && p.ativo === true; })
+        : null;
+      if (!perfis || perfis.length === 0) {
+        perfis = await sbReq("perfis_acesso", {
+          method: "GET",
+          query: "select=slug,nome,permissoes_abas,permite_exportacao,ativo&slug=eq." +
+            encodeURIComponent(slug) + "&ativo=eq.true&limit=2"
         });
-        if (Array.isArray(rows) && rows.length) {
-          registro = rows[0];
-          ESTADO.fonteDados = "supabase";
-        }
-      } catch (err) {
-        console.warn("[Admin] usuarios_assinaturas indisponível no Supabase:", err && err.message);
       }
-    }
-
-    if (!registro && emailLimpo) {
-      var st = lerStoreLocal();
-      var hit = (st.usuarios || []).find(function (u) {
-        return String(u.email || "").trim().toLowerCase() === emailLimpo;
-      });
-      if (hit) registro = hit;
-    }
-
-    if (registro) {
-      var check = validarStatusUsuario(registro);
-      if (!check.ok && !opcoes.ignorarBloqueio) {
-        throw new Error(check.motivo);
+      exigirMesmaSessao(tentativa, uid);
+      exigirCadastroAtivo(registro);
+      if (!Array.isArray(perfis) || perfis.length !== 1 || perfis[0]?.slug !== slug || perfis[0].ativo !== true) {
+        throw new Error("Perfil de acesso inexistente ou inativo. Consulte a administração.");
       }
+      perfil = normalizarPerfil(perfis[0]);
     }
 
-    var isAdmin = false;
-    if (registro && registro.role === "admin" && registro.status === "ativo") {
-      isAdmin = true;
-    } else if (emailEhBootstrapAdmin(emailLimpo)) {
-      isAdmin = true;
-    } else if (ehLocal) {
-      // Executando diretamente no Mac (file:// ou localhost/SQLite): libera o Ambiente do Administrador
-      isAdmin = true;
-    }
-
-    var perfilSlug = registro ? registro.perfil_slug : (isAdmin ? "administrador" : (opcoes.planoPadrao ? gerarSlug(opcoes.planoPadrao) : "corporativo"));
-    var perfObj = obterPerfilPorSlug(perfilSlug) || obterPerfilPorSlug("corporativo") || PERFIS_PADRAO[2];
-
-    var nomeBase = emailLimpo ? emailLimpo.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, function (l) { return l.toUpperCase(); }) : "Assinante";
-
+    // null herda a matriz. Uma lista personalizada vazia revoga todas as abas.
+    var custom = registro.permissoes_custom == null ? null : (extrairArrayAbas(registro.permissoes_custom) || []);
+    var abas = Array.from(new Set(custom === null ? perfil.permissoes_abas : custom));
+    var exportar = abas.length > 0 && (registro.permite_exportacao == null ?
+      perfil.permite_exportacao : registro.permite_exportacao === true);
     var perfilFinal = {
-      id: registro ? registro.id : null,
-      nome: (registro && registro.nome) || opcoes.nomePadrao || nomeBase || "Assinante",
-      email: emailLimpo || (registro && registro.email) || "",
-      organizacao: (registro && registro.organizacao) || (ehLocal ? "Acesso Local (SQLite)" : (isAdmin ? "Administração" : "Assinante")),
-      plano: perfObj ? perfObj.nome : (opcoes.planoPadrao || "Corporativo"),
-      perfil_slug: perfObj ? perfObj.slug : "corporativo",
-      role: isAdmin ? "admin" : "assinante",
-      status: (registro && registro.status) || "ativo",
-      validade_ate: (registro && registro.validade_ate) || null,
-      permissoes_custom: (registro && registro.permissoes_custom) || null,
-      permissoes_abas: extrairArrayAbas(registro && registro.permissoes_custom) || (perfObj ? perfObj.permissoes_abas.slice() : TODAS_ABAS.slice()),
-      permite_exportacao: registro && typeof registro.permite_exportacao === "boolean"
-        ? registro.permite_exportacao
-        : (perfObj ? Boolean(perfObj.permite_exportacao) : true),
-      permiteExportacao: registro && typeof registro.permite_exportacao === "boolean"
-        ? registro.permite_exportacao
-        : (perfObj ? Boolean(perfObj.permite_exportacao) : true),
-      manterSessao: Boolean(opcoes.manterSessao)
+      id: registro.id || null,
+      auth_user_id: registro.auth_user_id || null,
+      nome: registro.nome || "Assinante",
+      email: registro.email || email || "",
+      organizacao: registro.organizacao || "Assinante",
+      plano: perfil.nome,
+      perfil_slug: perfil.slug,
+      role: registro.role,
+      status: registro.status,
+      validade_ate: registro.validade_ate,
+      permissoes_custom: custom,
+      permissoes_abas: abas,
+      permite_exportacao: exportar,
+      permiteExportacao: exportar,
+      manterSessao: opcoes?.manterSessao === true
     };
 
-    ESTADO.usuarioAtual = perfilFinal;
-    ESTADO.ehAdmin = isAdmin;
-    ESTADO.perfilSimuladoSlug = null;
-    recalcularPermissoesEfetivas();
-    salvarUsuarioSessao(perfilFinal);
-    sincronizarBotoesAdmin();
+    var voltarAoInicio = false;
+    if (ESTADO.usuarioAtual?.role === "admin" && perfilFinal.role !== "admin") {
+      voltarAoInicio = document.body.classList.contains("is-admin-mode");
+      encerrarEstadoAdmin();
+    }
+    // A cópia entregue à interface e o armazenamento do navegador não autorizam operações.
+    ESTADO.usuarioAtual = Object.assign({}, perfilFinal, { permissoes_abas: abas.slice() });
+    ESTADO.fonteDados = local ? "local" : "supabase";
+    if (!ESTADO.perfis.length || perfilFinal.role !== "admin") ESTADO.perfis = [perfil];
+    window.__HF_USER_ATUAL__ = perfilFinal;
     aplicarRestricoesUI();
-    setTimeout(function () {
-      sincronizarBotoesAdmin();
-      aplicarRestricoesUI();
-    }, 180);
+    sincronizarBotoesAdmin();
+    if (voltarAoInicio) window.hfPainelInicial?.abrir();
     return perfilFinal;
   }
 
   function sincronizarBotoesAdmin() {
-    var mostrar = Boolean(ESTADO.ehAdmin);
+    var mostrar = administradorValidado();
 
     // 1. Botão no cabeçalho do Dashboard (#hfTopHeader)
     var topActions = document.querySelector("#hfTopHeader .hf-top-actions");
@@ -634,7 +612,7 @@
 
     // 3. Faixa de pré-visualização quando o Admin simula outro perfil
     var simBar = document.getElementById("hfAdminPreviewBanner");
-    if (ESTADO.ehAdmin && ESTADO.perfilSimuladoSlug) {
+    if (administradorValidado() && ESTADO.perfilSimuladoSlug) {
       var pSim = obterPerfilPorSlug(ESTADO.perfilSimuladoSlug);
       if (!simBar) {
         simBar = document.createElement("div");
@@ -655,13 +633,14 @@
         recalcularPermissoesEfetivas();
         aplicarRestricoesUI();
         sincronizarBotoesAdmin();
-        mostrarToast("Pré-visualização encerrada. Acesso total restaurado.");
+        mostrarToast("Pré-visualização encerrada. Permissões da conta restauradas.");
       };
     } else if (simBar) {
       simBar.hidden = true;
     }
   }
 
+  var titulosAntesDoBloqueio = new WeakMap();
   function aplicarRestricoesUI() {
     recalcularPermissoesEfetivas();
 
@@ -693,20 +672,26 @@
         if (inp) inp.disabled = !temMun;
         if (cta) {
           cta.disabled = !temMun;
-          cta.textContent = temMun ? "Abrir Diagnóstico →" : "🔒 Plano superior";
+          cta.textContent = temMun ? "Painel completo →" : "🔒 Plano superior";
         }
       }
     }
 
     // 2. Barra lateral esquerda do Dashboard (botões [data-pane])
-    document.querySelectorAll("#hfLeftSidebar nav.abas-principais > button[data-pane]").forEach(function (btn) {
+    document.querySelectorAll("#hfLeftSidebar nav.abas-principais button[data-pane]").forEach(function (btn) {
       var pane = btn.getAttribute("data-pane");
-      if (!pane || btn.getAttribute("data-hf-ctx-hidden") === "1") return;
+      if (!pane) return;
       var liberado = podeVerAba(pane);
       btn.classList.toggle("hf-pane-locked", !liberado);
       btn.setAttribute("data-hf-locked", liberado ? "0" : "1");
       if (!liberado) {
+        if (!titulosAntesDoBloqueio.has(btn)) titulosAntesDoBloqueio.set(btn, btn.getAttribute("title"));
         btn.title = (MAPA_ABAS[pane] ? MAPA_ABAS[pane].nome : pane) + " — indisponível no seu perfil de assinatura";
+      } else if (titulosAntesDoBloqueio.has(btn)) {
+        var original = titulosAntesDoBloqueio.get(btn);
+        if (original === null) btn.removeAttribute("title");
+        else btn.title = original;
+        titulosAntesDoBloqueio.delete(btn);
       }
     });
 
@@ -732,7 +717,7 @@
       };
       topNav.querySelectorAll("[data-hf-ctx-switch]").forEach(function (b) {
         var ctx = b.getAttribute("data-hf-ctx-switch");
-        var lib = mapCtx[ctx] !== false;
+        var lib = mapCtx[ctx] === true;
         b.classList.toggle("hf-pane-locked", !lib);
         b.setAttribute("data-hf-locked", lib ? "0" : "1");
       });
@@ -745,13 +730,20 @@
       pill.setAttribute("data-hf-locked", lib ? "0" : "1");
     });
 
+    window.hfTrilha?.atualizarAcesso();
+
     // 5. Exportação (CSV / PDF)
-    var bloquearExp = !ESTADO.permiteExportacao;
-    ["imprimirReceita", "hfExpCsv", "dgBtnCsv", "csvYears", "csvFila", "csvPopulacao"].forEach(function (id) {
+    var bloquearExp = !podeExportar();
+    ["imprimirReceita", "hfExpCsv", "dgBtnCsv", "csvYears", "csvFila", "csvPopulacao",
+      "modeloSC", "modeloComponentes", "modeloFecho", "csvMensal", "csvBaseNacional",
+      "csvValidacaoReceitas", "csvReferencia", "fpSalvarDados", "fpDtpNacionalBaixar",
+      "btnRegimesDifCsv"].forEach(function (id) {
       var elBtn = document.getElementById(id);
       if (!elBtn) return;
       elBtn.disabled = bloquearExp;
-      if (bloquearExp) elBtn.title = "Exportação disponível em planos com permissão de download";
+      var aviso = "Exportação disponível em planos com permissão de download";
+      if (bloquearExp) elBtn.title = aviso;
+      else if (elBtn.title === aviso) elBtn.title = "";
     });
   }
 
@@ -764,30 +756,69 @@
 
   // ==================== NOTÍCIAS E ANÁLISES DINÂMICAS (#novidades) ====================
 
-  async function carregarNoticias(forcar) {
-    if (ESTADO.noticiasCarregadas && !forcar) return ESTADO.noticias;
-    if (podeUsarSupabase()) {
+  function atualizarNoticiasPublicas(rows, salvarCache) {
+    ESTADO.noticiasPublicas = rows.filter(function (n) { return n.status === "publicado"; });
+    ESTADO.noticiasCarregadas = true;
+    if (salvarCache !== false && !ehAmbienteLocalMac()) {
       try {
-        var rows = await sbReq("noticias_analises", {
-          method: "GET",
-          query: "select=*&order=destaque.desc,data_publicacao.desc,criado_em.desc&limit=200"
-        });
-        if (Array.isArray(rows)) {
-          ESTADO.noticias = rows;
-          ESTADO.noticiasCarregadas = true;
-          ESTADO.fonteDados = "supabase";
-          renderizarNoticiasPublicas();
-          return ESTADO.noticias;
-        }
-      } catch (err) {
-        console.warn("[Notícias] Tabela noticias_analises indisponível no Supabase, usando local:", err && err.message);
+        sessionStorage.setItem(NEWS_CACHE_KEY, JSON.stringify({
+          savedAt: Date.now(),
+          rows: ESTADO.noticiasPublicas
+        }));
+      } catch (_) {}
+    }
+    renderizarNoticiasPublicas();
+  }
+
+  function lerNoticiasCacheSessao() {
+    try {
+      var raw = sessionStorage.getItem(NEWS_CACHE_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.rows) && (Date.now() - Number(parsed.savedAt || 0)) < NEWS_CACHE_TTL_MS) {
+        return parsed.rows;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function carregarNoticias(forcar) {
+    if (!forcar && !ESTADO.noticiasCarregadas && !ehAmbienteLocalMac()) {
+      var emCache = lerNoticiasCacheSessao();
+      if (emCache) {
+        atualizarNoticiasPublicas(emCache, false);
+        return ESTADO.noticiasPublicas.map(function (n) { return Object.assign({}, n); });
       }
     }
-    var st = lerStoreLocal();
-    ESTADO.noticias = Array.isArray(st.noticias) && st.noticias.length ? st.noticias : NOTICIAS_PADRAO.slice();
-    ESTADO.noticiasCarregadas = true;
-    renderizarNoticiasPublicas();
-    return ESTADO.noticias;
+    if (!ESTADO.noticiasCarregadas || forcar) {
+      if (!forcar && noticiasEmCurso) {
+        await noticiasEmCurso;
+        return ESTADO.noticiasPublicas.map(function (n) { return Object.assign({}, n); });
+      }
+      var pedido = (async function () {
+        var rows;
+        var veioDoServidor = false;
+        if (ehAmbienteLocalMac()) {
+          rows = lerStoreLocal().noticias;
+        } else if (podeUsarSupabase()) {
+          try {
+            rows = await sbReq("noticias_analises", {
+              method: "GET",
+              query: "select=*&status=eq.publicado&order=destaque.desc,data_publicacao.desc,criado_em.desc&limit=200"
+            });
+            if (Array.isArray(rows)) veioDoServidor = true;
+          } catch (_) {
+            // Na indisponibilidade da consulta, só o conteúdo público distribuído com o site.
+          }
+        }
+        atualizarNoticiasPublicas(Array.isArray(rows) ? rows : NOTICIAS_PADRAO, veioDoServidor);
+      })();
+      noticiasEmCurso = pedido;
+      try { await pedido; } finally {
+        if (noticiasEmCurso === pedido) noticiasEmCurso = null;
+      }
+    }
+    return ESTADO.noticiasPublicas.map(function (n) { return Object.assign({}, n); });
   }
 
   function renderizarNoticiasPublicas() {
@@ -796,9 +827,7 @@
     if (!listaEl) return;
 
     var catAtiva = ESTADO.noticiaFiltroCat || "todas";
-    var publicadas = ESTADO.noticias.filter(function (n) {
-      return n.status === "publicado";
-    }).filter(function (n) {
+    var publicadas = ESTADO.noticiasPublicas.filter(function (n) {
       return catAtiva === "todas" || n.categoria === catAtiva;
     });
 
@@ -835,7 +864,10 @@
   }
 
   function abrirModalNoticia(id) {
-    var item = ESTADO.noticias.find(function (n) { return String(n.id) === String(id); });
+    var item = ESTADO.noticiasPublicas.find(function (n) { return String(n.id) === String(id); });
+    if (!item && administradorValidado()) {
+      item = ESTADO.noticias.find(function (n) { return String(n.id) === String(id); });
+    }
     if (!item) return;
 
     var modal = document.getElementById(NEWS_MODAL_ID);
@@ -923,65 +955,57 @@
   // ==================== CARGA DOS DADOS DO AMBIENTE ADMIN ====================
 
   async function carregarDadosAdmin() {
-    await carregarPerfis();
-
-    // 1. Usuários
-    if (podeUsarSupabase()) {
-      try {
-        var uRows = await sbReq("usuarios_assinaturas", {
+    var remoto = usarAdminRemoto();
+    var geracao = geracaoAcesso;
+    var perfis, usuarios, noticias, legislacao;
+    if (remoto) {
+      [perfis, usuarios, noticias, legislacao] = await Promise.all([
+        sbReq("perfis_acesso", { method: "GET", query: "select=*&order=ordem.asc,nome.asc" }),
+        sbReq("usuarios_assinaturas", { method: "GET", query: "select=*&order=criado_em.desc&limit=1000" }),
+        sbReq("noticias_analises", {
+          method: "GET", query: "select=*&order=destaque.desc,data_publicacao.desc,criado_em.desc&limit=200"
+        }),
+        sbReq("legislacao_ibs", {
           method: "GET",
-          query: "select=*&order=criado_em.desc&limit=1000"
-        });
-        if (Array.isArray(uRows)) {
-          ESTADO.usuarios = uRows;
-          ESTADO.fonteDados = "supabase";
-        }
-      } catch (err) {
-        console.warn("[Admin] Falha ao listar usuarios_assinaturas:", err && err.message);
-        ESTADO.usuarios = lerStoreLocal().usuarios || [];
-        ESTADO.fonteDados = "local";
-      }
+          query: "select=id,categoria,titulo,data_publicacao,ementa,url_oficial,ordem&order=data_publicacao.desc,ordem.asc&limit=500"
+        }).catch(function () { return null; })
+      ]);
     } else {
-      ESTADO.usuarios = lerStoreLocal().usuarios || [];
-      ESTADO.fonteDados = "local";
+      var st = lerStoreLocal();
+      perfis = st.perfis;
+      usuarios = st.usuarios;
+      noticias = st.noticias;
     }
 
-    // 2. Notícias e Análises (inclui rascunhos e arquivados para o admin)
-    await carregarNoticias(true);
-
-    // 3. Repositório Legislativo (public.legislacao_ibs)
-    try {
-      var lRows = await sbReq("legislacao_ibs", {
-        method: "GET",
-        query: "select=id,categoria,titulo,data_publicacao,ementa,url_oficial,ordem&order=data_publicacao.desc,ordem.asc&limit=500"
-      });
-      if (Array.isArray(lRows)) {
-        ESTADO.legislacao = lRows;
-        ESTADO.supabaseLegDisponivel = true;
-      }
-    } catch (err) {
-      console.warn("[Admin] Falha ao listar legislacao_ibs:", err && err.message);
-      ESTADO.supabaseLegDisponivel = false;
-    }
-
+    if (geracao !== geracaoAcesso || !administradorValidado()) throw new Error("Sessão administrativa encerrada.");
+    if (![perfis, usuarios, noticias].every(Array.isArray)) throw new Error("Dados administrativos indisponíveis.");
+    ESTADO.perfis = perfis.map(normalizarPerfil);
+    ESTADO.usuarios = usuarios;
+    ESTADO.noticias = noticias;
+    ESTADO.supabaseLegDisponivel = Array.isArray(legislacao);
+    ESTADO.legislacao = ESTADO.supabaseLegDisponivel ? legislacao : [];
+    atualizarNoticiasPublicas(noticias);
     renderizarAdminCompleto();
+  }
+
+  function informarErroAdmin(erro) {
+    if (administradorValidado()) mostrarToast(erro.message || "Falha ao carregar a administração.", "erro");
   }
 
   // ==================== CRUD · USUÁRIOS & ASSINATURAS ====================
 
   async function salvarUsuarioAdmin(payload, editId, criarNoAuth, senhaAuth) {
-    if (criarNoAuth && senhaAuth && window.SupabaseIBS && typeof window.SupabaseIBS.signup === "function") {
-      try {
-        var authRes = await window.SupabaseIBS.signup(payload.email, senhaAuth, { nome: payload.nome });
-        if (authRes && authRes.user && authRes.user.id) {
-          payload.auth_user_id = authRes.user.id;
+    if (usarAdminRemoto()) {
+      if (criarNoAuth) {
+        if (!senhaAuth || typeof window.SupabaseIBS.signup !== "function") {
+          throw new Error("Não foi possível criar a credencial de acesso.");
         }
-      } catch (errAuth) {
-        mostrarToast("Aviso ao criar conta no Auth: " + (errAuth.message || errAuth), "aviso");
+        var geracao = geracaoAcesso;
+        var authRes = await window.SupabaseIBS.signup(payload.email, senhaAuth, { nome: payload.nome });
+        if (geracao !== geracaoAcesso) throw new Error("Sessão administrativa encerrada.");
+        payload.auth_user_id = authRes?.user?.id || authRes?.id;
+        if (!payload.auth_user_id) throw new Error("O Auth não confirmou o identificador da conta.");
       }
-    }
-
-    if (ESTADO.fonteDados === "supabase" && podeUsarSupabase()) {
       if (editId) {
         await sbReq("usuarios_assinaturas", {
           method: "PATCH",
@@ -1011,7 +1035,7 @@
   }
 
   async function alterarStatusUsuarioAdmin(id, novoStatus) {
-    if (ESTADO.fonteDados === "supabase" && podeUsarSupabase()) {
+    if (usarAdminRemoto()) {
       await sbReq("usuarios_assinaturas", {
         method: "PATCH",
         query: "id=eq." + encodeURIComponent(id),
@@ -1028,7 +1052,7 @@
   }
 
   async function excluirUsuarioAdmin(id) {
-    if (ESTADO.fonteDados === "supabase" && podeUsarSupabase()) {
+    if (usarAdminRemoto()) {
       await sbReq("usuarios_assinaturas", {
         method: "DELETE",
         query: "id=eq." + encodeURIComponent(id)
@@ -1044,7 +1068,7 @@
   // ==================== CRUD · PERFIS DE ACESSO ====================
 
   async function salvarPerfilAdmin(perfil, ehNovo) {
-    if (ESTADO.fonteDados === "supabase" && podeUsarSupabase()) {
+    if (usarAdminRemoto()) {
       if (ehNovo) {
         await sbReq("perfis_acesso", { method: "POST", body: perfil });
       } else {
@@ -1083,7 +1107,7 @@
     if (slug === "administrador") {
       throw new Error("O perfil Administrador não pode ser excluído.");
     }
-    if (ESTADO.fonteDados === "supabase" && podeUsarSupabase()) {
+    if (usarAdminRemoto()) {
       await sbReq("perfis_acesso", {
         method: "DELETE",
         query: "slug=eq." + encodeURIComponent(slug)
@@ -1099,7 +1123,7 @@
   // ==================== CRUD · NOTÍCIAS E ANÁLISES ====================
 
   async function salvarNoticiaAdmin(payload, editId) {
-    if (ESTADO.fonteDados === "supabase" && podeUsarSupabase()) {
+    if (usarAdminRemoto()) {
       if (editId) {
         await sbReq("noticias_analises", {
           method: "PATCH",
@@ -1112,8 +1136,7 @@
           body: payload
         });
       }
-      await carregarNoticias(true);
-      renderizarAdminCompleto();
+      await carregarDadosAdmin();
       return;
     }
 
@@ -1125,29 +1148,29 @@
       ESTADO.noticias.unshift(Object.assign({ id: gerarUuidLocal(), criado_em: new Date().toISOString() }, payload));
     }
     salvarStoreLocal();
-    renderizarNoticiasPublicas();
+    atualizarNoticiasPublicas(ESTADO.noticias);
     renderizarAdminCompleto();
   }
 
   async function excluirNoticiaAdmin(id) {
-    if (ESTADO.fonteDados === "supabase" && podeUsarSupabase()) {
+    if (usarAdminRemoto()) {
       await sbReq("noticias_analises", {
         method: "DELETE",
         query: "id=eq." + encodeURIComponent(id)
       });
-      await carregarNoticias(true);
-      renderizarAdminCompleto();
+      await carregarDadosAdmin();
       return;
     }
     ESTADO.noticias = ESTADO.noticias.filter(function (n) { return String(n.id) !== String(id); });
     salvarStoreLocal();
-    renderizarNoticiasPublicas();
+    atualizarNoticiasPublicas(ESTADO.noticias);
     renderizarAdminCompleto();
   }
 
   // ==================== CRUD · REPOSITÓRIO LEGISLATIVO ====================
 
   async function buscarTextoIntegralAto(id) {
+    if (!usarAdminRemoto()) throw new Error("A operação exige acesso administrativo remoto.");
     var rows = await sbReq("legislacao_ibs", {
       method: "GET",
       query: "select=id,categoria,titulo,data_publicacao,ementa,url_oficial,ordem,texto_integral&id=eq." + encodeURIComponent(id) + "&limit=1"
@@ -1214,7 +1237,7 @@
       "  height: 36px; padding: 0 13px; border-radius: 999px;" +
       "  border: 1px solid rgba(134, 220, 195, 0.42);" +
       "  background: rgba(134, 220, 195, 0.12);" +
-      "  color: #86DCC3; font-size: 0.79rem; font-weight: 700;" +
+      "  color: #86DCC3; font-size: var(--hf-fs-controle); font-weight: 700;" +
       "  cursor: pointer; white-space: nowrap;" +
       "  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;" +
       "}" +
@@ -1228,13 +1251,13 @@
       "  background: #102C3A; color: #EBF7F5;" +
       "  border: 1px solid rgba(134, 220, 195, 0.45);" +
       "  box-shadow: 0 14px 36px rgba(5, 16, 22, 0.34);" +
-      "  font-size: 0.82rem;" +
+      "  font-size: var(--hf-fs-controle);" +
       "}" +
       ".hf-adm-preview-bar strong { color: #86DCC3; }" +
       ".hf-adm-preview-acts { display: flex; gap: 8px; }" +
       ".hf-adm-preview-bar button {" +
       "  padding: 5px 11px; border-radius: 7px; border: 0;" +
-      "  background: #007F73; color: #FFFFFF; font-size: 0.78rem; font-weight: 700; cursor: pointer;" +
+      "  background: #007F73; color: #FFFFFF; font-size: var(--hf-fs-controle); font-weight: 700; cursor: pointer;" +
       "}" +
       ".hf-adm-preview-bar button.is-ghost {" +
       "  background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.22); color: #EBF7F5;" +
@@ -1247,16 +1270,16 @@
       "  display: inline-flex; align-items: center; gap: 4px;" +
       "  padding: 2px 8px; border-radius: 999px;" +
       "  background: rgba(184, 74, 39, 0.24); border: 1px solid rgba(217, 120, 78, 0.5);" +
-      "  color: #FFD3B3; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.02em;" +
+      "  color: #FFD3B3; font-size: var(--hf-fs-nota); font-weight: 700; letter-spacing: 0.02em;" +
       "}" +
       ".hf-pane-locked { opacity: 0.42 !important; position: relative; }" +
-      ".hf-pane-locked::after { content: '🔒'; margin-left: auto; font-size: 0.72rem; opacity: 0.85; }" +
+      ".hf-pane-locked::after { content: '🔒'; margin-left: auto; font-size: var(--hf-fs-nota); opacity: 0.85; }" +
       "section[data-hf-locked-by-plan=\"1\"] { display: none !important; }" +
       "/* Toast */" +
       ".hf-adm-toast {" +
       "  position: fixed; right: 20px; bottom: 20px; z-index: 9500;" +
       "  padding: 11px 16px; border-radius: 10px; max-width: 420px;" +
-      "  background: #102C3A; color: #FFFFFF; font-size: 0.86rem; font-weight: 600;" +
+      "  background: #102C3A; color: #FFFFFF; font-size: var(--hf-fs-texto); font-weight: 600;" +
       "  border-left: 4px solid #007F73; box-shadow: 0 12px 30px rgba(11, 31, 41, 0.28);" +
       "  opacity: 0; transform: translateY(10px); pointer-events: none;" +
       "  transition: opacity 0.18s ease, transform 0.18s ease;" +
@@ -1266,22 +1289,22 @@
       ".hf-adm-toast.is-warn { border-left-color: #D9784E; }" +
       "/* Notícias dinâmicas na aba pública #novidades */" +
       ".hf-nov-meta-left { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }" +
-      ".hf-nov-featured-pill { padding: 2px 8px; border-radius: 999px; background: #FCECE5; color: #B84A27; font-size: 0.71rem; font-weight: 750; }" +
+      ".hf-nov-featured-pill { padding: 2px 8px; border-radius: 999px; background: #FCECE5; color: #B84A27; font-size: var(--hf-fs-nota); font-weight: 700; }" +
       ".hf-nov-card.is-featured { border-left: 4px solid #007F73; }" +
       ".hf-nov-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: auto; padding-top: 10px; border-top: 1px solid #EEF3F6; }" +
-      ".hf-nov-card-foot small { font-size: 0.76rem; color: #64748B; }" +
+      ".hf-nov-card-foot small { font-size: var(--hf-fs-nota); color: #64748B; }" +
       ".hf-nov-card-acts { display: inline-flex; align-items: center; gap: 10px; }" +
-      ".hf-nov-ext-link { font-size: 0.8rem; font-weight: 650; color: #48606E; text-decoration: none; }" +
+      ".hf-nov-ext-link { font-size: var(--hf-fs-controle); font-weight: 600; color: #48606E; text-decoration: none; }" +
       ".hf-nov-ext-link:hover { color: #007F73; text-decoration: underline; }" +
-      ".hf-nov-read-btn { padding: 5px 11px; border-radius: 7px; border: 1px solid #007F73; background: #E6F4F1; color: #00685E; font-size: 0.8rem; font-weight: 700; cursor: pointer; }" +
+      ".hf-nov-read-btn { padding: 5px 11px; border-radius: 7px; border: 1px solid #007F73; background: #E6F4F1; color: #00685E; font-size: var(--hf-fs-controle); font-weight: 700; cursor: pointer; }" +
       ".hf-nov-read-btn:hover { background: #007F73; color: #FFFFFF; }" +
       ".hf-news-reader-card { max-width: 780px !important; }" +
-      ".hf-news-reader-lead { font-size: 1rem; font-weight: 600; color: #102C3A; line-height: 1.55; margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid #E2EBEF; }" +
-      ".hf-news-reader-body p { margin: 0 0 12px; font-size: 0.94rem; line-height: 1.68; color: #243946; }" +
+      ".hf-news-reader-lead { font-size: var(--hf-fs-cartao); font-weight: 600; color: #102C3A; line-height: 1.55; margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid #E2EBEF; }" +
+      ".hf-news-reader-body p { margin: 0 0 12px; font-size: var(--hf-fs-texto); line-height: 1.68; color: #243946; }" +
       "/* ==================== AMBIENTE DO ADMINISTRADOR ==================== */" +
       "#hfAdminView {" +
       "  min-height: 100vh; background: #F3F6F9; color: #182D3A;" +
-      "  font-family: 'Rawline', 'Raleway', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;" +
+      "  font-family: var(--hf-font-family);" +
       "  display: flex; flex-direction: column;" +
       "}" +
       ".hf-adm-topbar {" +
@@ -1297,27 +1320,27 @@
       "  background: rgba(134, 220, 195, 0.16); border: 1px solid rgba(134, 220, 195, 0.35);" +
       "  color: #86DCC3; display: grid; place-items: center; flex: none;" +
       "}" +
-      ".hf-adm-top-title h1 { margin: 0; font-size: 1.06rem; font-weight: 760; color: #FFFFFF; line-height: 1.15; }" +
-      ".hf-adm-top-title span { font-size: 0.74rem; color: #86DCC3; font-weight: 600; }" +
+      ".hf-adm-top-title h1 { margin: 0; font-size: var(--hf-fs-secao); font-weight: 800; color: #FFFFFF; line-height: 1.15; }" +
+      ".hf-adm-top-title span { font-size: var(--hf-fs-nota); color: #86DCC3; font-weight: 600; }" +
       ".hf-adm-top-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }" +
       ".hf-adm-source-pill {" +
       "  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;" +
       "  background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16);" +
-      "  font-size: 0.74rem; font-weight: 650; color: #D5E7E7;" +
+      "  font-size: var(--hf-fs-nota); font-weight: 600; color: #D5E7E7;" +
       "}" +
       ".hf-adm-source-pill i { width: 7px; height: 7px; border-radius: 50%; background: #D9784E; display: inline-block; }" +
       ".hf-adm-source-pill.is-sb i { background: #86DCC3; }" +
-      ".hf-adm-sim-wrap { display: inline-flex; align-items: center; gap: 6px; font-size: 0.76rem; color: #CFE6E4; }" +
+      ".hf-adm-sim-wrap { display: inline-flex; align-items: center; gap: 6px; font-size: var(--hf-fs-nota); color: #CFE6E4; }" +
       ".hf-adm-sim-wrap select {" +
       "  height: 32px; padding: 2px 9px; border-radius: 7px;" +
       "  background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.22);" +
-      "  color: #FFFFFF; font-size: 0.78rem; font-weight: 600;" +
+      "  color: #FFFFFF; font-size: var(--hf-fs-controle); font-weight: 600;" +
       "}" +
       ".hf-adm-sim-wrap select option { color: #102C3A; background: #FFFFFF; }" +
       ".hf-adm-top-btn {" +
       "  height: 32px; padding: 0 12px; border-radius: 7px;" +
       "  background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.22);" +
-      "  color: #FFFFFF; font-size: 0.79rem; font-weight: 650; cursor: pointer;" +
+      "  color: #FFFFFF; font-size: var(--hf-fs-controle); font-weight: 600; cursor: pointer;" +
       "}" +
       ".hf-adm-top-btn:hover { background: #007F73; border-color: #007F73; }" +
       ".hf-adm-main {" +
@@ -1334,15 +1357,15 @@
       "  border-radius: 12px; padding: 14px 16px; box-shadow: 0 2px 10px rgba(15, 41, 55, 0.04);" +
       "  display: flex; flex-direction: column; gap: 3px;" +
       "}" +
-      ".hf-adm-kpi small { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #526775; }" +
-      ".hf-adm-kpi strong { font-size: 1.55rem; font-weight: 780; color: #102C3A; line-height: 1.15; font-variant-numeric: tabular-nums; }" +
-      ".hf-adm-kpi span { font-size: 0.77rem; color: #64748B; }" +
+      ".hf-adm-kpi small { font-size: var(--hf-fs-nota); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #526775; }" +
+      ".hf-adm-kpi strong { font-size: var(--hf-fs-indicador); font-weight: 800; color: #102C3A; line-height: 1.15; font-variant-numeric: tabular-nums; }" +
+      ".hf-adm-kpi span { font-size: var(--hf-fs-nota); color: #64748B; }" +
       "/* Alerta de modo local / setup SQL */" +
       ".hf-adm-setup-banner {" +
       "  background: #FFF9F5; border: 1px solid #EFCBB8; border-left: 4px solid #B84A27;" +
       "  border-radius: 12px; padding: 12px 16px;" +
       "  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;" +
-      "  font-size: 0.84rem; color: #5B2714;" +
+      "  font-size: var(--hf-fs-controle); color: #5B2714;" +
       "}" +
       ".hf-adm-setup-banner strong { color: #8C3316; }" +
       "/* Abas internas do Admin */" +
@@ -1354,13 +1377,13 @@
       ".hf-adm-tab-btn {" +
       "  display: inline-flex; align-items: center; gap: 8px;" +
       "  padding: 9px 16px; border-radius: 8px; border: 0;" +
-      "  background: transparent; color: #48606E; font-size: 0.87rem; font-weight: 650;" +
+      "  background: transparent; color: #48606E; font-size: var(--hf-fs-texto); font-weight: 600;" +
       "  cursor: pointer; transition: all 0.15s ease;" +
       "}" +
       ".hf-adm-tab-btn:hover { background: #F1F6F8; color: #102C3A; }" +
       ".hf-adm-tab-btn.is-active { background: #102C3A; color: #FFFFFF; font-weight: 700; }" +
       ".hf-adm-tab-count {" +
-      "  padding: 1px 7px; border-radius: 999px; font-size: 0.72rem; font-weight: 700;" +
+      "  padding: 1px 7px; border-radius: 999px; font-size: var(--hf-fs-nota); font-weight: 700;" +
       "  background: rgba(16, 44, 58, 0.08); color: #48606E;" +
       "}" +
       ".hf-adm-tab-btn.is-active .hf-adm-tab-count { background: rgba(134, 220, 195, 0.22); color: #86DCC3; }" +
@@ -1373,20 +1396,20 @@
       "  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px;" +
       "  padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid #E6EEF2;" +
       "}" +
-      ".hf-adm-panel-head h2 { margin: 0; font-size: 1.15rem; font-weight: 760; color: #102C3A; }" +
-      ".hf-adm-panel-head small { display: block; margin-top: 2px; font-size: 0.82rem; color: #526775; }" +
+      ".hf-adm-panel-head h2 { margin: 0; font-size: var(--hf-fs-titulo); font-weight: 800; color: #102C3A; }" +
+      ".hf-adm-panel-head small { display: block; margin-top: 2px; font-size: var(--hf-fs-controle); color: #526775; }" +
       ".hf-adm-toolbar {" +
       "  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 14px;" +
       "}" +
       ".hf-adm-toolbar input[type=\"search\"], .hf-adm-toolbar select {" +
       "  height: 36px; padding: 4px 11px; border-radius: 8px; border: 1px solid #C7D5DF;" +
-      "  background: #F8FAFC; color: #102C3A; font-size: 0.85rem;" +
+      "  background: #F8FAFC; color: #102C3A; font-size: var(--hf-fs-texto);" +
       "}" +
       ".hf-adm-toolbar input[type=\"search\"] { flex: 1 1 240px; min-width: 180px; }" +
       ".hf-adm-btn {" +
       "  display: inline-flex; align-items: center; justify-content: center; gap: 6px;" +
       "  height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #C7D5DF;" +
-      "  background: #F8FAFC; color: #102C3A; font-size: 0.83rem; font-weight: 650; cursor: pointer;" +
+      "  background: #F8FAFC; color: #102C3A; font-size: var(--hf-fs-controle); font-weight: 600; cursor: pointer;" +
       "  white-space: nowrap; transition: all 0.15s ease;" +
       "}" +
       ".hf-adm-btn:hover { background: #E6F4F1; border-color: #007F73; color: #00685E; }" +
@@ -1394,18 +1417,18 @@
       ".hf-adm-btn.is-primary:hover { background: #00665C; border-color: #00665C; color: #FFFFFF; }" +
       ".hf-adm-btn.is-danger { color: #B84A27; border-color: #EBC3B4; background: #FFF8F5; }" +
       ".hf-adm-btn.is-danger:hover { background: #B84A27; border-color: #B84A27; color: #FFFFFF; }" +
-      ".hf-adm-btn.is-sm { height: 29px; padding: 0 10px; font-size: 0.76rem; }" +
+      ".hf-adm-btn.is-sm { height: 29px; padding: 0 10px; font-size: var(--hf-fs-nota); }" +
       "/* Tabelas do Admin */" +
       ".hf-adm-tbl-wrap { overflow: auto; border: 1px solid #DCE5EC; border-radius: 10px; }" +
-      ".hf-adm-tbl { width: 100%; border-collapse: collapse; font-size: 0.84rem; white-space: nowrap; }" +
-      ".hf-adm-tbl th { background: #102C3A; color: #FFFFFF; text-align: left; padding: 10px 12px; font-weight: 650; font-size: 0.78rem; }" +
+      ".hf-adm-tbl { width: 100%; border-collapse: collapse; font-size: var(--hf-fs-controle); white-space: nowrap; }" +
+      ".hf-adm-tbl th { background: #102C3A; color: #FFFFFF; text-align: left; padding: 10px 12px; font-weight: 600; font-size: var(--hf-fs-controle); }" +
       ".hf-adm-tbl td { padding: 10px 12px; border-top: 1px solid #E8EFF3; text-align: left; vertical-align: middle; color: #243946; }" +
       ".hf-adm-tbl tbody tr:hover { background: #F6FBFA; }" +
       ".hf-adm-cell-main strong { display: block; color: #102C3A; font-weight: 700; }" +
-      ".hf-adm-cell-main small { display: block; color: #526775; font-size: 0.77rem; white-space: normal; max-width: 380px; }" +
+      ".hf-adm-cell-main small { display: block; color: #526775; font-size: var(--hf-fs-nota); white-space: normal; max-width: 380px; }" +
       ".hf-adm-pill {" +
       "  display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px;" +
-      "  font-size: 0.73rem; font-weight: 700; white-space: nowrap;" +
+      "  font-size: var(--hf-fs-nota); font-weight: 700; white-space: nowrap;" +
       "}" +
       ".hf-adm-pill.is-ativo, .hf-adm-pill.is-publicado { background: #E3F4F1; color: #00685E; }" +
       ".hf-adm-pill.is-pendente, .hf-adm-pill.is-rascunho { background: #FFF4E5; color: #9A5114; }" +
@@ -1421,13 +1444,13 @@
       "  background: #FAFDFE; display: flex; flex-direction: column; gap: 10px;" +
       "}" +
       ".hf-adm-profile-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }" +
-      ".hf-adm-profile-top h3 { margin: 0; font-size: 1.02rem; color: #102C3A; display: flex; align-items: center; gap: 8px; }" +
+      ".hf-adm-profile-top h3 { margin: 0; font-size: var(--hf-fs-cartao); color: #102C3A; display: flex; align-items: center; gap: 8px; }" +
       ".hf-adm-profile-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }" +
-      ".hf-adm-profile-desc { margin: 0; font-size: 0.82rem; color: #526775; line-height: 1.45; }" +
+      ".hf-adm-profile-desc { margin: 0; font-size: var(--hf-fs-controle); color: #526775; line-height: 1.45; }" +
       ".hf-adm-profile-tags { display: flex; flex-wrap: wrap; gap: 5px; }" +
-      ".hf-adm-mini-tag { padding: 2px 8px; border-radius: 6px; background: #FFFFFF; border: 1px solid #DCE5EC; font-size: 0.72rem; font-weight: 600; color: #334155; }" +
+      ".hf-adm-mini-tag { padding: 2px 8px; border-radius: 6px; background: #FFFFFF; border: 1px solid #DCE5EC; font-size: var(--hf-fs-nota); font-weight: 600; color: #334155; }" +
       ".hf-adm-mini-tag.is-on { background: #E6F4F1; border-color: #B4DDD6; color: #00685E; }" +
-      ".hf-adm-profile-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid #E6EEF2; font-size: 0.78rem; color: #526775; }" +
+      ".hf-adm-profile-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid #E6EEF2; font-size: var(--hf-fs-controle); color: #526775; }" +
       "/* Modal do Admin (Usuários, Perfis, Notícias, Legislação) */" +
       "#hfAdminModal { z-index: 8600; padding: 16px; }" +
       ".hf-adm-modal-card { max-width: min(860px, 96vw) !important; width: 96vw !important; max-height: 92vh !important; padding: 20px 24px !important; display: flex; flex-direction: column; overflow: hidden !important; }" +
@@ -1436,32 +1459,32 @@
       "@media (max-width: 42rem) { .hf-adm-form-grid { grid-template-columns: 1fr; } }" +
       ".hf-adm-field { display: flex; flex-direction: column; gap: 4px; }" +
       ".hf-adm-field.is-full { grid-column: 1 / -1; }" +
-      ".hf-adm-field label { font-size: 0.8rem; font-weight: 700; color: #102C3A; }" +
+      ".hf-adm-field label { font-size: var(--hf-fs-controle); font-weight: 700; color: #102C3A; }" +
       ".hf-adm-field input, .hf-adm-field select, .hf-adm-field textarea {" +
       "  width: 100%; padding: 8px 11px; border-radius: 8px; border: 1px solid #C2D0DA;" +
-      "  background: #FFFFFF; color: #182D3A; font: inherit; font-size: 0.88rem;" +
+      "  background: #FFFFFF; color: #182D3A; font: inherit; font-size: var(--hf-fs-texto);" +
       "}" +
       ".hf-adm-field textarea { resize: vertical; line-height: 1.5; }" +
-      ".hf-adm-field small { font-size: 0.74rem; color: #64748B; }" +
-      ".hf-adm-check-inline { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-size: 0.84rem; font-weight: 650; color: #102C3A; cursor: pointer; }" +
+      ".hf-adm-field small { font-size: var(--hf-fs-nota); color: #64748B; }" +
+      ".hf-adm-check-inline { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-size: var(--hf-fs-controle); font-weight: 600; color: #102C3A; cursor: pointer; }" +
       ".hf-adm-check-inline input { width: 16px; height: 16px; accent-color: #007F73; margin: 0; }" +
       "/* Matriz de Permissões por Aba */" +
       ".hf-adm-matrix-wrap { border: 1px solid #DCE5EC; border-radius: 10px; padding: 12px 14px; background: #F8FAFB; display: flex; flex-direction: column; gap: 12px; }" +
       ".hf-adm-matrix-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }" +
-      ".hf-adm-matrix-group-head strong { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: #007F73; }" +
+      ".hf-adm-matrix-group-head strong { font-size: var(--hf-fs-controle); text-transform: uppercase; letter-spacing: 0.04em; color: #007F73; }" +
       ".hf-adm-matrix-group-acts { display: flex; gap: 8px; }" +
-      ".hf-adm-matrix-group-acts button { border: 0; background: none; color: #48606E; font-size: 0.74rem; font-weight: 650; cursor: pointer; padding: 2px 4px; }" +
+      ".hf-adm-matrix-group-acts button { border: 0; background: none; color: #48606E; font-size: var(--hf-fs-nota); font-weight: 600; cursor: pointer; padding: 2px 4px; }" +
       ".hf-adm-matrix-group-acts button:hover { color: #007F73; text-decoration: underline; }" +
       ".hf-adm-matrix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }" +
       "@media (max-width: 38rem) { .hf-adm-matrix-grid { grid-template-columns: 1fr; } }" +
       ".hf-adm-matrix-item {" +
       "  display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 6px 9px;" +
       "  border-radius: 7px; background: #FFFFFF; border: 1px solid #E2EBEF;" +
-      "  font-size: 0.8rem; font-weight: 600; color: #182D3A; cursor: pointer;" +
+      "  font-size: var(--hf-fs-controle); font-weight: 600; color: #182D3A; cursor: pointer;" +
       "}" +
       ".hf-adm-matrix-item input { width: 15px; height: 15px; accent-color: #007F73; margin: 0; flex: none; }" +
       ".hf-adm-modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 14px; margin-top: 14px; border-top: 1px solid #E6EEF2; }" +
-      ".hf-adm-empty { padding: 28px 16px; text-align: center; color: #526775; font-size: 0.88rem; }";
+      ".hf-adm-empty { padding: 28px 16px; text-align: center; color: #526775; font-size: var(--hf-fs-texto); }";
 
     var style = document.createElement("style");
     style.id = ADMIN_STYLE_ID;
@@ -1508,10 +1531,12 @@
   }
 
   function coletarAbasMatriz(container) {
-    return Array.from(container.querySelectorAll('input[type="checkbox"]:checked')).map(function (c) { return c.value; });
+    return Array.from(container.querySelectorAll('input[type="checkbox"]:checked'))
+      .map(function (c) { return c.value; }).filter(abaConhecida);
   }
 
   function abrirModalAdmin(titulo, subtitulo, bodyHtml, onBind) {
+    if (!administradorValidado()) return;
     var modal = document.getElementById("hfAdminModal");
     if (!modal) {
       modal = document.createElement("div");
@@ -1548,14 +1573,16 @@
   // ---- Modal: Cadastro / Edição de Usuário ----
   function abrirFormUsuario(userId) {
     var existente = userId ? ESTADO.usuarios.find(function (u) { return String(u.id) === String(userId); }) : null;
-    var perfSlug = existente ? existente.perfil_slug : (ESTADO.perfis[2] ? ESTADO.perfis[2].slug : "corporativo");
-    var perfObj = obterPerfilPorSlug(perfSlug) || ESTADO.perfis[0];
-    var usaCustom = Boolean(existente && extrairArrayAbas(existente.permissoes_custom));
+    var perfSlug = existente ? existente.perfil_slug : "";
+    var perfObj = obterPerfilPorSlug(perfSlug);
+    var usaCustom = existente?.permissoes_custom != null;
     var abasIniciais = new Set(
-      (usaCustom ? extrairArrayAbas(existente.permissoes_custom) : (perfObj ? perfObj.permissoes_abas : TODAS_ABAS)) || []
+      (usaCustom ? extrairArrayAbas(existente.permissoes_custom) : (perfObj ? perfObj.permissoes_abas : [])) || []
     );
 
-    var opcoesPerfil = ESTADO.perfis.map(function (p) {
+    var opcoesPerfil = '<option value="">Selecione um perfil ativo</option>' + ESTADO.perfis.filter(function (p) {
+      return p.ativo;
+    }).map(function (p) {
       return '<option value="' + escHtml(p.slug) + '"' + (p.slug === perfSlug ? " selected" : "") + '>' + escHtml(p.nome) + ' (' + p.permissoes_abas.length + ' abas)</option>';
     }).join("");
 
@@ -1565,10 +1592,10 @@
       '    <div class="hf-adm-field"><label for="admUNome">Nome completo *</label><input id="admUNome" required value="' + escHtml(existente ? existente.nome : "") + '" placeholder="Ex.: Maria Oliveira"></div>' +
       '    <div class="hf-adm-field"><label for="admUEmail">E-mail de login *</label><input id="admUEmail" type="email" required value="' + escHtml(existente ? existente.email : "") + '" placeholder="usuario@prefeitura.gov.br"></div>' +
       '    <div class="hf-adm-field"><label for="admUOrg">Órgão / Empresa</label><input id="admUOrg" value="' + escHtml(existente ? existente.organizacao : "") + '" placeholder="Ex.: Prefeitura de Itajaí"></div>' +
-      '    <div class="hf-adm-field"><label for="admUPerfil">Perfil de Assinatura *</label><select id="admUPerfil">' + opcoesPerfil + '</select></div>' +
+      '    <div class="hf-adm-field"><label for="admUPerfil">Perfil de Assinatura *</label><select id="admUPerfil" required>' + opcoesPerfil + '</select></div>' +
       '    <div class="hf-adm-field"><label for="admURole">Papel na Plataforma</label><select id="admURole">' +
       '      <option value="assinante"' + (!existente || existente.role !== "admin" ? " selected" : "") + '>Assinante (acesso conforme perfil)</option>' +
-      '      <option value="admin"' + (existente && existente.role === "admin" ? " selected" : "") + '>Administrador (acesso total + gestão)</option>' +
+      '      <option value="admin"' + (existente && existente.role === "admin" ? " selected" : "") + '>Administrador (gestão e acesso conforme perfil)</option>' +
       '    </select></div>' +
       '    <div class="hf-adm-field"><label for="admUStatus">Status da Assinatura</label><select id="admUStatus">' +
       '      <option value="ativo"' + (!existente || existente.status === "ativo" ? " selected" : "") + '>Ativo</option>' +
@@ -1582,11 +1609,16 @@
       '      <option value="sim"' + (existente && existente.permite_exportacao === true ? " selected" : "") + '>Permitir exportação</option>' +
       '      <option value="nao"' + (existente && existente.permite_exportacao === false ? " selected" : "") + '>Bloquear exportação</option>' +
       '    </select></div>' +
-      (!existente ? (
+      (ESTADO.fonteDados === "supabase" ? (
+        '    <div class="hf-adm-field is-full"><label for="admUAuthId">Identificador do usuário no Supabase Auth (UUID)</label>' +
+        '      <input id="admUAuthId" value="' + escHtml(existente?.auth_user_id || "") + '">' +
+        '      <small>O acesso exige vínculo pelo identificador da conta. Um cadastro sem vínculo não libera o painel.</small></div>'
+      ) : "") +
+      (ESTADO.fonteDados === "supabase" && !existente ? (
         '    <div class="hf-adm-field is-full" style="padding:10px 12px;background:#F4F8FA;border:1px solid #DCE5EC;border-radius:9px">' +
         '      <label class="hf-adm-check-inline"><input type="checkbox" id="admUCriarAuth"> Criar também credencial de acesso (e-mail/senha) no Supabase Auth</label>' +
         '      <div id="admUAuthSenhaWrap" hidden style="margin-top:8px"><input id="admUAuthSenha" type="password" minlength="6" placeholder="Defina uma senha inicial (mín. 6 caracteres)"></div>' +
-        '      <small style="margin-top:4px">Opcional: se o usuário já possui login no Supabase Auth, basta cadastrar o mesmo e-mail acima.</small>' +
+        '      <small style="margin-top:4px">Use esta opção apenas para uma conta nova. O identificador será preenchido pelo Auth.</small>' +
         '    </div>'
       ) : "") +
       '    <div class="hf-adm-field is-full">' +
@@ -1634,6 +1666,7 @@
         if (chkAuth && authWrap) {
           chkAuth.addEventListener("change", function () {
             authWrap.hidden = !chkAuth.checked;
+            modal.querySelector("#admUAuthId").disabled = chkAuth.checked;
           });
         }
         modal.querySelector("#admUCancel").onclick = fecharModalAdmin;
@@ -1658,6 +1691,8 @@
               observacoes: modal.querySelector("#admUObs").value.trim()
             };
             var criarAuth = Boolean(chkAuth && chkAuth.checked);
+            var authId = modal.querySelector("#admUAuthId");
+            if (authId && !criarAuth) payload.auth_user_id = authId.value.trim() || null;
             var senhaAuth = criarAuth ? (modal.querySelector("#admUAuthSenha")?.value || "") : "";
             await salvarUsuarioAdmin(payload, existente ? existente.id : null, criarAuth, senhaAuth);
             fecharModalAdmin();
@@ -1728,7 +1763,7 @@
               ordem: Number(modal.querySelector("#admPOrdem").value) || 10,
               permite_exportacao: modal.querySelector("#admPExp").checked,
               permissoes_abas: coletarAbasMatriz(modal),
-              ativo: true
+              ativo: existente ? existente.ativo : true
             };
             await salvarPerfilAdmin(perfil, !existente);
             fecharModalAdmin();
@@ -1958,8 +1993,7 @@
       '</header>' +
       '<div class="hf-adm-main">' +
       '  <div id="hfAdmSetupBanner" class="hf-adm-setup-banner" hidden>' +
-      '    <div><strong>Banco de gestão em modo local:</strong> execute o script <code>supabase_admin_setup.sql</code> no SQL Editor do Supabase para sincronizar usuários, perfis de acesso e notícias na nuvem.</div>' +
-      '    <button type="button" class="hf-adm-btn is-sm" id="hfAdmRetrySb">Testar conexão Supabase</button>' +
+      '    <div><strong>Gestão local no Mac</strong> · Alterações administrativas ficam neste navegador, sem sincronização com o Supabase.</div>' +
       '  </div>' +
       '  <section id="hfAdmKpis" class="hf-adm-kpis" aria-label="Indicadores administrativos"></section>' +
       '  <nav id="hfAdmTabs" class="hf-adm-tabs" role="tablist" aria-label="Módulos administrativos">' +
@@ -1984,12 +2018,7 @@
       if (typeof window.hfVoltarParaLanding === "function") window.hfVoltarParaLanding(true);
     };
     view.querySelector("#hfAdmBtnRefresh").onclick = function () {
-      carregarDadosAdmin().then(function () { mostrarToast("Dados atualizados."); });
-    };
-    view.querySelector("#hfAdmRetrySb").onclick = function () {
-      carregarDadosAdmin().then(function () {
-        mostrarToast(ESTADO.fonteDados === "supabase" ? "Conectado às tabelas do Supabase!" : "Tabelas administrativas ainda não encontradas no Supabase.", ESTADO.fonteDados === "supabase" ? "ok" : "aviso");
-      });
+      carregarDadosAdmin().then(function () { mostrarToast("Dados atualizados."); }).catch(informarErroAdmin);
     };
     view.querySelector("#hfAdmSimSelect").addEventListener("change", function (ev) {
       var val = ev.target.value;
@@ -2016,6 +2045,7 @@
   }
 
   function renderizarAdminCompleto() {
+    if (!administradorValidado()) return;
     var view = document.getElementById(ADMIN_VIEW_ID);
     if (!view) return;
 
@@ -2025,7 +2055,7 @@
     if (pill) {
       var isSb = ESTADO.fonteDados === "supabase";
       pill.classList.toggle("is-sb", isSb);
-      pill.innerHTML = '<i></i>' + (isSb ? "Supabase conectado" : "Modo Local · SQL pendente");
+      pill.innerHTML = '<i></i>' + (isSb ? "Supabase conectado" : "Modo local no Mac");
     }
     if (banner) {
       banner.hidden = ESTADO.fonteDados === "supabase";
@@ -2034,7 +2064,7 @@
     // Seletor de simulação de perfil
     var simSel = view.querySelector("#hfAdmSimSelect");
     if (simSel) {
-      simSel.innerHTML = '<option value="">Administrador (Total)</option>' +
+      simSel.innerHTML = '<option value="">Administrador (minhas permissões)</option>' +
         ESTADO.perfis.filter(function (p) { return p.slug !== "administrador"; }).map(function (p) {
           return '<option value="' + escHtml(p.slug) + '"' + (ESTADO.perfilSimuladoSlug === p.slug ? " selected" : "") + '>' + escHtml(p.nome) + '</option>';
         }).join("");
@@ -2113,8 +2143,8 @@
       tbody.innerHTML = lista.map(function (u) {
         var perf = obterPerfilPorSlug(u.perfil_slug);
         var customAbas = extrairArrayAbas(u.permissoes_custom);
-        var qtdAbas = u.role === "admin" ? TODAS_ABAS.length : (customAbas ? customAbas.length : (perf ? perf.permissoes_abas.length : 0));
-        var abasInfo = u.role === "admin" ? "Acesso total (" + TODAS_ABAS.length + ")" : (qtdAbas + "/" + TODAS_ABAS.length + (customAbas ? " · custom" : ""));
+        var qtdAbas = customAbas ? customAbas.length : (perf ? perf.permissoes_abas.length : 0);
+        var abasInfo = qtdAbas + "/" + TODAS_ABAS.length + (customAbas ? " · custom" : "");
         var toggleLbl = u.status === "ativo" ? "Suspender" : "Ativar";
         var nextStatus = u.status === "ativo" ? "suspenso" : "ativo";
         return '<tr>' +
@@ -2397,7 +2427,7 @@
   // ==================== ABERTURA / FECHAMENTO DO AMBIENTE ADMIN ====================
 
   function abrirPainelAdmin(abaInicial) {
-    if (!ESTADO.ehAdmin) {
+    if (!administradorValidado()) {
       mostrarToast("Acesso restrito: apenas administradores podem acessar este ambiente.", "erro");
       return false;
     }
@@ -2420,7 +2450,7 @@
     window.scrollTo({ top: 0, behavior: "instant" });
 
     renderizarAdminCompleto();
-    carregarDadosAdmin();
+    carregarDadosAdmin().catch(informarErroAdmin);
     return true;
   }
 
@@ -2431,14 +2461,27 @@
   }
 
   function encerrarEstadoAdmin() {
-    fecharPainelAdmin();
-    window.__HF_USER_ATUAL__ = null;
+    geracaoAcesso++;
+    tentativaPerfil++;
     ESTADO.usuarioAtual = null;
-    ESTADO.ehAdmin = false;
+    ESTADO.fonteDados = null;
     ESTADO.perfilSimuladoSlug = null;
-    ESTADO.permissoesEfetivas = new Set(TODAS_ABAS);
-    ESTADO.permiteExportacao = true;
+    ESTADO.perfis = [];
+    ESTADO.usuarios = [];
+    ESTADO.noticias = [];
+    ESTADO.legislacao = [];
+    ESTADO.supabaseLegDisponivel = false;
+    ESTADO.permissoesEfetivas.clear();
+    ESTADO.permiteExportacao = false;
+    window.__HF_USER_ATUAL__ = null;
+    try { sessionStorage.removeItem("observatorio_ibs_user"); sessionStorage.removeItem(NEWS_CACHE_KEY); } catch (_) {}
+    fecharPainelAdmin();
+    [ADMIN_VIEW_ID, "hfAdminModal", NEWS_MODAL_ID, "hfAdminPreviewBanner"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.remove();
+    });
     sincronizarBotoesAdmin();
+    aplicarRestricoesUI();
   }
 
   // ==================== INTERCEPTAÇÃO DE CLIQUES BLOQUEADOS ====================
@@ -2463,16 +2506,25 @@
       vincularAbaNoticiasPublica();
     });
 
+    // Carrega notícias sob demanda caso o usuário clique na aba antes do pré-carregamento ocioso
+    document.addEventListener("click", function (ev) {
+      var alvoNov = ev.target.closest('[data-pane="novidades"], [data-hub-modulo="novidades"], [data-ctx-modulo="novidades"]');
+      if (alvoNov && !ESTADO.noticiasCarregadas) {
+        carregarNoticias(false).catch(function () {});
+      }
+    });
+
     window.addEventListener("painel-ibs-pronto", function () {
-      // Se estiver em modo local (SQLite Mac) e já autenticado ou entrando, garante detecção admin
-      var uSess = lerUsuarioSessao();
-      if (uSess && !ESTADO.usuarioAtual) {
-        carregarPerfilUsuario(uSess.email, { nomePadrao: uSess.nome, planoPadrao: uSess.plano, ignorarBloqueio: true }).catch(function () {});
+      if (ehAmbienteLocalMac() && !ESTADO.usuarioAtual) {
+        carregarPerfilUsuario().catch(function () {});
       } else {
         sincronizarBotoesAdmin();
         aplicarRestricoesUI();
       }
-      carregarNoticias(false).catch(function () {});
+      var agendar = window.requestIdleCallback || function (fn) { setTimeout(fn, 900); };
+      agendar(function () {
+        if (!ESTADO.noticiasCarregadas) carregarNoticias(false).catch(function () {});
+      });
     });
   }
 
@@ -2481,14 +2533,27 @@
     vincularAbaNoticiasPublica();
     vincularGuardasDeAcesso();
 
-    // Restaura sessão já ativa (caso recarregue a página)
-    var uSess = lerUsuarioSessao();
-    if (uSess && uSess.email) {
-      carregarPerfilUsuario(uSess.email, { nomePadrao: uSess.nome, planoPadrao: uSess.plano, ignorarBloqueio: true }).catch(function () {});
+    // A ponte de autenticação valida a sessão remota, inclusive após recarregar a página.
+    sincronizarBotoesAdmin();
+    aplicarRestricoesUI();
+    iniciarConteudoPublico().catch(function () {});
+  }
+
+  async function iniciarConteudoPublico() {
+    var api = window.SupabaseIBS;
+    if (api?.aguardarDeteccaoLocal) await api.aguardarDeteccaoLocal();
+    if (ehAmbienteLocalMac() && !ESTADO.usuarioAtual) await carregarPerfilUsuario();
+    var novSec = document.getElementById("novidades");
+    var precisaNoticiasAgora = ehAmbienteLocalMac() ||
+      location.hash === "#novidades" ||
+      (novSec && !novSec.hidden) ||
+      (document.body?.classList.contains("is-landing-mode") && !location.hash);
+    if (precisaNoticiasAgora) {
+      await carregarNoticias(false);
     } else {
-      carregarPerfis().catch(function () {});
+      var emCache = lerNoticiasCacheSessao();
+      if (emCache) atualizarNoticiasPublicas(emCache, false);
     }
-    carregarNoticias(false).catch(function () {});
   }
 
   // API pública para integração com index.html e painel-inicial.js
@@ -2496,6 +2561,8 @@
     SECOES_GRUPOS: SECOES_GRUPOS,
     TODAS_ABAS: TODAS_ABAS,
     carregarPerfilUsuario: carregarPerfilUsuario,
+    acessoValidado: acessoValidado,
+    podeExportar: podeExportar,
     podeVerAba: podeVerAba,
     primeiraAbaPermitida: function (grupo) {
       if (grupo === "municipal") return primeiraAbaPermitidaNoGrupo(ABAS_MUNICIPAIS);
@@ -2503,7 +2570,7 @@
       if (grupo === "conteudo") return primeiraAbaPermitidaNoGrupo(ABAS_CONTEUDO);
       return primeiraAbaPermitidaNoGrupo(TODAS_ABAS);
     },
-    isAdmin: function () { return Boolean(ESTADO.ehAdmin); },
+    isAdmin: administradorValidado,
     aplicarRestricoesUI: aplicarRestricoesUI,
     sincronizarBotoesAdmin: sincronizarBotoesAdmin,
     notificarAcessoRestrito: notificarAcessoRestrito,
@@ -2514,7 +2581,7 @@
     abrir: abrirPainelAdmin,
     fechar: fecharPainelAdmin,
     recarregar: carregarDadosAdmin,
-    isAdmin: function () { return Boolean(ESTADO.ehAdmin); }
+    isAdmin: administradorValidado
   };
 
   window.carregarNoticiasAnalises = carregarNoticias;

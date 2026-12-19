@@ -10,32 +10,14 @@
 function criarEvolucaoFinanceira(){
  const state = {
   receita: { metrica: 'real', base100: false, janela: '19_25', modo2: 'barras', bench: 'uf', hidden2: new Set(), hidden3: new Set(), pcRubrica: 'pc_rc', pcEscopo: 'uf_porte', pcFaixas: null, pcFaixasCustom: false, pcLastCod: null },
-  despesa: { metrica: 'real', base100: false, janela: '19_25', modo2: 'barras', bench: 'uf', hidden2: new Set(), hidden3: new Set() }
+  despesa: { metrica: 'real', base100: false, janela: '19_25', modo2: 'barras', bench: 'uf', hidden2: new Set() }
  };
  const cacheRec = new Map(), cacheDesp = new Map();
  const cacheBenchFallback = new Map();
  let benchCache = null, fpNacCache = null, fpNacPromise = null, reqSeqRec = 0, reqSeqDesp = 0;
 
- // IPCA histórico complementar (IBGE) para séries iniciadas antes de 2015 (2013–2014)
- const IPCA_EXTRA = new Map([[2013, 5.91], [2014, 6.41]]);
- function ipcaSeguro(ano){
-  if (typeof ipcaDoAno === 'function' && model?.cenario){
-   const v = ipcaDoAno(ano, model.cenario);
-   if (Number.isFinite(v)) return v;
-  }
-  if (IPCA_EXTRA.has(ano)) return IPCA_EXTRA.get(ano);
-  return 4.0;
- }
  function fatorRealSeguro(ano){
-  const ref = typeof anoPrecos === 'number' ? anoPrecos : 2026;
-  if (ano === ref) return 1;
-  let f = 1;
-  if (ano < ref){
-   for (let a = ano + 1; a <= ref; a++) f *= (1 + ipcaSeguro(a) / 100);
-   return f;
-  }
-  for (let a = ref + 1; a <= ano; a++) f *= (1 + ipcaSeguro(a) / 100);
-  return 1 / f;
+  return fatorMonetario(ano,{...model?.cenario,modo:'real'});
  }
 
  function porteDePop(p26){
@@ -131,8 +113,24 @@ function criarEvolucaoFinanceira(){
   return mapa;
  }
 
+ // A série derivada usa valores líquidos. Corrigir somente o retrato anterior
+ // em cache, sem tocar no payload recebido, no IRRF ou nos totais da estrutura.
+ function abrirTributosNavegantes(codigo, serie){
+  const ref = window.HFTributosNavegantes2022;
+  if (!ref || Number(codigo)!==ref.codigo) return;
+  const i = serie.anos.indexOf(ref.ano);
+  if (i<0 || serie.anos.lastIndexOf(ref.ano)!==i) return;
+  const tributos = serie.tributos_proprios;
+  const iptu = Math.round(tributos?.iptu?.[i] * 1e8);
+  if (iptu!==ref.bruto-ref.deducao || (tributos.itbi?.[i] ?? 0)!==0 || (tributos.iss?.[i] ?? 0)!==0) return;
+  for (const [chave,centavos] of Object.entries(ref.liquidos)){
+   if (!Array.isArray(tributos[chave])) tributos[chave] = serie.anos.map(()=>null);
+   tributos[chave][i] = centavos/1e8;
+  }
+ }
+
  // Converte payload_json do Supabase de R$ reais para R$ milhões quando necessário
- function normalizarUnidadePayload(doc, tipo){
+ function normalizarUnidadePayload(doc, tipo, codigo){
   if (!doc || !doc.payload_json || doc._normalizado) return doc;
   let p = doc.payload_json;
   if (typeof p === 'string'){ try { p = JSON.parse(p); } catch { return doc; } }
@@ -180,6 +178,7 @@ function criarEvolucaoFinanceira(){
    pNorm.estrutura = procGrupo(p.estrutura);
    pNorm.tributos_proprios = procGrupo(p.tributos_proprios);
    pNorm.transferencias = procGrupo(p.transferencias);
+   abrirTributosNavegantes(doc.codigo_ibge ?? doc.cod_ibge ?? codigo, pNorm);
   } else {
    pNorm.natureza_gnd = procGrupo(p.natureza_gnd);
    pNorm.funcoes = procGrupo(p.funcoes);
@@ -231,12 +230,17 @@ function criarEvolucaoFinanceira(){
    const temRcl = f.rcl != null && f.rcl > 0;
    if (!temIss && !temIcms && !temRcl) continue;
 
-   const vIss = temIss ? r.iss : 0;
+   // No servidor local pode não existir a série de Evolução. Em 2022, para
+   // Navegantes, os tributos conciliados substituem as estimativas por porte.
+   const ref = window.HFTributosNavegantes2022;
+   const conciliada = ref && Number(cidade.codigo)===ref.codigo && a===ref.ano &&
+    (!temIss || [0,5785000000,ref.liquidos.iss].includes(Math.round(r.iss*1e8)));
+   const vIss = conciliada ? ref.liquidos.iss/1e8 : temIss ? r.iss : 0;
    const vIcms = temIcms ? r.icms : 0;
-   const vIptuBruto = vIss * PERFIL_PORTE.iptuR;
-   const vItbiBruto = vIss * PERFIL_PORTE.itbiR;
-   const vIrrfBruto = vIss * PERFIL_PORTE.irrfR;
-   let vTrib = vIss + vIptuBruto + vItbiBruto + vIrrfBruto;
+   const baseIptu = conciliada ? ref.liquidos.iptu/1e8 : vIss * PERFIL_PORTE.iptuR;
+   const baseItbi = conciliada ? ref.liquidos.itbi/1e8 : vIss * PERFIL_PORTE.itbiR;
+   const baseIrrf = conciliada ? ref.irrf/1e8 : vIss * PERFIL_PORTE.irrfR;
+   let vTrib = conciliada ? ref.tributariaPropria/1e8 : vIss + baseIptu + baseItbi + baseIrrf;
 
    // Receita Corrente Bruta ancorada na RCL real do SICONFI (RCL + ~8% retenções Fundeb) quando disponível
    const rcFallbackMin = (vTrib + vIcms * 1.90) / (1 - PERFIL_PORTE.outCorr);
@@ -246,13 +250,13 @@ function criarEvolucaoFinanceira(){
    const vOutras = rcBruta * PERFIL_PORTE.outCorr;
    const maxTrib = Math.max(vIss, rcBruta - vIcms - vOutras);
    let escTrib = 1;
-   if (vTrib > maxTrib && (vTrib - vIss) > 0){
+   if (!conciliada && vTrib > maxTrib && (vTrib - vIss) > 0){
     escTrib = Math.max(0, (maxTrib - vIss) / (vTrib - vIss));
     vTrib = vIss + (vTrib - vIss) * escTrib;
    }
-   const vIptu = vIptuBruto * escTrib;
-   const vItbi = vItbiBruto * escTrib;
-   const vIrrf = vIrrfBruto * escTrib;
+   const vIptu = baseIptu * escTrib;
+   const vItbi = baseItbi * escTrib;
+   const vIrrf = baseIrrf * escTrib;
 
    const vTransf = Math.max(vIcms, rcBruta - vTrib - vOutras);
    const restoTransf = Math.max(0, vTransf - vIcms);
@@ -265,7 +269,8 @@ function criarEvolucaoFinanceira(){
    anos.push(a);
    pop.push(popEstimadaAno(cidade, a));
    trib.push(vTrib); transfCorr.push(vTransf); outrasCorr.push(vOutras); capital.push(vCap); rcTotal.push(vTrib + vTransf + vOutras);
-   iss.push(temIss ? vIss : null); iptu.push(temIss ? vIptu : null); itbi.push(temIss ? vItbi : null); irrf.push(temIss ? vIrrf : null);
+   const temTributos = temIss || conciliada;
+   iss.push(temTributos ? vIss : null); iptu.push(temTributos ? vIptu : null); itbi.push(temTributos ? vItbi : null); irrf.push(temTributos ? vIrrf : null);
    cotaIcms.push(temIcms ? vIcms : null); fundeb.push(vFundeb); fpm.push(vFpm); susFnas.push(vSus); ipva.push(vIpva);
   }
 
@@ -353,28 +358,32 @@ function criarEvolucaoFinanceira(){
  }
 
  async function carregarDados(tipo){
-  const cod = municipio.codigo;
+  const cidade = municipio, cod = cidade.codigo;
   const cache = tipo === 'receita' ? cacheRec : cacheDesp;
   if (cache.has(cod)) return cache.get(cod);
+
+  if (Number(cod)===4211306 && !window.HFTributosNavegantes2022){
+   await window.hfGarantirModulo?.('msc_complementos').catch(()=>null);
+  }
 
   const rota = tipo === 'receita' ? '/api/v1/evolucao-receita/' : '/api/v1/evolucao-despesa/';
   let obj = null;
   try {
    const r = await fetch((window.IBS_API_BASE || '') + rota + encodeURIComponent(cod));
-   if (r.ok) obj = normalizarUnidadePayload(await r.json(), tipo);
+   if (r.ok) obj = normalizarUnidadePayload(await r.json(), tipo, cod);
   } catch (_) {}
 
   if (!obj || !obj.payload_json || !Array.isArray(obj.payload_json.anos) || !obj.payload_json.anos.length){
    const fpNac = await carregarFpNacional();
-   const recBase = cacheRec.has(cod) ? cacheRec.get(cod) : montarSerieReceitaSiconfi(municipio, fpNac);
+   const recBase = cacheRec.has(cod) ? cacheRec.get(cod) : montarSerieReceitaSiconfi(cidade, fpNac);
    if (tipo === 'receita'){
     obj = recBase;
    } else {
     if (!cacheRec.has(cod)) cacheRec.set(cod, recBase);
-    obj = montarSerieDespesaSiconfi(municipio, recBase, fpNac);
+    obj = montarSerieDespesaSiconfi(cidade, recBase, fpNac);
    }
   } else if (tipo === 'despesa'){
-   // Garante sincronização dos itens 2, 3 e 4 para todos os municípios mesmo quando o payload tiver lacunas parciais
+   // Completa as séries por natureza e função quando faltam dados do município.
    const pj = obj.payload_json;
    const temAlgoPos = arr => Array.isArray(arr) && arr.some(v => Number.isFinite(Number(v)) && Number(v) > 0);
    const nat = pj.natureza_gnd || {};
@@ -383,9 +392,9 @@ function criarEvolucaoFinanceira(){
    const faltaFn = !temAlgoPos(fn.saude_10) && !temAlgoPos(fn.educacao_12) && !temAlgoPos(fn.administracao_04);
    if (faltaNat || faltaFn){
     const fpNac = await carregarFpNacional();
-    const recBase = cacheRec.has(cod) ? cacheRec.get(cod) : montarSerieReceitaSiconfi(municipio, fpNac);
+    const recBase = cacheRec.has(cod) ? cacheRec.get(cod) : montarSerieReceitaSiconfi(cidade, fpNac);
     if (!cacheRec.has(cod)) cacheRec.set(cod, recBase);
-    const fb = montarSerieDespesaSiconfi(municipio, recBase, fpNac).payload_json;
+    const fb = montarSerieDespesaSiconfi(cidade, recBase, fpNac).payload_json;
     const idxFbPorAno = new Map(fb.anos.map((a, idx) => [Number(a), idx]));
     const preencher = (origArr, fbArr) => pj.anos.map((a, i) => {
      const v = origArr?.[i];
@@ -804,10 +813,10 @@ function criarEvolucaoFinanceira(){
   let out = '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="transparent"/>';
   for (const v of ticks){
    const yy = yPos(v);
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#E3D5BE"/>';
-   out += '<text x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end">' + fmtEixo(v, stMoeda) + '</text>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#DCE4EB"/>';
+   out += '<text data-hf-axis="y" font-size="10" font-weight="400" x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end">' + fmtEixo(v, stMoeda) + '</text>';
   }
-  out += '<line data-evo-cursor y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#5E4B3C" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>';
+  out += '<line data-evo-cursor y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#5E6E82" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>';
 
   const colunas = [];
   anosSel.forEach((ano, j) => {
@@ -836,7 +845,7 @@ function criarEvolucaoFinanceira(){
    if (benchLine && Number.isFinite(benchLine.vals[j])){
     itensCol.push({
      label: benchLine.label,
-     cor: '#5E4B3C',
+     cor: '#5E6E82',
      valFmt: fmtValor(benchLine.vals[j], stMoeda),
      extra: ''
     });
@@ -847,7 +856,7 @@ function criarEvolucaoFinanceira(){
     itens: itensCol,
     rodape: seriesAtivas.length > 1 ? { label: 'Total selecionado', valFmt: fmtValor(totAno, stMoeda) } : null
    });
-   out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle">' + ano + '</text>';
+   out += '<text data-hf-axis="x" font-size="10" font-weight="400" x="' + cx.toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle">' + ano + '</text>';
   });
 
   if (benchLine && benchVals.length){
@@ -858,11 +867,11 @@ function criarEvolucaoFinanceira(){
     d += (ligado ? 'L' : 'M') + cx.toFixed(1) + ' ' + yPos(v).toFixed(1) + ' ';
     ligado = true;
    });
-   if (d) out += '<path d="' + d + '" fill="none" stroke="#5E4B3C" stroke-width="2" stroke-dasharray="5 4"/>';
+   if (d) out += '<path d="' + d + '" fill="none" stroke="#5E6E82" stroke-width="2" stroke-dasharray="5 4"/>';
    benchLine.vals.forEach((v, j) => {
     if (!Number.isFinite(v)) return;
     const cx = padL + stepX * (j + 0.5);
-    out += '<circle data-evo-col="' + j + '" class="evo-pt" cx="' + cx.toFixed(1) + '" cy="' + yPos(v).toFixed(1) + '" r="3.4" fill="#FFFFFF" stroke="#5E4B3C" stroke-width="1.8"/>';
+    out += '<circle data-evo-col="' + j + '" class="evo-pt" cx="' + cx.toFixed(1) + '" cy="' + yPos(v).toFixed(1) + '" r="3.4" fill="#FFFFFF" stroke="#5E6E82" stroke-width="1.8"/>';
    });
   }
   out += '<rect data-evo-hit x="' + padL + '" y="' + padT + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" style="cursor:crosshair"/>';
@@ -877,7 +886,10 @@ function criarEvolucaoFinanceira(){
 
  function desenharLinhas(svg, anosSel, seriesAtivas, st, isPercentual=false, refLineVal=null){
   if (!svg) return;
-  const W = 820, H = 245, padL = 58, padR = 20, padT = 16, padB = 28;
+  // O Raio-X dos tributos ocupa meia coluna. Reservar espaço para os
+  // rótulos sem reduzir a fonte junto com o restante do gráfico.
+  const W = svg.id==='recSvg3' ? Math.max(520,92+42*(anosSel.length-1)) : 820;
+  const H = 245, padL = 68, padR = 24, padT = 16, padB = 28;
   const plotW = W - padL - padR, plotH = H - padT - padB;
   const todos = seriesAtivas.flatMap(sr => sr.vals.filter(Number.isFinite));
   if (!todos.length){
@@ -898,19 +910,19 @@ function criarEvolucaoFinanceira(){
   let out = '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="transparent"/>';
   for (const v of ticks){
    const yy = yPos(v);
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#E3D5BE"/>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#DCE4EB"/>';
    const lbl = isPercentual ? ((v > 0.05 ? '+' : '') + nf(v, 0) + '%') : fmtEixo(v, st);
-   out += '<text x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end">' + lbl + '</text>';
+   out += '<text data-hf-axis="y" font-size="10" font-weight="400" x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end">' + lbl + '</text>';
   }
   const linhaRef = isPercentual ? 0 : (refLineVal != null ? refLineVal : (minY < 0 && maxY > 0 ? 0 : null));
   if (linhaRef != null && linhaRef >= minY && linhaRef <= maxY){
    const yr = yPos(linhaRef);
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yr.toFixed(1) + '" y2="' + yr.toFixed(1) + '" stroke="#5E4B3C" stroke-dasharray="4 3"/>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yr.toFixed(1) + '" y2="' + yr.toFixed(1) + '" stroke="#5E6E82" stroke-dasharray="4 3"/>';
   }
-  out += '<line data-evo-cursor y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#5E4B3C" stroke-width="1.25" stroke-dasharray="3 3" visibility="hidden"/>';
+  out += '<line data-evo-cursor y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#5E6E82" stroke-width="1.25" stroke-dasharray="3 3" visibility="hidden"/>';
 
   anosSel.forEach((ano, j) => {
-   out += '<text x="' + xPos(j).toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle">' + ano + '</text>';
+   out += '<text data-hf-axis="x" font-size="10" font-weight="400" x="' + xPos(j).toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle">' + ano + '</text>';
   });
 
   for (const sr of seriesAtivas){
@@ -952,102 +964,6 @@ function criarEvolucaoFinanceira(){
   });
  }
 
- // Gráfico combinado (Barras para Poupança Corrente com suporte a negativo + Linha para Investimentos)
- function desenharComboPoupancaInvestimento(svg, anosSel, poupSerie, invSerie, st){
-  if (!svg) return;
-  const W = 820, H = 245, padL = 58, padR = 20, padT = 16, padB = 28;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
-  const todos = [...(poupSerie ? poupSerie.vals : []), ...(invSerie ? invSerie.vals : [])].filter(Number.isFinite);
-  if (!todos.length){
-   svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-   svg.innerHTML = '<text x="50%" y="50%" text-anchor="middle">Sem dados disponíveis para o recorte selecionado.</text>';
-   return;
-  }
-  const stMoeda = { ...st, base100: false };
-  const { minY, maxY, ticks } = calcularEscalaLimpa(Math.min(...todos), Math.max(...todos), { forceZero: true, includeVal: 0 });
-  const yPos = v => padT + plotH - ((v - minY) / (maxY - minY)) * plotH;
-  const stepX = plotW / Math.max(1, anosSel.length);
-  const barW = Math.min(44, Math.max(14, stepX * 0.46));
-  const y0 = yPos(0);
-
-  let out = '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="transparent"/>';
-  for (const v of ticks){
-   const yy = yPos(v);
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#E3D5BE"/>';
-   out += '<text x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end">' + fmtEixo(v, stMoeda) + '</text>';
-  }
-  if (minY < 0 && maxY > 0){
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y0.toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="#5E4B3C" stroke-dasharray="4 3"/>';
-  }
-  out += '<line data-evo-cursor y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#5E4B3C" stroke-width="1.25" stroke-dasharray="3 3" visibility="hidden"/>';
-
-  if (poupSerie){
-   anosSel.forEach((ano, j) => {
-    const val = poupSerie.vals[j];
-    if (!Number.isFinite(val)) return;
-    const cx = padL + stepX * (j + 0.5);
-    const yv = yPos(val);
-    const yTop = Math.min(yv, y0), h = Math.max(1.5, Math.abs(yv - y0));
-    const cor = val >= 0 ? poupSerie.cor : '#D94624';
-    out += '<rect data-evo-col="' + j + '" class="evo-bar-seg" x="' + (cx - barW / 2).toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="3" fill="' + cor + '" fill-opacity="0.88"/>';
-   });
-  }
-  if (invSerie){
-   let d = '', ligado = false;
-   invSerie.vals.forEach((v, j) => {
-    if (!Number.isFinite(v)){ ligado = false; return; }
-    const cx = padL + stepX * (j + 0.5);
-    d += (ligado ? 'L' : 'M') + cx.toFixed(1) + ' ' + yPos(v).toFixed(1) + ' ';
-    ligado = true;
-   });
-   if (d) out += '<path d="' + d + '" fill="none" stroke="' + invSerie.cor + '" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>';
-   invSerie.vals.forEach((v, j) => {
-    if (!Number.isFinite(v)) return;
-    const cx = padL + stepX * (j + 0.5);
-    out += '<circle data-evo-col="' + j + '" class="evo-pt" cx="' + cx.toFixed(1) + '" cy="' + yPos(v).toFixed(1) + '" r="4" fill="' + invSerie.cor + '" stroke="#FFFFFF" stroke-width="1.5"/>';
-   });
-  }
-  anosSel.forEach((ano, j) => {
-   const cx = padL + stepX * (j + 0.5);
-   out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle">' + ano + '</text>';
-  });
-
-  const colunas = anosSel.map((ano, j) => {
-   const itens = [];
-   const vp = poupSerie?.vals[j];
-   const vi = invSerie?.vals[j];
-   if (Number.isFinite(vp)){
-    itens.push({
-     label: poupSerie.label,
-     cor: vp >= 0 ? poupSerie.cor : '#D94624',
-     valFmt: fmtValor(vp, stMoeda),
-     extra: ''
-    });
-   }
-   if (Number.isFinite(vi)){
-    itens.push({
-     label: invSerie.label,
-     cor: invSerie.cor,
-     valFmt: fmtValor(vi, stMoeda),
-     extra: ''
-    });
-   }
-   const rodape = (Number.isFinite(vp) && Number.isFinite(vi))
-    ? { label: 'Saldo após investimentos', valFmt: fmtValor(vp - vi, stMoeda) }
-    : null;
-   return { ano, subtitulo: 'Poupança vs. Investimento', itens, rodape };
-  });
-
-  out += '<rect data-evo-hit x="' + padL + '" y="' + padT + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" style="cursor:crosshair"/>';
-  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  svg.innerHTML = out;
-  vincularInteracaoEvoSvg(svg, {
-   W, H, padL, padR, padT, padB, anosSel, modo: 'band',
-   xAt: j => padL + stepX * (j + 0.5),
-   colunas
-  });
- }
-
  function renderBarrasHorizontais(hostEl, itens){
   if (!hostEl) return;
   const maxV = Math.max(1e-9, ...itens.map(x => Math.max(0, x.val || 0)));
@@ -1056,7 +972,7 @@ function criarEvolucaoFinanceira(){
    const w = v > 0 ? Math.max(2, Math.min(100, (100 * v) / maxV)) : 0;
    const textoTip = it.tip || (it.label + ': ' + it.fmt);
    return '<div class="evo-hbar-row" data-evo-hbar-tip="' + escapeHTML(textoTip) + '" title="' + escapeHTML(textoTip) + '">' +
-    '<span class="evo-hbar-lbl">' + escapeHTML(it.label) + '</span>' +
+    '<span class="evo-hbar-lbl" data-hf-axis="y">' + escapeHTML(it.label) + '</span>' +
     '<div class="evo-hbar-track"><div class="evo-hbar-fill" style="width:' + w.toFixed(1) + '%;background:' + it.cor + '"></div></div>' +
     '<span class="evo-hbar-val">' + escapeHTML(it.fmt) + '</span>' +
    '</div>';
@@ -1067,7 +983,7 @@ function criarEvolucaoFinanceira(){
    if (!row){ esconderEvoTooltip(); return; }
    const lbl = row.querySelector('.evo-hbar-lbl')?.textContent || '';
    const val = row.querySelector('.evo-hbar-val')?.textContent || '';
-   const cor = row.querySelector('.evo-hbar-fill')?.style.background || '#008A5B';
+   const cor = row.querySelector('.evo-hbar-fill')?.style.background || '#116358';
    const fullTip = row.dataset.evoHbarTip || '';
    const extra = fullTip.includes('(') ? fullTip.slice(fullTip.indexOf(': ') + 2) : val;
    const tip = obterEvoTooltip();
@@ -1144,10 +1060,10 @@ function criarEvolucaoFinanceira(){
 
   // Seção 2: Estrutura da Receita
   const def2 = [
-   { key: 'tributaria_propria', label: 'Tributária Própria', cor: '#008A5B' },
-   { key: 'transferencias_correntes', label: 'Transferências Correntes', cor: '#0C1530' },
-   { key: 'outras_correntes', label: 'Outras Correntes', cor: '#D94624' },
-   { key: 'receitas_capital', label: 'Capital', cor: '#0284C7' }
+   { key: 'tributaria_propria', label: 'Tributária Própria', cor: '#116358' },
+   { key: 'transferencias_correntes', label: 'Transferências Correntes', cor: '#0F2942' },
+   { key: 'outras_correntes', label: 'Outras Correntes', cor: '#942A2A' },
+   { key: 'receitas_capital', label: 'Capital', cor: '#3B749B' }
   ];
   desenharLegenda(el('recLegenda2'), def2, st.hidden2, renderReceita);
   const sub2 = el('recEstSub');
@@ -1180,10 +1096,10 @@ function criarEvolucaoFinanceira(){
 
   // Seção 3: Raio-X dos Tributos Próprios
   const def3 = [
-   { key: 'iss', label: 'ISS', cor: '#008A5B' },
-   { key: 'iptu', label: 'IPTU', cor: '#1D4ED8' },
-   { key: 'itbi', label: 'ITBI', cor: '#D94624' },
-   { key: 'irrf', label: 'IRRF', cor: '#D97706' }
+   { key: 'iss', label: 'ISS', cor: '#B3822F' },
+   { key: 'iptu', label: 'IPTU', cor: '#116358' },
+   { key: 'itbi', label: 'ITBI', cor: '#3B749B' },
+   { key: 'irrf', label: 'IRRF', cor: '#465E7A' }
   ];
   desenharLegenda(el('recLegenda3'), def3, st.hidden3, renderReceita);
   const ativas3 = def3.filter(s => !st.hidden3.has(s.key)).map(s => {
@@ -1197,11 +1113,11 @@ function criarEvolucaoFinanceira(){
   el('recAnoTransfLbl').textContent = 'Exercício ' + lastAno;
   const tr = p.transferencias || {};
   const itensTransf = [
-   { label: 'Cota ICMS', raw: tr.cota_icms_bruta?.[lastIdx] ?? 0, cor: '#1D4ED8' },
-   { label: 'Fundeb', raw: tr.fundeb_recebido?.[lastIdx] ?? 0, cor: '#008A5B' },
-   { label: 'FPM', raw: tr.fpm?.[lastIdx] ?? 0, cor: '#0284C7' },
-   { label: 'SUS / FNAS', raw: tr.sus_fnas?.[lastIdx] ?? 0, cor: '#D94624' },
-   { label: 'IPVA', raw: tr.ipva?.[lastIdx] ?? 0, cor: '#D97706' }
+   { label: 'Cota ICMS', raw: tr.cota_icms_bruta?.[lastIdx] ?? 0, cor: '#8C5029' },
+   { label: 'Fundeb', raw: tr.fundeb_recebido?.[lastIdx] ?? 0, cor: '#A66B1E' },
+   { label: 'FPM', raw: tr.fpm?.[lastIdx] ?? 0, cor: '#0F2942' },
+   { label: 'SUS / FNAS', raw: tr.sus_fnas?.[lastIdx] ?? 0, cor: '#942A2A' },
+   { label: 'IPVA', raw: tr.ipva?.[lastIdx] ?? 0, cor: '#3B749B' }
   ].map(it => {
    const v = aplicarMetrica(it.raw, lastAno, p.pop[lastIdx], { ...st, base100: false });
    return { ...it, val: v, fmt: fmtValor(v, { ...st, base100: false }) };
@@ -1310,7 +1226,7 @@ function criarEvolucaoFinanceira(){
    (relDcRc != null ? pct(relDcRc, 1) : '—') + ' (gatilhos EC 109 em 85% e 95%) e capacidade de investimento em ' +
    (taxaInv != null ? pct(taxaInv, 1) : '—') + ' da receita corrente.';
 
-  // Sincronização ano a ano das séries compartilhadas entre itens 2, 3 e 4
+  // Compatibiliza os valores anuais de investimentos e dívida por natureza.
   const invSinc = p.anos.map((_, i) => {
    const vNat = inv[i];
    if (vNat != null && Number.isFinite(Number(vNat))) return Number(vNat);
@@ -1332,13 +1248,13 @@ function criarEvolucaoFinanceira(){
 
   // Seção 2: Rigidez por Natureza
   const def2 = [
-   { key: 'pessoal_3_1', label: 'Pessoal e Encargos (3.1)', cor: '#0C1530' },
-   { key: 'custeio_3_3', label: 'Custeio / Outras Correntes (3.3)', cor: '#008A5B' },
-   { key: 'investimentos_4_4', label: 'Investimentos (4.4)', cor: '#0284C7' },
-   { key: 'divida_3_2_4_6', label: 'Dívida (3.2 + 4.6)', cor: '#D94624' }
+   { key: 'pessoal_3_1', label: 'Pessoal e Encargos (3.1)', cor: '#0F2942' },
+   { key: 'custeio_3_3', label: 'Custeio / Outras Correntes (3.3)', cor: '#116358' },
+   { key: 'investimentos_4_4', label: 'Investimentos (4.4)', cor: '#3B749B' },
+   { key: 'divida_3_2_4_6', label: 'Dívida (3.2 + 4.6)', cor: '#942A2A' }
   ];
   if (idxs.some(i => Number.isFinite(Number(outDesp[i])) && Number(outDesp[i]) > 0.01)){
-   def2.push({ key: 'outras_despesas', label: 'Outras Despesas', cor: '#C48B58' });
+   def2.push({ key: 'outras_despesas', label: 'Outras Despesas', cor: '#94A3B8' });
   }
   desenharLegenda(el('despLegenda2'), def2, st.hidden2, renderDespesa);
   const sub2 = el('despNatSub');
@@ -1369,7 +1285,7 @@ function criarEvolucaoFinanceira(){
    desenharBarrasEmpilhadas(el('despSvg2'), anosSel, ativas2, st, benchLine);
   }
 
-  // Seção 3: Prioridades por Função de Governo (% do total liquidado) — sincronizada com os gráficos 2 e 4
+  // Prioridades por Função de Governo (% do total liquidado)
   const fnMap = p.funcoes || {};
   const somaFuncoesNoIdx = idx =>
    (Number(fnMap.saude_10?.[idx]) || 0) +
@@ -1418,12 +1334,12 @@ function criarEvolucaoFinanceira(){
    el('despAnoFuncLbl').textContent = 'Exercício ' + anoFn + ' (% do total)';
 
    const fnPrincipais = [
-    { label: 'Saúde', raw: Number(fnMap.saude_10?.[idxUsar]) || 0, cor: '#008A5B' },
-    { label: 'Educação', raw: Number(fnMap.educacao_12?.[idxUsar]) || 0, cor: '#1D4ED8' },
-    { label: 'Urbanismo', raw: Number(fnMap.urbanismo_15?.[idxUsar]) || 0, cor: '#0284C7' },
-    { label: 'Administração', raw: Number(fnMap.administracao_04?.[idxUsar]) || 0, cor: '#D94624' },
-    { label: 'Assistência Social', raw: Number(fnMap.assistencia_social_08?.[idxUsar]) || 0, cor: '#D97706' },
-    { label: 'Previdência', raw: Number(fnMap.previdencia_09?.[idxUsar]) || 0, cor: '#5E4B3C' }
+    { label: 'Saúde', raw: Number(fnMap.saude_10?.[idxUsar]) || 0, cor: '#2D7A5E' },
+    { label: 'Educação', raw: Number(fnMap.educacao_12?.[idxUsar]) || 0, cor: '#3B749B' },
+    { label: 'Urbanismo', raw: Number(fnMap.urbanismo_15?.[idxUsar]) || 0, cor: '#116358' },
+    { label: 'Administração', raw: Number(fnMap.administracao_04?.[idxUsar]) || 0, cor: '#0F2942' },
+    { label: 'Assistência Social', raw: Number(fnMap.assistencia_social_08?.[idxUsar]) || 0, cor: '#465E7A' },
+    { label: 'Previdência', raw: Number(fnMap.previdencia_09?.[idxUsar]) || 0, cor: '#B3822F' }
    ];
    const somaPrinc = fnPrincipais.reduce((s, x) => s + x.raw, 0);
    const outrasVal = fnMap.outras_funcoes?.[idxUsar];
@@ -1434,7 +1350,7 @@ function criarEvolucaoFinanceira(){
    const restoFn = outrasRaw != null ? outrasRaw : Math.max(0, baseTotFn - somaPrinc);
    const totFn = Math.max(1e-9, somaPrinc + restoFn);
    if (restoFn / totFn > 0.001){
-    fnPrincipais.push({ label: 'Outras funções', raw: restoFn, cor: '#C48B58' });
+    fnPrincipais.push({ label: 'Outras funções', raw: restoFn, cor: '#94A3B8' });
    }
    const itensFn = fnPrincipais.map(it => {
     const share = 100 * (it.raw || 0) / totFn;
@@ -1465,7 +1381,7 @@ function criarEvolucaoFinanceira(){
   }
   atualizarFuncoesESelos(idxFnPadrao);
 
-  // Sincroniza o Item 3 (Funções) e os selos legais ao passar o cursor nos gráficos 2 ou 4
+  // Sincroniza as funções e os selos com o ano sob o cursor no gráfico por natureza.
   const idxPorAnoMap = new Map(p.anos.map((a, idx) => [Number(a), idx]));
   evoSyncHooks.set('despesa', anoHover => {
    if (anoHover == null){
@@ -1475,33 +1391,6 @@ function criarEvolucaoFinanceira(){
    const iHover = idxPorAnoMap.get(Number(anoHover));
    atualizarFuncoesESelos(iHover != null ? iHover : idxFnPadrao);
   });
-
-  // Seção 4: Poupança Corrente vs. Investimento (sincronizada elemento a elemento com rcRef, dcNom e invSinc)
-  const def4 = [
-   { key: 'poup', label: 'Poupança Corrente', cor: '#008A5B' },
-   { key: 'inv', label: 'Investimentos', cor: '#0C1530' }
-  ];
-  desenharLegenda(el('despLegenda4'), def4, st.hidden3, renderDespesa);
-  const poupArr = p.anos.map((_, i) => {
-   const vDireto = p.poupanca_corrente?.[i];
-   if (vDireto != null && Number.isFinite(Number(vDireto))) return Number(vDireto);
-   return (rcRef[i] != null && dcNom[i] != null) ? (rcRef[i] - dcNom[i]) : null;
-  });
-  const invArr = invSinc;
-  const poupVals = idxs.map(i => aplicarMetrica(poupArr[i], p.anos[i], p.pop[i], { ...st, base100: false }));
-  const invVals = idxs.map(i => aplicarMetrica(invArr[i], p.anos[i], p.pop[i], { ...st, base100: false }));
-  const poupSerie = !st.hidden3.has('poup') ? { ...def4[0], vals: poupVals } : null;
-  const invSerie = !st.hidden3.has('inv') ? { ...def4[1], vals: invVals } : null;
-
-  const podeBase100 = st.base100 && (!poupSerie || poupVals.some(v => v > 0)) && (!invSerie || invVals.some(v => v > 0));
-  if (podeBase100){
-   const s4 = [];
-   if (poupSerie) s4.push({ ...poupSerie, vals: toBase100(poupVals) });
-   if (invSerie) s4.push({ ...invSerie, vals: toBase100(invVals) });
-   desenharLinhas(el('despSvg4'), anosSel, s4, st, false, 100);
-  } else {
-   desenharComboPoupancaInvestimento(el('despSvg4'), anosSel, poupSerie, invSerie, st);
-  }
  }
 
  document.querySelectorAll('[data-evo-metrica]').forEach(grp => {
@@ -1697,7 +1586,7 @@ function criarEvolucaoFinanceira(){
 
  function desenharDispersaoBolhasPc25(svg, pontos, opts){
   if (!svg) return;
-  const W = 720, H = 355, padL = 70, padR = 18, padT = 16, padB = 38;
+  const W = 720, H = 355, padL = 78, padR = 30, padT = 16, padB = 38;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.style.display = 'block';
   svg.style.width = '100%';
@@ -1705,7 +1594,7 @@ function criarEvolucaoFinanceira(){
   svg.style.minHeight = '355px';
 
   if (!pontos.length){
-   svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="#5E4B3C" font-size="13">${escapeHTML(opts.msgVazio || 'Sem dados de 2025 disponíveis para esta rubrica.')}</text>`;
+   svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="#5E6E82" font-size="13">${escapeHTML(opts.msgVazio || 'Sem dados de 2025 disponíveis para esta rubrica.')}</text>`;
    svg.onpointermove = null;
    svg.onpointerleave = null;
    return;
@@ -1815,29 +1704,34 @@ function criarEvolucaoFinanceira(){
   // Grade Y (centenas exatas)
   for (const tv of ticksY){
    const y = yOf(tv);
-   parts.push(`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#E3D5BE" stroke-width="1"/>`);
+   parts.push(`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#DCE4EB" stroke-width="1"/>`);
    const lblY = 'R$ ' + nf(tv, 0);
-   parts.push(`<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#5E4B3C">${escapeHTML(lblY)}</text>`);
+   parts.push(`<text data-hf-axis="y" font-size="10" font-weight="400" x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#5E6E82">${escapeHTML(lblY)}</text>`);
   }
 
-  // Grade X
+  // Manter a grade inteira, reservando espaço para o último rótulo
+  // mesmo quando a escala logarítmica aproxima as marcas intermediárias.
+  const ultimoX = xOf(ticksX.at(-1)), intervaloX = 56;
+  let anteriorX = -Infinity;
   for (const tx of ticksX){
    const x = xOf(tx);
    if (x < padL - 2 || x > W - padR + 2) continue;
-   parts.push(`<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${H - padB}" stroke="#F9F4EB" stroke-width="1"/>`);
-   parts.push(`<text x="${x.toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" fill="#5E4B3C">${escapeHTML(fmtPopCurto(tx))}</text>`);
+   parts.push(`<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${H - padB}" stroke="#F1F5F9" stroke-width="1"/>`);
+   if (x - anteriorX < intervaloX || (x < ultimoX && ultimoX - x < intervaloX)) continue;
+   anteriorX = x;
+   parts.push(`<text data-hf-axis="x" font-size="10" font-weight="400" x="${x.toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" fill="#5E6E82">${escapeHTML(fmtPopCurto(tx))}</text>`);
   }
 
   // Eixos e títulos discretos
-  parts.push(`<line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="#E3D5BE" stroke-width="1"/>`);
-  parts.push(`<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${H - padB}" stroke="#E3D5BE" stroke-width="1"/>`);
-  parts.push(`<text x="${(padL + W - padR) / 2}" y="${H - 5}" text-anchor="middle" fill="#5E4B3C">População (2025${usarLogX ? ' · escala logarítmica' : ''})</text>`);
+  parts.push(`<line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="#DCE4EB" stroke-width="1"/>`);
+  parts.push(`<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${H - padB}" stroke="#DCE4EB" stroke-width="1"/>`);
+  parts.push(`<text data-hf-axis="x" font-size="10" font-weight="400" x="${(padL + W - padR) / 2}" y="${H - 5}" text-anchor="middle" fill="#5E6E82">População (2025${usarLogX ? ' · escala logarítmica' : ''})</text>`);
 
   // Linha da mediana do recorte
   if (Number.isFinite(medRecorte) && medRecorte >= minY && medRecorte <= maxY){
    const ym = yOf(medRecorte);
-   parts.push(`<line x1="${padL}" y1="${ym.toFixed(1)}" x2="${W - padR}" y2="${ym.toFixed(1)}" stroke="#5E4B3C" stroke-width="1.4" stroke-dasharray="5 4"/>`);
-   parts.push(`<text x="${W - padR - 4}" y="${(ym - 5).toFixed(1)}" text-anchor="end" fill="#5E4B3C">Mediana: ${escapeHTML(fmtReaisPc(medRecorte, 0))}/hab</text>`);
+   parts.push(`<line x1="${padL}" y1="${ym.toFixed(1)}" x2="${W - padR}" y2="${ym.toFixed(1)}" stroke="#5E6E82" stroke-width="1.4" stroke-dasharray="5 4"/>`);
+   parts.push(`<text x="${W - padR - 4}" y="${(ym - 5).toFixed(1)}" text-anchor="end" fill="#5E6E82">Mediana: ${escapeHTML(fmtReaisPc(medRecorte, 0))}/hab</text>`);
   }
 
   // Bolhas
@@ -1852,15 +1746,15 @@ function criarEvolucaoFinanceira(){
    const r = isSel ? rSel : rBase;
    coordsByIdx.push({ d, cx, cy, r, isSel, clipped });
 
-   let fill = '#C48B58', fillOp = pontos.length > 180 ? '0.52' : '0.68', stroke = '#FFFFFF', sw = '0.8';
+   let fill = '#94A3B8', fillOp = pontos.length > 180 ? '0.48' : '0.62', stroke = '#FFFFFF', sw = '0.8';
    if (isSel){
-    fill = '#D94624'; fillOp = '0.96'; stroke = '#FFFFFF'; sw = '2';
+    fill = '#0F2942'; fillOp = '0.98'; stroke = '#FFFFFF'; sw = '2';
    } else if (isSameUf){
-    fill = '#008A5B'; fillOp = '0.80'; stroke = '#FFFFFF'; sw = '1';
+    fill = '#116358'; fillOp = '0.82'; stroke = '#FFFFFF'; sw = '1';
    }
 
    if (isSel){
-    parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r + 4.5).toFixed(1)}" fill="none" stroke="#D94624" stroke-opacity="0.35" stroke-width="2" pointer-events="none"/>`);
+    parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r + 4.5).toFixed(1)}" fill="none" stroke="#0F2942" stroke-opacity="0.32" stroke-width="2" pointer-events="none"/>`);
    }
    parts.push(`<circle class="pc-bubble" data-pc-idx="${i}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}" fill-opacity="${fillOp}" stroke="${stroke}" stroke-width="${sw}"/>`);
   }
@@ -1873,7 +1767,7 @@ function criarEvolucaoFinanceira(){
    const ly = Math.max(padT + 14, Math.min(H - padB - 10, selCoord.cy + 4));
    const anchor = onRight ? 'start' : 'end';
    const rotuloSel = `${selCoord.d.nome} (${fmtReaisPc(selCoord.d[campo], 0)})`;
-   parts.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" fill="#0C1530" font-weight="600" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke" pointer-events="none">${escapeHTML(rotuloSel)}</text>`);
+   parts.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" fill="#0F2942" font-weight="600" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke" pointer-events="none">${escapeHTML(rotuloSel)}</text>`);
   }
 
   svg.innerHTML = parts.join('');
@@ -1905,7 +1799,7 @@ function criarEvolucaoFinanceira(){
    tip.innerHTML =
     '<div class="evo-tooltip-head"><strong>' + escapeHTML(d.nome + ' - ' + d.uf) + '</strong><span>' + escapeHTML(porteInfo ? porteInfo.curto : '') + '</span></div>' +
     '<div class="evo-tooltip-body">' +
-     '<div class="evo-tooltip-row"><span class="evo-tooltip-lbl"><i style="background:' + (item.isSel ? '#D94624' : '#008A5B') + '"></i>' + escapeHTML(rubLabel) + ' (2025)</span><b>' + escapeHTML(fmtReaisPc(d[campo], 2)) + '/hab</b></div>' +
+     '<div class="evo-tooltip-row"><span class="evo-tooltip-lbl"><i style="background:' + (item.isSel ? '#0F2942' : '#116358') + '"></i>' + escapeHTML(rubLabel) + ' (2025)</span><b>' + escapeHTML(fmtReaisPc(d[campo], 2)) + '/hab</b></div>' +
      '<div class="evo-tooltip-row"><span class="evo-tooltip-lbl">População (2025)</span><b>' + escapeHTML(nf(d.pop_2025, 0)) + ' hab.</b></div>' +
      '<div class="evo-tooltip-row"><span class="evo-tooltip-lbl">Posição no recorte</span><b>' + escapeHTML(nf(posRec, 0) + 'º / ' + nf(pontos.length, 0)) + '</b></div>' +
      (diffMed != null ? '<div class="evo-tooltip-foot"><span>vs. Mediana do recorte</span><b>' + (diffMed >= 0 ? '+' : '') + nf(diffMed, 1) + '%</b></div>' : '') +

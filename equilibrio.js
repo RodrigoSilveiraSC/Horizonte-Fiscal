@@ -79,6 +79,71 @@ async function buscarProjecao2026Supabase(codIbge){
  return prom;
 }
 
+const _cacheRec2026Eq = new Map();
+const _promRec2026Eq = new Map();
+const _REC2026_SELECT =
+ 'cod_ibge,ano,municipio,mes_referencia,tipo_matriz,metodo_projecao,' +
+ 'total_bruta_ytd,total_liq_ytd,total_bruta_proj,total_liq_proj,contas_json,atualizado_em';
+
+async function buscarReceitas2026Supabase(codIbge){
+ const codNum = Number(String(codIbge || '').replace(/\D/g, ''));
+ if (!Number.isFinite(codNum) || codNum < 1100000 || codNum > 5399999) return null;
+ const chave = String(codNum);
+
+ if (_cacheRec2026Eq.has(chave)) return _cacheRec2026Eq.get(chave);
+ if (_promRec2026Eq.has(chave)) return _promRec2026Eq.get(chave);
+
+ const prom = (async () => {
+  try {
+   if (window.SupabaseIBS && typeof window.SupabaseIBS.buscarReceitasMsc2026 === 'function'){
+    const reg = await window.SupabaseIBS.buscarReceitasMsc2026(codNum);
+    _cacheRec2026Eq.set(chave, reg || null);
+    return reg || null;
+   }
+   if (window.ApiBridge && typeof window.ApiBridge.fetchReceitasMsc2026 === 'function'){
+    const reg = await window.ApiBridge.fetchReceitasMsc2026(codNum);
+    _cacheRec2026Eq.set(chave, reg || null);
+    return reg || null;
+   }
+
+   // Fallback REST direto (sem trava de UF · SC + Brasil)
+   const sbUrl = String(window.IBS_SUPABASE_URL || window.SUPABASE_URL || 'https://plmrmwjwyfwibirvfyud.supabase.co').replace(/\/$/, '');
+   const sbKey = window.IBS_SUPABASE_ANON_KEY || window.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBsbXJtd2p3eWZ3aWJpcnZmeXVkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMzM3NjcsImV4cCI6MjExMTcwOTc2N30.c_oAgSYm6flTSUxCqVNvoe1TLM1OxjSNj-wunHETCm8';
+   let token = sbKey;
+   try {
+    const raw = sessionStorage.getItem('ibs_supabase_session_v1') || localStorage.getItem('ibs_supabase_session_v1');
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed?.access_token) token = parsed.access_token;
+   } catch (_) {}
+
+   const url = `${sbUrl}/rest/v1/msc_receita_premissas_sc_2026?select=${encodeURIComponent(_REC2026_SELECT)}&cod_ibge=eq.${encodeURIComponent(chave)}&ano=eq.2026&limit=1`;
+   const resp = await fetch(url, {
+    cache: 'no-store',
+    headers: { apikey: sbKey, Authorization: 'Bearer ' + token, Accept: 'application/json' }
+   });
+   if (!resp.ok){
+    _cacheRec2026Eq.set(chave, null);
+    return null;
+   }
+   const rows = await resp.json().catch(() => []);
+   const row = Array.isArray(rows) && rows.length ? rows[0] : null;
+   if (row && typeof row.contas_json === 'string'){
+    try { row.contas_json = JSON.parse(row.contas_json); } catch (_) { row.contas_json = {}; }
+   }
+   _cacheRec2026Eq.set(chave, row);
+   return row;
+  } catch (err) {
+   console.warn('[Equilíbrio Fiscal] Falha ao consultar receitas 2026 no Supabase:', err?.message || err);
+   return null;
+  } finally {
+   _promRec2026Eq.delete(chave);
+  }
+ })();
+
+ _promRec2026Eq.set(chave, prom);
+ return prom;
+}
+
 /**
  * Calibra a projeção de pessoal 2026 (GND 3.1 consolidado da MSC) para o nível
  * da DTP do Poder Executivo (RGF) usando a razão histórica DTP Executivo / Pessoal 3.1 (2025),
@@ -199,7 +264,7 @@ function projetarDtpFechamento(historico,registros,ipca,fatorMsc){
  if(recente.valor>0&&anterior.valor>0&&recente!==anterior){
   const intervalo=(recente.ano-anterior.ano)*12+recente.mes-anterior.mes;
   const faltam=(2026-recente.ano)*12+12-recente.mes;
-  const ipcaComparacao=recente.ano===2025?1+ipcaHistorico.get(2025)/100:ipca;
+  const ipcaComparacao=recente.ano===2025?1+ipcaDoAno(2025)/100:ipca;
   const fatorAnual=(recente.valor/anterior.valor)**(12/intervalo);
   const valor=recente.valor*fatorAnual**(faltam/12);
   return {valor,metodo:'rgf',recente,anterior,fator:fatorAnual/ipcaComparacao,faltam};
@@ -360,7 +425,7 @@ function criarEquilibrioFiscal(){
  const conectado=location.origin===origemConsulta;
  let historicoBase=JSON.parse(el('fpNacional').textContent||'{}'),fpNacionalCarregado=Object.keys(historicoBase).length>10;
  const adicionais=JSON.parse(el('fpConferidos').textContent);
- let fpNacionalPromise=null;
+ let fpNacionalPromise=null,preparoPendente=false;
  async function garantirFpNacional(){
   if(fpNacionalCarregado)return;
   if(fpNacionalPromise)return fpNacionalPromise;
@@ -369,9 +434,11 @@ function criarEquilibrioFiscal(){
     const resp=await fetch((window.IBS_API_BASE||'')+'/api/v1/equilibrio-fiscal/serie-nacional');
     if(!resp.ok)throw new Error('HTTP '+resp.status);
     const dados=await resp.json();
+    if(!dados||!Object.keys(dados).length)throw new Error('Série fiscal vazia');
     Object.assign(historicoBase,dados);
     fpNacionalCarregado=true;
     cidades.clear();
+    _chaveDtpNacional='';
    }catch(err){
     console.warn('Falha ao carregar série nacional fiscal:',err);
    }finally{
@@ -499,6 +566,7 @@ function criarEquilibrioFiscal(){
  if(el('fpSalvarDados')){
   el('fpSalvarDados').hidden=!conectado;
   el('fpSalvarDados').onclick=()=>{
+   if(!hfPodeExportarDados())return;
    const codigo=municipio.codigo,dados=restaurar(codigo);
    const url=URL.createObjectURL(new Blob([JSON.stringify({tipo:'equilibrio-fiscal-executivo-agosto-v3',codigo,dados})],{type:'application/json'}));
    const a=document.createElement('a');a.href=url;a.download='Equilibrio-fiscal-'+codigo+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -530,6 +598,7 @@ function criarEquilibrioFiscal(){
     }
    }
   }
+  _chaveDtpNacional='';
   try{localStorage.setItem('ibs-fiscal-executivo-agosto-v3-'+codigo,JSON.stringify(b));}catch{}
  }
  window.addEventListener('message',e=>{
@@ -548,6 +617,7 @@ function criarEquilibrioFiscal(){
   }
  }
  if(el('fpConectar'))el('fpConectar').onclick=e=>{
+  if(!window.confirm('Autoriza abrir a consulta externa ao Siconfi para '+municipio.nome+'?')){e.preventDefault();return;}
   if(conectado||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
   const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
   const destino=new URL(el('fpConectar').href);destino.searchParams.set('retornoFiscal',token);
@@ -656,17 +726,17 @@ function criarEquilibrioFiscal(){
  const graficoValores={
   legenda:'fpLegenda',titulo:'Despesa de Pessoal e RCL com e sem reforma',
   series:[
-   ['dtp','Despesa Total com Pessoal do Executivo','#D94624'],
-   ['rclSemReforma','RCL sem reforma','#5E4B3C'],
-   ['rclComReforma','RCL com reforma','#008A5B']
+   ['dtp','Despesa Total com Pessoal do Executivo','#942A2A'],
+   ['rclSemReforma','RCL sem reforma','#5E6E82'],
+   ['rclComReforma','RCL com reforma','#2D7A5E']
   ],
   eixo:v=>nf(v,0),valor:v=>'R$ '+nf(v)+' mi',escalaMinima:1
  };
  const graficoLRF={
   legenda:'fpLegendaLRF',titulo:'Evolução do índice da LRF com e sem reforma',
   series:[
-   ['lrfSemReforma','Sem reforma','#5E4B3C'],
-   ['lrfComReforma','Com reforma','#008A5B']
+   ['lrfSemReforma','Sem reforma','#5E6E82'],
+   ['lrfComReforma','Com reforma','#2D7A5E']
   ],
   limites:[
    [.54,'Limite Máximo'],
@@ -677,13 +747,13 @@ function criarEquilibrioFiscal(){
  };
  const graficoFundeb={
   ...graficoValores,legenda:'fpLegendaFundeb',titulo:'Contribuição ao Fundeb com e sem reforma',
-  series:[['sem','Sem reforma · ICMS integral','#5E4B3C'],['com','Com reforma · ICMS e IBS','#008A5B']]
+  series:[['sem','Sem reforma · ICMS integral','#5E6E82'],['com','Com reforma · ICMS e IBS','#2D7A5E']]
  };
  const faixasLrf=[
-  ['Abaixo do alerta','#E2F5EE'],
-  ['Faixa de alerta','#F9F4EB'],
-  ['Faixa prudencial','#FCECE8'],
-  ['Limite máximo atingido','#FCECE8']
+  ['Abaixo do alerta','#EDF6F2'],
+  ['Faixa de alerta','#F1F5F9'],
+  ['Faixa prudencial','#FBF1F1'],
+  ['Limite máximo atingido','#FBF1F1']
  ];
  let anoLrf=2026;
  function apresentarAnoLrf(linha){
@@ -749,7 +819,7 @@ function criarEquilibrioFiscal(){
   const min=Math.floor(menor/passo)*passo,max=Math.ceil(maior/passo)*passo;
   const primeiro=linhas[0].ano,ultimo=linhas.at(-1).ano;
   const dx=(right-left)/(ultimo-primeiro),x=a=>left+dx*(a-primeiro),y=v=>bottom-(bottom-top)*(v-min)/(max-min);
-  let svg='<svg viewBox="0 0 920 380" role="group" aria-label="'+config.titulo+' de '+primeiro+' a '+ultimo+'"><g font-family="Rawline, Raleway, system-ui, sans-serif" fill="'+(lrf?'#5E4B3C':'#2B1D12')+'" font-size="12">';
+  let svg='<svg viewBox="0 0 920 380" role="group" aria-label="'+config.titulo+' de '+primeiro+' a '+ultimo+'"><g fill="'+(lrf?'#5E6E82':'#243947')+'" font-size="12">';
   const divisao=x(2025.5);
   if(lrf){
    const bordas=[min,...limites.map(([valor])=>valor).reverse(),max];
@@ -758,17 +828,17 @@ function criarEquilibrioFiscal(){
     svg+='<rect x="'+left+'" y="'+y(fim)+'" width="'+(right-left)+'" height="'+(y(inicio)-y(fim))+'" fill="'+cor+'"/>';
    }
   }
-  if(!lrf)svg+='<rect x="'+divisao+'" y="32" width="'+(right-divisao)+'" height="'+(bottom-32)+'" fill="#F9F4EB"/>';
+  if(!lrf)svg+='<rect x="'+divisao+'" y="32" width="'+(right-divisao)+'" height="'+(bottom-32)+'" fill="#F1F5F9"/>';
   svg+='<text x="'+left+'" y="23" font-weight="650">Realizado</text><text x="'+(divisao+12)+'" y="23" font-weight="650">Projeção</text>';
-  for(let v=min;v<=max+passo*.001;v+=passo)svg+='<path d="M'+left+' '+y(v)+'H'+right+'" stroke="'+(lrf?'#E3D5BE':'#E3D5BE')+'"/><text text-anchor="end" x="'+(left-8)+'" y="'+(y(v)+4)+'">'+config.eixo(v,passo)+'</text>';
-  for(const a of [primeiro,2025,2030,2035,2040,ultimo])svg+='<text text-anchor="middle" x="'+x(a)+'" y="365">'+a+'</text>';
-  svg+='<path d="M'+divisao+' 32V'+bottom+'" stroke="#5E4B3C" stroke-dasharray="4 4"/>';
+  for(let v=min;v<=max+passo*.001;v+=passo)svg+='<path d="M'+left+' '+y(v)+'H'+right+'" stroke="'+(lrf?'#DCE4EB':'#DCE4EB')+'"/><text data-hf-axis="y" font-size="10" font-weight="400" text-anchor="end" x="'+(left-8)+'" y="'+(y(v)+4)+'">'+config.eixo(v,passo)+'</text>';
+  for(const a of [primeiro,2025,2030,2035,2040,ultimo])svg+='<text data-hf-axis="x" font-size="10" font-weight="400" text-anchor="middle" x="'+x(a)+'" y="365">'+a+'</text>';
+  svg+='<path d="M'+divisao+' 32V'+bottom+'" stroke="#5E6E82" stroke-dasharray="4 4"/>';
   if(config===graficoValores){
    svg+='<text x="'+right+'" y="23" text-anchor="end">R$ milhões de dezembro de 2026</text>';
   }
   if(config===graficoFundeb){
    const transicaoX=x(2029);
-   svg+='<path d="M'+transicaoX+' 45V'+bottom+'" stroke="#5E4B3C" stroke-dasharray="2 4"/><text x="'+(transicaoX+5)+'" y="44">Transição · 2029</text>';
+   svg+='<path d="M'+transicaoX+' 45V'+bottom+'" stroke="#5E6E82" stroke-dasharray="2 4"/><text x="'+(transicaoX+5)+'" y="44">Transição · 2029</text>';
   }
   if(limites.length){
    const intervalo=18;
@@ -780,9 +850,9 @@ function criarEquilibrioFiscal(){
     const linha=posicoes[i],rotulo=rotulos[i];
     const texto=nome+': '+pct(valor,Number.isInteger(valor*100)?0:1);
     svg+='<g data-limite-lrf="'+valor+'"><path d="M'+left+' '+linha+'H'+right+
-     '" stroke="#5E4B3C" stroke-opacity=".46" stroke-dasharray="5 4"/>'+
-     '<path d="M'+right+' '+linha+'L'+(right+13)+' '+rotulo+'" stroke="#5E4B3C" stroke-opacity=".55"/>'+
-     '<text x="'+(right+18)+'" y="'+(rotulo+4)+'" fill="'+(lrf?(valor===.54?'#D94624':'#D97706'):'#5E4B3C')+'">'+texto+'</text></g>';
+     '" stroke="#5E6E82" stroke-opacity=".46" stroke-dasharray="5 4"/>'+
+     '<path d="M'+right+' '+linha+'L'+(right+13)+' '+rotulo+'" stroke="#5E6E82" stroke-opacity=".55"/>'+
+     '<text x="'+(right+18)+'" y="'+(rotulo+4)+'" fill="'+(lrf?(valor===.54?'#942A2A':'#A66B1E'):'#5E6E82')+'">'+texto+'</text></g>';
    }
   }
   for(const [campo,,cor] of campos){
@@ -797,7 +867,7 @@ function criarEquilibrioFiscal(){
    }
    for(const l of linhas)if(Number.isFinite(l[campo]))svg+='<circle cx="'+x(l.ano)+'" cy="'+y(l[campo])+'" r="2.4" fill="'+cor+'"/>';
   }
-  svg+='<line data-fp-cursor y1="'+top+'" y2="'+bottom+'" stroke="'+(lrf?'#5E4B3C':'#5E4B3C')+'" stroke-dasharray="3 3" visibility="hidden"/>';
+  svg+='<line data-fp-cursor y1="'+top+'" y2="'+bottom+'" stroke="'+(lrf?'#5E6E82':'#5E6E82')+'" stroke-dasharray="3 3" visibility="hidden"/>';
   const fmt=v=>Number.isFinite(v)?config.valor(v):'—';
   const rotulo=l=>l.ano+' · '+(l.ano<=2025?'Realizado':'Projeção');
   linhas.forEach((l,i)=>{
@@ -915,7 +985,11 @@ function criarEquilibrioFiscal(){
   ausente:'Dados insuficientes'
  };
  let linhasNacionaisDtp=[];
+ let _chaveDtpNacional='';
  function exibirComparacaoDtp(codigo){
+  const chaveDtp=codigo+'|'+(proj2026PorMun.has(codigo)?'1':'0')+'|'+(fpNacionalCarregado?'1':'0');
+  if(_chaveDtpNacional===chaveDtp&&linhasNacionaisDtp.length)return;
+  _chaveDtpNacional=chaveDtp;
   const real={...model.cenario,modo:'real'};
   const correcao2019=fatorMonetario(2019,real),ipca=fatorMonetario(2025,real);
   const origens={oficial:0,msc_rreo_sb:0,parcial:0,historico:0,msc:0,ausente:0};
@@ -983,6 +1057,7 @@ function criarEquilibrioFiscal(){
    }
    const escala=document.createElement('div');
    escala.className='fp-percentil-escala';
+   escala.setAttribute('data-hf-axis','x');
    for(const [fracao,nome] of [[.25,'25º percentil'],[.5,'Mediana'],[.75,'75º percentil']]){
     const rotulo=document.createElement('span');
     rotulo.style.left=(100*fracao)+'%';
@@ -1023,6 +1098,7 @@ function criarEquilibrioFiscal(){
   }
  }
  if(el('fpDtpNacionalBaixar'))el('fpDtpNacionalBaixar').onclick=()=>{
+  if(!hfPodeExportarDados())return;
   const numero=(v,casas)=>finito(v)?v.toFixed(casas).replace('.',','):'';
   const texto=v=>'"'+String(v).replaceAll('"','""')+'"';
   const cabecalho='Código IBGE;Município;UF;Despesa de Pessoal 2019 em R$ de dezembro de 2026;Despesa de Pessoal 2026 em R$;Crescimento real anual (%);Faixa;Base da estimativa de 2026';
@@ -1091,7 +1167,7 @@ function criarEquilibrioFiscal(){
   }else if(itajai&&opcaoHospital.checked){
    el('fpResumo').textContent+=' O cenário sem Hospital Marieta deduz R$ 205 milhões em 2027 e corrige a dedução pela taxa Y a partir de 2028.';
   }
-  el('fpInflacao').textContent='IPCA de 2026: '+nf(ipcaPadrao[2026].taxa)+'% · '+ipcaPadrao[2026].fonte+'.';
+  el('fpInflacao').textContent='IPCA de 2026: '+nf(ipcaDoAno(2026))+'% · '+origemIpca(2026)+'.';
   const linhas=d.linhas.filter(l=>l.ano>=primeiroAno);
   const link=(url,nome)=>'<a href="'+url+'" target="_blank" rel="noopener">'+nome+'</a>';
   el('fpEmpenhos').innerHTML=[2025,2026].map(a=>bodyRow([a,mi(b.msc[a]?.excetoIntra),mi(b.msc[a]?.intra),mi(totalEmpenhos(b.msc[a])),
@@ -1282,8 +1358,26 @@ function criarEquilibrioFiscal(){
  function preparar(){
   if(el('equilibrioFiscal').hidden||!model){suspender();return;}
   if(!fpNacionalCarregado){
+   if(preparoPendente)return;
+   preparoPendente=true;
    estado('Carregando série fiscal nacional…',true);
-   garantirFpNacional().then(()=>{if(!el('equilibrioFiscal').hidden)preparar();});
+   garantirFpNacional().then(()=>{
+    preparoPendente=false;
+    if(el('equilibrioFiscal').hidden)return;
+    if(fpNacionalCarregado){preparar();return;}
+    // Evitar uma nova descarga em loop quando a base estiver indisponível.
+    const mensagem='Não foi possível carregar a série fiscal nacional.';
+    estado(mensagem);
+    const aviso=el('fpSiconfiStatus');
+    if(aviso){
+     const repetir=document.createElement('button');
+     repetir.type='button';
+     repetir.textContent='Tentar novamente';
+     repetir.onclick=()=>{aviso.hidden=true;preparar();};
+     aviso.replaceChildren(mensagem+' ',repetir);
+     aviso.hidden=false;
+    }
+   });
    return;
   }
   const codigo=municipio.codigo,b=restaurar(codigo);
@@ -1312,7 +1406,7 @@ function criarEquilibrioFiscal(){
   }
   if(!tentadas.has(codigo)&&!tarefa){
    tentadas.add(codigo);
-   if(plano(b,'todos',false).length)tarefa=carregar(codigo,'todos');
+   if(plano(b,'todos',false).length)estado('Há dados fiscais indisponíveis. A consulta externa ao Siconfi exige autorização.');
    else{estado('Dados fiscais disponíveis para toda a série.');enviarConferencia(codigo,b);}
   }
  }
@@ -1326,21 +1420,25 @@ function criarEquilibrioFiscal(){
   if(opcaoHospital.checked)escolhasHospital.add(codigo);else escolhasHospital.delete(codigo);
   exibirProjecao();
  };
- if(el('fiscalRecarregar'))el('fiscalRecarregar').onclick=()=>{tarefa=carregar(municipio.codigo,'todos');};
- if(el('rgfConferir'))el('rgfConferir').onclick=()=>{tarefa=carregar(municipio.codigo,'rgf',true);};
- if(el('fpConferirEmpenhos'))el('fpConferirEmpenhos').onclick=()=>{tarefa=carregar(municipio.codigo,'msc',true);};
+ function confirmarConsultaFiscal(escopo,forcar=false){
+  if(!window.confirm('Autoriza consultar o Siconfi fora do Supabase para '+municipio.nome+' nesta atualização?'))return;
+  tarefa=carregar(municipio.codigo,escopo,forcar);
+ }
+ if(el('fiscalRecarregar'))el('fiscalRecarregar').onclick=()=>confirmarConsultaFiscal('todos');
+ if(el('rgfConferir'))el('rgfConferir').onclick=()=>confirmarConsultaFiscal('rgf',true);
+ if(el('fpConferirEmpenhos'))el('fpConferirEmpenhos').onclick=()=>confirmarConsultaFiscal('msc',true);
  async function obterSeriePessoalRcl(modoValor='real',cenInflProj=null,anoFimProj=2050){
   const promessasBase=[];
   if(!fpNacionalCarregado)promessasBase.push(garantirFpNacional());
   if(municipio?.codigo)promessasBase.push(garantirProjecao2026Mun(municipio.codigo));
   if(promessasBase.length)await Promise.all(promessasBase);
-  if(!model)return null;
+  if(!model||!fpNacionalCarregado)return null;
   const d=calcularProjecao();
   const registros=restaurar(municipio.codigo);
   const historico=registros.terceiro;
   const semHospitalBC=municipio.codigo===4202008&&escolhasHospital.has(municipio.codigo);
   const c=model.cenario,real={...c,modo:'real'};
-  const cenNom=cenInflProj||{...c,categoria:'projetado'};
+  const cenNom=cenInflProj||c;
   const dtp26=d.fechamentoDtp==null?null:d.fechamentoDtp.valor/1e6;
   const dtpPorAnoReal=new Map(d.linhas.map(l=>[l.ano,l.dtp]));
   const porAno=new Map();
@@ -1449,36 +1547,36 @@ function criarRecursosLivresEquilibrio(){
  }
 
  // Paleta coesa (Verde-Petróleo, Terracota, Azul-Marinho e tons complementares editoriais)
- const COR_LIQUIDO = '#008A5B';
- const COR_FUNDEB = '#D97706';
- const COR_DEDUCAO = '#D94624';
- const COR_BRUTO = '#0C1530';
- const COR_RC = '#5E4B3C';
- const COR_FOLHA = '#0C1530';
+ const COR_LIQUIDO = '#2D7A5E';
+ const COR_FUNDEB = '#A66B1E';
+ const nomeFundebLivres = 'FUNDEB - 540';
+ const COR_DEDUCAO = '#942A2A';
+ const COR_BRUTO = '#0F2942';
+ const COR_RC = '#5E6E82';
 
  // 13 contas de Receitas Brutas Realizadas
  const CONTAS_BRUTAS = [
-  { cod: '1.1.1.2.50.0.0', norm: '11125000', grupo: 'propria', curta: 'IPTU',                  cor: '#008A5B', descPadrao: 'IPTU (Imposto sobre a Propriedade Predial e Territorial Urbana)' },
-  { cod: '1.1.1.2.53.0.0', norm: '11125300', grupo: 'propria', curta: 'ITBI',                  cor: '#00603F', descPadrao: 'ITBI (Transmissão "Inter Vivos" de Bens Imóveis)' },
+  { cod: '1.1.1.2.50.0.0', norm: '11125000', grupo: 'propria', curta: 'IPTU',                  cor: '#2D7A5E', descPadrao: 'IPTU (Imposto sobre a Propriedade Predial e Territorial Urbana)' },
+  { cod: '1.1.1.2.53.0.0', norm: '11125300', grupo: 'propria', curta: 'ITBI',                  cor: '#1F5E47', descPadrao: 'ITBI (Transmissão "Inter Vivos" de Bens Imóveis)' },
   { cod: '1.1.1.3.00.0.0', norm: '11130000', grupo: 'propria', curta: 'IRRF',                  cor: '#1D4ED8', descPadrao: 'Impostos sobre a Renda e Proventos (IRRF)' },
-  { cod: '1.1.1.4.51.0.0', norm: '11145100', grupo: 'propria', curta: 'ISS',                   cor: '#E6C280', descPadrao: 'ISS (Imposto sobre Serviços de Qualquer Natureza)' },
-  { cod: '1.1.2.0.00.0.0', norm: '11200000', grupo: 'propria', curta: 'Taxas',                 cor: '#5E4B3C', descPadrao: 'Taxas' },
-  { cod: '1.1.3.0.00.0.0', norm: '11300000', grupo: 'propria', curta: 'Contrib. Melhoria',     cor: '#0284C7', descPadrao: 'Contribuição de Melhoria' },
-  { cod: '1.4.0.0.00.0.0', norm: '14000000', grupo: 'propria', curta: 'Rec. Agropecuária',     cor: '#2B1D12', descPadrao: 'Receita Agropecuária' },
-  { cod: '1.7.1.1.51.0.0', norm: '17115100', grupo: 'transf',  curta: 'FPM',                   cor: '#D97706', descPadrao: 'Cota-Parte do FPM' },
-  { cod: '1.7.1.1.52.0.0', norm: '17115200', grupo: 'transf',  curta: 'ITR',                   cor: '#D94624', descPadrao: 'Cota-Parte do ITR' },
-  { cod: '1.7.1.1.56.0.0', norm: '17115600', grupo: 'transf',  curta: 'Transf. União (LC 176)',cor: '#0284C7', descPadrao: 'Transferências da União (1.7.1.1.56.0.0)' },
-  { cod: '1.7.2.1.50.0.0', norm: '17215000', grupo: 'transf',  curta: 'ICMS',                  cor: '#C48B58', descPadrao: 'Cota-Parte do ICMS' },
-  { cod: '1.7.2.1.51.0.0', norm: '17215100', grupo: 'transf',  curta: 'IPVA',                  cor: '#0C1530', descPadrao: 'Cota-Parte do IPVA' },
-  { cod: '1.7.2.1.52.0.0', norm: '17215200', grupo: 'transf',  curta: 'IPI-Exportação',        cor: '#5E4B3C', descPadrao: 'Cota-Parte do IPI-Exportação' }
+  { cod: '1.1.1.4.51.0.0', norm: '11145100', grupo: 'propria', curta: 'ISS',                   cor: '#B3822F', descPadrao: 'ISS (Imposto sobre Serviços de Qualquer Natureza)' },
+  { cod: '1.1.2.0.00.0.0', norm: '11200000', grupo: 'propria', curta: 'Taxas',                 cor: '#5E6E82', descPadrao: 'Taxas' },
+  { cod: '1.1.3.0.00.0.0', norm: '11300000', grupo: 'propria', curta: 'Contrib. Melhoria',     cor: '#3B749B', descPadrao: 'Contribuição de Melhoria' },
+  { cod: '1.4.0.0.00.0.0', norm: '14000000', grupo: 'propria', curta: 'Rec. Agropecuária',     cor: '#243947', descPadrao: 'Receita Agropecuária' },
+  { cod: '1.7.1.1.51.0.0', norm: '17115100', grupo: 'transf',  curta: 'FPM',                   cor: '#0F2942', descPadrao: 'Cota-Parte do FPM' },
+  { cod: '1.7.1.1.52.0.0', norm: '17115200', grupo: 'transf',  curta: 'ITR',                   cor: '#7F2222', descPadrao: 'Cota-Parte do ITR' },
+  { cod: '1.7.1.1.56.0.0', norm: '17115600', grupo: 'transf',  curta: 'Transf. União (LC 176)',cor: '#3B749B', descPadrao: 'Transferências da União (1.7.1.1.56.0.0)' },
+  { cod: '1.7.2.1.50.0.0', norm: '17215000', grupo: 'transf',  curta: 'ICMS',                  cor: '#8C5029', descPadrao: 'Cota-Parte do ICMS' },
+  { cod: '1.7.2.1.51.0.0', norm: '17215100', grupo: 'transf',  curta: 'IPVA',                  cor: '#06B6D4', descPadrao: 'Cota-Parte do IPVA' },
+  { cod: '1.7.2.1.52.0.0', norm: '17215200', grupo: 'transf',  curta: 'IPI-Exportação',        cor: '#5E6E82', descPadrao: 'Cota-Parte do IPI-Exportação' }
  ];
 
  // 4 novas receitas da Reforma Tributária adicionadas a partir de 2027 (Aba Projeção · Valores Anuais)
  const CONTAS_IBS = [
-  { cod: 'Reforma · Transição', norm: 'ibs_hist', grupo: 'ibs', curta: 'Fundo de Transição',  cor: '#008A5B', projCampo: 'hist',         descPadrao: 'Fundo de Transição (Aba Projeção · Valores Anuais · 2027+)' },
-  { cod: 'Reforma · IBS Mun.',  norm: 'ibs_mun',  grupo: 'ibs', curta: 'IBS Municipal',       cor: '#1D4ED8', projCampo: 'ibsMunicipal', descPadrao: 'IBS Municipal (Aba Projeção · Valores Anuais · 2027+)' },
-  { cod: 'Reforma · Cota Est.', norm: 'ibs_est',  grupo: 'ibs', curta: 'Cota-Parte IBS Est.', cor: '#0284C7', projCampo: 'cotaEstadual', descPadrao: 'Cota-Parte do IBS Estadual (Aba Projeção · Valores Anuais · 2027+)' },
-  { cod: 'Reforma · Seguro',    norm: 'ibs_pay',  grupo: 'ibs', curta: 'Seguro Receita',      cor: '#D94624', projCampo: 'pay',          descPadrao: 'Seguro Receita (Aba Projeção · Valores Anuais · 2027+)' }
+  { cod: 'Reforma · Transição', norm: 'ibs_hist', grupo: 'ibs', curta: 'Fundo de Transição',  cor: '#465E7A', projCampo: 'hist',         descPadrao: 'Fundo de Transição (Aba Projeção · Valores Anuais · 2027+)' },
+  { cod: 'Reforma · IBS Mun.',  norm: 'ibs_mun',  grupo: 'ibs', curta: 'IBS Municipal',       cor: '#116358', projCampo: 'ibsMunicipal', descPadrao: 'IBS Municipal (Aba Projeção · Valores Anuais · 2027+)' },
+  { cod: 'Reforma · Cota Est.', norm: 'ibs_est',  grupo: 'ibs', curta: 'Cota-Parte IBS Est.', cor: '#3B749B', projCampo: 'cotaEstadual', descPadrao: 'Cota-Parte do IBS Estadual (Aba Projeção · Valores Anuais · 2027+)' },
+  { cod: 'Reforma · Seguro',    norm: 'ibs_pay',  grupo: 'ibs', curta: 'Seguro Receita',      cor: '#942A2A', projCampo: 'pay',          descPadrao: 'Seguro Receita (Aba Projeção · Valores Anuais · 2027+)' }
  ];
 
  const CONTAS_EVO = [...CONTAS_BRUTAS, ...CONTAS_IBS];
@@ -1494,14 +1592,15 @@ function criarRecursosLivresEquilibrio(){
 
  // Séries empilhadas do gráfico dedicado de Deduções do FUNDEB por Receita (2019–2040 · paleta canônica)
  const SERIES_FUNDEB_EMP = [
-  { key: 'icms',      label: 'Cota-Parte ICMS',         cor: '#C48B58' },
-  { key: 'transicao', label: 'Fundo de Transição',      cor: '#008A5B' },
-  { key: 'ibsEst',    label: 'Cota-Parte IBS Estadual', cor: '#0284C7' },
-  { key: 'seguro',    label: 'Seguro-Receita',          cor: '#D94624' },
-  { key: 'fpm',       label: 'FPM',                     cor: '#D97706' },
-  { key: 'ipva',      label: 'IPVA',                    cor: '#1D4ED8' },
-  { key: 'ipiExp',    label: 'IPI-Exportação',          cor: '#5E4B3C' },
-  { key: 'itr',       label: 'ITR',                     cor: '#E6C280' }
+  { key: 'icms',      label: 'Cota-Parte ICMS',         cor: '#8C5029' },
+  { key: 'transicao', label: 'Fundo de Transição',      cor: '#465E7A' },
+  { key: 'ibsEst',    label: 'Cota-Parte IBS Estadual', cor: '#3B749B' },
+  { key: 'seguro',    label: 'Seguro-Receita',          cor: '#942A2A' },
+  { key: 'fpm',       label: 'FPM',                     cor: '#0F2942' },
+  { key: 'ipva',      label: 'IPVA',                    cor: '#06B6D4' },
+  { key: 'ipiExp',    label: 'IPI-Exportação',          cor: '#5E6E82' },
+  { key: 'itr',       label: 'ITR',                     cor: '#7F2222' },
+  { key: 'outras',    label: 'Outras retenções do Fundeb', cor: '#94A3B8' }
  ];
  let fundebModoGrafico = 'valores';
 
@@ -1540,19 +1639,19 @@ function criarRecursosLivresEquilibrio(){
 
  // 14 contas de Receitas de Impostos para cálculo do gasto com educação (LRF / MDE · CF art. 212)
  const CONTAS_MDE_LRF = [
-  { cod: '1.1.1.2.50.0.0', norm: '11125000', grupo: 'proprio', curta: 'IPTU',                         cor: '#008A5B', legados: ['11180110'],             descPadrao: 'Imposto sobre a Propriedade Predial e Territorial Urbana (IPTU)' },
-  { cod: '1.1.1.2.53.0.0', norm: '11125300', grupo: 'proprio', curta: 'ITBI',                         cor: '#00603F', legados: ['11180140'],             descPadrao: 'Imposto sobre Transmissão "Inter Vivos" de Bens Imóveis (ITBI)' },
-  { cod: '1.1.1.4.51.1.0', norm: '11145110', grupo: 'proprio', curta: 'ISSQN',                        cor: '#0F4C5C', legados: ['11180230'],             descPadrao: 'Imposto sobre Serviços de Qualquer Natureza (ISSQN)' },
+  { cod: '1.1.1.2.50.0.0', norm: '11125000', grupo: 'proprio', curta: 'IPTU',                         cor: '#2D7A5E', legados: ['11180110'],             descPadrao: 'Imposto sobre a Propriedade Predial e Territorial Urbana (IPTU)' },
+  { cod: '1.1.1.2.53.0.0', norm: '11125300', grupo: 'proprio', curta: 'ITBI',                         cor: '#1F5E47', legados: ['11180140'],             descPadrao: 'Imposto sobre Transmissão "Inter Vivos" de Bens Imóveis (ITBI)' },
+  { cod: '1.1.1.4.51.1.0', norm: '11145110', grupo: 'proprio', curta: 'ISSQN',                        cor: '#B3822F', legados: ['11180230'],             descPadrao: 'Imposto sobre Serviços de Qualquer Natureza (ISSQN)' },
   { cod: '1.1.1.4.51.2.0', norm: '11145120', grupo: 'proprio', curta: 'Adicional ISS (FCP)',          cor: '#3B82F6', legados: ['11180240'],             descPadrao: 'Adicional ISS — Fundo de Combate à Pobreza' },
   { cod: '1.1.1.3.03.0.0', norm: '11130300', grupo: 'proprio', curta: 'IRRF',                         cor: '#1D4ED8', legados: [],                       descPadrao: 'Imposto sobre a Renda — Retido na Fonte (IRRF)' },
-  { cod: '1.7.1.1.51.1.0', norm: '17115110', grupo: 'transf',  curta: 'FPM · Cota Mensal',            cor: '#D97706', legados: ['17180120'],             descPadrao: 'Cota-Parte do FPM — Cota Mensal' },
-  { cod: '1.7.1.1.51.2.0', norm: '17115120', grupo: 'transf',  curta: 'FPM · Cotas Extras',           cor: '#E6C280', legados: ['17180130', '17180140'], descPadrao: 'Cota-Parte do FPM — Cotas Extras (1%)' },
-  { cod: '1.7.2.1.50.0.0', norm: '17215000', grupo: 'transf',  curta: 'Cota-Parte ICMS',              cor: '#C48B58', legados: ['17280110'],             descPadrao: 'Cota-Parte do ICMS' },
+  { cod: '1.7.1.1.51.1.0', norm: '17115110', grupo: 'transf',  curta: 'FPM · Cota Mensal',            cor: '#A66B1E', legados: ['17180120'],             descPadrao: 'Cota-Parte do FPM — Cota Mensal' },
+  { cod: '1.7.1.1.51.2.0', norm: '17115120', grupo: 'transf',  curta: 'FPM · Cotas Extras',           cor: '#B3822F', legados: ['17180130', '17180140'], descPadrao: 'Cota-Parte do FPM — Cotas Extras (1%)' },
+  { cod: '1.7.2.1.50.0.0', norm: '17215000', grupo: 'transf',  curta: 'Cota-Parte ICMS',              cor: '#8C5029', legados: ['17280110'],             descPadrao: 'Cota-Parte do ICMS' },
   { cod: '1.7.2.1.52.0.0', norm: '17215200', grupo: 'transf',  curta: 'Cota-Parte IPI-Exp.',          cor: '#8C5A3C', legados: ['17280130'],             descPadrao: 'Cota-Parte do IPI — Estados / Exportação' },
   { cod: '1.7.1.1.52.0.0', norm: '17115200', grupo: 'transf',  curta: 'Cota-Parte ITR',               cor: '#B8432F', legados: ['17180150'],             descPadrao: 'Cota-Parte do ITR' },
   { cod: '1.7.2.1.51.0.0', norm: '17215100', grupo: 'transf',  curta: 'Cota-Parte IPVA',              cor: '#1E3A5F', legados: ['17280120'],             descPadrao: 'Cota-Parte do IPVA' },
   { cod: '1.7.1.1.55.0.0', norm: '17115500', grupo: 'transf',  curta: 'Cota-Parte IOF-Ouro',          cor: '#9A7B4F', legados: ['17180160'],             descPadrao: 'Cota-Parte do IOF-Ouro' },
-  { cod: '1.7.2.9.53.0.0', norm: '17295300', grupo: 'transf',  curta: 'Transf. Estados (1.7.2.9.53)', cor: '#5E4B3C', legados: [],                       descPadrao: 'Transferências de Impostos / Compensações dos Estados' },
+  { cod: '1.7.2.9.53.0.0', norm: '17295300', grupo: 'transf',  curta: 'Transf. Estados (1.7.2.9.53)', cor: '#5E6E82', legados: [],                       descPadrao: 'Transferências de Impostos / Compensações dos Estados' },
   { cod: '1.7.1.9.61.0.0', norm: '17196100', grupo: 'transf',  curta: 'Transf. União (1.7.1.9.61)',   cor: '#64748B', legados: [],                       descPadrao: 'Auxílio Financeiro / Compensação Tributária da União' }
  ];
  const SET_MDE_EXATOS = new Set([
@@ -1596,9 +1695,11 @@ function criarRecursosLivresEquilibrio(){
   return { cat: 'OUTRO', prio: 0 };
  }
 
- async function consultarSupabase(tabela, select, filtro){
+ async function consultarSupabase(tabela, select, filtro, concurrency){
+  const filtroStr = String(filtro || '');
+  const conc = Number.isFinite(concurrency) ? concurrency : (/\b(cod_ibge|codigo_ibge)=eq\./.test(filtroStr) ? 1 : 4);
   if (window.SupabaseIBS && typeof window.SupabaseIBS.sbFetchAll === 'function'){
-   return await window.SupabaseIBS.sbFetchAll(tabela, select, filtro, 1000, 4);
+   return await window.SupabaseIBS.sbFetchAll(tabela, select, filtroStr, 1000, conc);
   }
   let token = SUPABASE_ANON_KEY;
   try {
@@ -1606,24 +1707,25 @@ function criarRecursosLivresEquilibrio(){
    const parsed = raw ? JSON.parse(raw) : null;
    if (parsed?.access_token) token = parsed.access_token;
   } catch (_) {}
-  const qs = `select=${encodeURIComponent(select)}${filtro ? '&' + filtro : ''}`;
+  const qs = `select=${encodeURIComponent(select)}${filtroStr ? '&' + filtroStr : ''}`;
   const baseUrl = `${String(SUPABASE_URL).replace(/\/$/, '')}/rest/v1/${tabela}?${qs}`;
   const pageSize = 1000;
+  const temPagManual = /(?:^|&)(limit|offset)=/i.test(filtroStr);
   const out = [];
   for (let off = 0; off < 20000; off += pageSize){
-   const resp = await fetch(baseUrl, {
+   const url = temPagManual ? baseUrl : `${baseUrl}&limit=${pageSize}&offset=${off}`;
+   const resp = await fetch(url, {
     headers: {
      apikey: SUPABASE_ANON_KEY,
      Authorization: 'Bearer ' + token,
-     Accept: 'application/json',
-     Range: `${off}-${off + pageSize - 1}`
+     Accept: 'application/json'
     }
    });
    if (!resp.ok) throw new Error(`HTTP ${resp.status} em ${tabela}`);
    const batch = await resp.json();
    if (!Array.isArray(batch) || !batch.length) break;
    out.push(...batch);
-   if (batch.length < pageSize) break;
+   if (temPagManual || batch.length < pageSize) break;
   }
   return out;
  }
@@ -1632,64 +1734,139 @@ function criarRecursosLivresEquilibrio(){
  const cacheMunicipio = new Map();
  const promessaMunicipio = new Map();
  let reqSeqRl = 0;
+ let modeloDasTaxas = null;
 
  // Estado interativo da consulta das 13 receitas + 4 receitas da Reforma, Pessoal (fórmula RCL x Pessoal) e CAGR
  const ANO_EMP_FIM = 2040;
+ // O recorte é apenas visual. Tabelas, taxas e projeções usam o histórico completo.
+ const ANO_INICIO_GRAFICO_LIVRES = 2024;
  const SIM_CONTAS_PRINCIPAIS = [NORM_IPTU, NORM_ITBI, NORM_IRRF, NORM_TAXAS, NORM_FPM, NORM_IPVA, NORM_ITR, NORM_IPI_EXP];
- const SIM_CONTAS_EXTRAS = [NORM_CMEL, NORM_AGRO];
- const SIM_CONTAS_TODAS = [...SIM_CONTAS_PRINCIPAIS, ...SIM_CONTAS_EXTRAS];
- const SIM_PROPRIAS_SET = new Set([NORM_IPTU, NORM_ITBI, NORM_IRRF, NORM_TAXAS]);
+ const SIM_RECEITAS_MEDIANA = [NORM_CMEL, NORM_AGRO];
+ const SIM_CONTAS_TODAS = [...SIM_CONTAS_PRINCIPAIS, ...SIM_RECEITAS_MEDIANA];
+ const SIM_PROPRIAS_SET = new Set([NORM_IPTU, NORM_ITBI, NORM_IRRF, NORM_TAXAS, ...SIM_RECEITAS_MEDIANA]);
+
+ // Ordem e nomes exclusivos da barra de Receitas e da sua planilha.
+ // As premissas e as deduções continuam individualizadas por conta.
+ const faixasReceitasLivres = [
+  {chave:NORM_ICMS,nome:'ICMS líquido'}, {chave:NORM_ISS},
+  {chave:'ibs_hist',nome:'IBS Transição'}, {chave:'ibs_mun'}, {chave:'ibs_est'},
+  {chave:NORM_IPTU}, {chave:NORM_ITBI}, {chave:NORM_IRRF}, {chave:NORM_TAXAS,cor:'#8AB654'},
+  {chave:'outras_proprias',nome:'Outras Receitas Próprias',cor:'#7E9F91',
+   origens:[NORM_AGRO,NORM_CMEL,'outras_livres']},
+  {chave:NORM_FPM,nome:'FPM líquido'}, {chave:NORM_IPVA,nome:'IPVA líquido'},
+  {chave:'outras_transferencias',nome:'Outras Transferências',cor:'#667789',
+   origens:[NORM_LC176,NORM_IPI_EXP,NORM_ITR]},
+  {chave:'ibs_pay'}, {chave:'ajuste_livres'}, {chave:'arredondamento'}, {chave:'sem_detalhe'}
+ ];
 
  let ultimaSerieNominal = [];
+ let ultimosAnosSemDca = [];
  let ultimaSerie = [];
  let ultimaSerieEmp2050 = [];
- let empVisaoAtiva = 'livre_fundeb'; // 'livre_fundeb' | 'area' | 'gnd'
- let empFormatoStack = 'valores';    // 'valores' | 'pct' (usado em 'area' e 'gnd')
+ let empVisaoAtiva = 'livre_fundeb'; // 'livre_fundeb' | 'gnd'
+ let empFormatoStack = 'valores';    // 'valores' | 'pct' (GND)
 
+ // Índices alinhados com as decomposições conferidas de HFDespesasLivres.
+ let dadosDespesasMunicipais = null;
  const SERIES_AREA_EMP = [
-  { key: 'prev',   label: 'Previdência (RPPS)', cor: '#B45309' },
-  { key: 'outras', label: 'Outras Destinações', cor: '#008A5B' },
-  { key: 'saude',  label: 'Saúde (CO 1002)',    cor: '#0F766E' },
-  { key: 'educ',   label: 'Educação Livre',     cor: '#1D4ED8' },
-  { key: 'fundeb', label: 'FUNDEB (RREO)',      cor: '#D94624' },
-  { key: 'sup',    label: 'Superávit (Saldo)',  cor: '#15803D' }
+  { key: 0, label: 'Educação', cor: '#3B749B' },
+  { key: 1, label: 'Saúde', cor: '#116358' },
+  { key: 2, label: 'Previdência', cor: '#8C5029' },
+  { key: 3, label: 'Outras áreas', cor: '#465E7A' }
  ];
-
  const SERIES_GND_EMP = [
-  { key: 'g31',     label: '3.1 Pessoal e Encargos',      cor: '#0284C7' },
-  { key: 'g33',     label: '3.3 Outras Desp. Correntes',  cor: '#E69F00' },
-  { key: 'g44',     label: '4.4 Investimentos (Capital)', cor: '#6D28D9' },
-  { key: 'goutros', label: 'Outros GNDs (3.2, 4.5, 4.6)', cor: '#5E4B3C' },
-  { key: 'sup3',    label: 'Superávit (Saldo Livre)',     cor: '#15803D' }
+  { key: 0, label: '3.1 Pessoal e encargos', cor: '#0F2942' },
+  { key: 1, label: '3.3 Outras despesas correntes', cor: '#116358' },
+  { key: 2, label: '4.4 Investimentos', cor: '#B3822F' },
+  { key: 3, label: 'Outras Naturezas', cor: '#665897' }
  ];
- let ultimaSerieEmpPadrao = [];
  let ultimaInfoProjReal = new Map();
- let ultimaFolhaBase = null;
+ let fpmPadrao = null, fpmAtivo = null;
+ let receitas2026Atual = null;
+ // 8 receitas ancoradas pela tabela msc_receita_premissas_sc_2026 (MSC em SC · RREO 5º Bim no restante do país)
+ const CONTAS_REC2026_ALVO = new Set([
+  NORM_IPTU, NORM_ITBI, NORM_IRRF, NORM_ISS,
+  NORM_FPM, NORM_ITR, NORM_ICMS, NORM_IPVA
+ ]);
+
+ function rotuloFonteReceitas2026(rec26){
+  if (!rec26) return null;
+  const ehRreo = rec26.tipo_matriz === 'RREO_5B' || rec26.metodo_projecao === 'sazonal_por_tributo_v1_rreo';
+  if (ehRreo) return 'RREO 5º Bim (Out/2026)';
+  const mes = _numOuNuloProj2026(rec26.mes_referencia);
+  return 'MSC mês ' + (mes ?? 10) + '/2026';
+ }
+
+ function obterContaReceita2026(norm){
+  const rec = receitas2026Atual;
+  if (!rec || Number(rec.cod_ibge) !== Number(municipio?.codigo)) return null;
+  if (!CONTAS_REC2026_ALVO.has(norm)) return null;
+  const item = rec.contas_json?.[norm];
+  if (!item || typeof item !== 'object') return null;
+  const brutaProj = _numOuNuloProj2026(item.bruta_proj);
+  if (brutaProj === null || brutaProj <= 0) return null;
+  const liqProj = _numOuNuloProj2026(item.liq_proj);
+  const brutaYtd = _numOuNuloProj2026(item.bruta_ytd);
+  const liqYtd = _numOuNuloProj2026(item.liq_ytd);
+  return {
+   brutaMi: brutaProj / 1e6,
+   liqMi: (liqProj !== null && liqProj > 0) ? (liqProj / 1e6) : (brutaProj / 1e6),
+   brutaYtdMi: brutaYtd !== null ? brutaYtd / 1e6 : null,
+   liqYtdMi: liqYtd !== null ? liqYtd / 1e6 : null,
+   fatorSazonal: _numOuNuloProj2026(item.fator_sazonal),
+   fonteCurta: rotuloFonteReceitas2026(rec),
+   ehRreo: rec.tipo_matriz === 'RREO_5B' || rec.metodo_projecao === 'sazonal_por_tributo_v1_rreo'
+  };
+ }
+
+ function ancorarFpmComReceitas2026(fpmOrig){
+  const c26 = obterContaReceita2026(NORM_FPM);
+  if (!fpmOrig || !c26 || !(c26.brutaMi > 0)) return fpmOrig;
+  const baseRpc26 = fpmOrig.total?.get(2026);
+  if (!(baseRpc26 > 0)) return fpmOrig;
+  const fator = c26.brutaMi / baseRpc26;
+  if (!Number.isFinite(fator) || fator < 0.4 || fator > 2.5) return fpmOrig;
+  const total = new Map(), ordinario = new Map(), fundeb = new Map();
+  for (const [ano, v] of fpmOrig.total.entries()) total.set(ano, v * fator);
+  for (const [ano, v] of fpmOrig.ordinario.entries()) ordinario.set(ano, v * fator);
+  for (const [ano, v] of fpmOrig.fundeb.entries()) fundeb.set(ano, v * fator);
+  return { ...fpmOrig, total, ordinario, fundeb, ancora2026: c26 };
+ }
+ const consultasFpm = new Map();
+ // Estimativa de 2026 pela DCA de 2025, corrigida pela cobertura do rateio.
+ // A RPC adiciona as cotas extras. A taxa editável incide a partir de 2027.
+ const BASE_ORDINARIA_FPM_2026 = 230_680_000_000;
+ const TAXA_NACIONAL_FPM = 0.035;
+ const AVISO_EDICAO_FPM = 'O Supabase não retornou o cenário editado do FPM. A taxa voltou ao padrão.';
  let ultimoCagrDtp = null;
  let ultimoDescPorNorm = new Map();
  let ultimoModoValor = 'real';
 
- // Estado do simulador interativo de crescimento real anual (2026–2040 · exclusivo do Cenário Projetado)
+ // Taxas reais de 2027–2040. A seleção e os ajustes valem nas quatro visões.
  let simCodigoMun = null;
  const simOverrides = new Map();
- let simDtpOverride = null;
+ const SIM_GND = ['gnd31','gnd33','gnd44','gndOutros'];
+ const CONTAS_MEDIANA = new Set([...SIM_RECEITAS_MEDIANA, NORM_ITR, NORM_IPI_EXP, 'gndOutros']);
+ const inicioMediaSimulador = chave => {
+  if (chave===NORM_IPI_EXP || chave===NORM_CMEL) return 2019;
+  return [NORM_IPTU,NORM_ITBI,NORM_IRRF,NORM_TAXAS,NORM_IPVA].includes(chave) ? 2024 : 2023;
+ };
+ let medianaReceitaLivre = null;
  const SIM_CONTAS_FUNDEB = [NORM_FPM, NORM_IPVA, NORM_IPI_EXP, NORM_ITR];
- const FUNDEB_KEY_POR_NORM = { '17115100': 'fpm', '17215100': 'ipva', '17215200': 'ipiExp', '17115200': 'itr' };
- let simPresetAtivo = 'padrao';
+ const FUNDEB_KEY_POR_NORM = { '17115100': 'fpm', '17215000': 'icms', '17215100': 'ipva', '17215200': 'ipiExp', '17115200': 'itr' };
  let simFundebPresetAtivo = 'padrao';
  let simTaxasPadrao = new Map();
- let simDtpPadrao = null;
 
- // Estado do simulador interativo e da Planilha das receitas de Educação (LRF / MDE)
+ // Gráfico e planilha das receitas de Educação (LRF / MDE)
  const ANO_EDU_FIM = 2040;
  const ANO_EDU_TBL_INI = 2025;
  const EDU_TBL_OCULTAR_ZERADAS = true;
  const EDU_TBL_LIMIAR_ZERO = 0.0005;
  const CONTAS_MDE_IBS = [
-  { cod: 'Reforma · Transição', norm: 'ibs_hist', grupo: 'ibs', curta: 'Transição',       cor: '#10B981', projCampo: 'hist',         descPadrao: 'Fundo de Transição (Aba Projeção · Valores Anuais · 2029+)' },
-  { cod: 'Reforma · IBS Mun.',  norm: 'ibs_mun',  grupo: 'ibs', curta: 'IBS Municipal',   cor: '#2563EB', projCampo: 'ibsMunicipal', descPadrao: 'IBS Municipal (Aba Projeção · Valores Anuais · 2027+)' },
-  { cod: 'Reforma · Cota Est.', norm: 'ibs_est',  grupo: 'ibs', curta: 'IBS cota-parte',  cor: '#0284C7', projCampo: 'cotaEstadual', descPadrao: 'Cota-Parte do IBS Estadual (Aba Projeção · Valores Anuais · 2027+)' },
-  { cod: 'Reforma · Seguro',    norm: 'ibs_pay',  grupo: 'ibs', curta: 'Seguro Receita',  cor: '#D94624', projCampo: 'pay',          descPadrao: 'Seguro Receita (Aba Projeção · Valores Anuais · 2029+)' }
+  { cod: 'Reforma · Transição', norm: 'ibs_hist', grupo: 'ibs', curta: 'Transição',       cor: '#465E7A', projCampo: 'hist',         descPadrao: 'Fundo de Transição (Aba Projeção · Valores Anuais · 2029+)' },
+  { cod: 'Reforma · IBS Mun.',  norm: 'ibs_mun',  grupo: 'ibs', curta: 'IBS Municipal',   cor: '#116358', projCampo: 'ibsMunicipal', descPadrao: 'IBS Municipal (Aba Projeção · Valores Anuais · 2027+)' },
+  { cod: 'Reforma · Cota Est.', norm: 'ibs_est',  grupo: 'ibs', curta: 'IBS cota-parte',  cor: '#3B749B', projCampo: 'cotaEstadual', descPadrao: 'Cota-Parte do IBS Estadual (Aba Projeção · Valores Anuais · 2027+)' },
+  { cod: 'Reforma · Seguro',    norm: 'ibs_pay',  grupo: 'ibs', curta: 'Seguro Receita',  cor: '#942A2A', projCampo: 'pay',          descPadrao: 'Seguro Receita (Aba Projeção · Valores Anuais · 2029+)' }
  ];
  const EDU_RENOMES_CURTA = {
   '17215000': 'ICMS cota-parte',
@@ -1703,7 +1880,7 @@ function criarRecursosLivresEquilibrio(){
   ...CONTAS_MDE_LRF
    .filter(c => c.norm !== '17115110' && c.norm !== '17115120')
    .map(c => EDU_RENOMES_CURTA[c.norm] ? { ...c, curta: EDU_RENOMES_CURTA[c.norm] } : { ...c }),
-  { cod: '1.7.1.1.51.0.0', norm: '17115100', grupo: 'transf', curta: 'FPM', cor: '#D97706', legados: ['17180120', '17180130', '17180140'], descPadrao: 'Cota-Parte do FPM (Cota Mensal + Cotas Extras)' }
+  { cod: '1.7.1.1.51.0.0', norm: '17115100', grupo: 'transf', curta: 'FPM', cor: '#0F2942', legados: ['17180120', '17180130', '17180140'], descPadrao: 'Cota-Parte do FPM (Cota Mensal + Cotas Extras)' }
  ];
  // Ordem fixa de empilhamento (de baixo para cima) no gráfico de Educação (LRF)
  const EDU_ORDEM_EMPILHAMENTO = [
@@ -1729,14 +1906,8 @@ function criarRecursosLivresEquilibrio(){
  const CONTAS_EDU_TODAS = [...CONTAS_EDU_GRAF, ...CONTAS_MDE_IBS].sort(
   (a, b) => (_eduOrdemMap.get(a.norm) ?? 999) - (_eduOrdemMap.get(b.norm) ?? 999)
  );
- const EDU_SIM_PROPRIAS = ['11125000', '11125300', '11130300'];
- const EDU_SIM_TRANSF_PRINC = ['17115100', '17215100', '17215200', '17115200'];
- const EDU_SIM_TRANSF_EXTRAS = ['17115500', '17295300', '17196100'];
- const EDU_SIM_TODAS = [...EDU_SIM_PROPRIAS, ...EDU_SIM_TRANSF_PRINC, ...EDU_SIM_TRANSF_EXTRAS];
- const eduSimOverrides = new Map();
- let eduSimTaxasPadrao = new Map();
 
- // Estado do simulador interativo e da Planilha das receitas de Saúde (LRF / ASPS · LC 141/2012 · CF art. 198)
+ // Gráfico e planilha das receitas de Saúde (LRF / ASPS · LC 141/2012 · CF art. 198)
  const ANO_SAUDE_FIM = 2040;
  const ANO_SAUDE_TBL_INI = 2025;
  const SAUDE_TBL_OCULTAR_ZERADAS = true;
@@ -1776,16 +1947,78 @@ function criarRecursosLivresEquilibrio(){
  const CONTAS_SAUDE_TODAS = [...CONTAS_SAUDE_GRAF, ...CONTAS_MDE_IBS].sort(
   (a, b) => (_saudeOrdemMap.get(a.norm) ?? 999) - (_saudeOrdemMap.get(b.norm) ?? 999)
  );
- const SAUDE_SIM_PROPRIAS = ['11125000', '11125300', '11130300'];
- const SAUDE_SIM_TRANSF_PRINC = ['17115110', '17215100', '17215200', '17115200'];
- const SAUDE_SIM_TRANSF_EXTRAS = ['17115500', '17295300', '17196100'];
- const SAUDE_SIM_TODAS = [...SAUDE_SIM_PROPRIAS, ...SAUDE_SIM_TRANSF_PRINC, ...SAUDE_SIM_TRANSF_EXTRAS];
- const saudeSimOverrides = new Map();
- let saudeSimTaxasPadrao = new Map();
  let ultimoIndEscaladoMap = new Map();
 
  function ehCenarioProjetado(){
   return (model?.cenario?.categoria || 'projetado') !== 'base';
+ }
+
+ // Mesma simulação de calculadora_fpm.html. Cada gráfico seleciona a sua
+ // parcela em R$ mi de dez/2026 antes de aplicar a inflação do painel.
+ function consultarFpm(codigo,coeficiente,taxaNacional){
+  const chave = [codigo,coeficiente,taxaNacional].join('/');
+  if (consultasFpm.has(chave)) return consultasFpm.get(chave);
+  const consulta = (async()=>{
+   const linhas = await window.SupabaseIBS.sbRequest('rpc/rpc_simular_fpm',{
+    method:'POST',headers:{'Content-Type':'application/json'},timeoutMs:25000,
+    body:{p_codigo_ibge:Number(codigo),p_receita_base_fpm:BASE_ORDINARIA_FPM_2026,
+     p_crescimento_real:taxaNacional,p_ipca:0,p_modo_valor:'real',
+     p_ano_base:2026,p_incluir_adicionais:true,p_modo_coeficiente:coeficiente}
+   });
+   const total=new Map(), ordinario=new Map(), fundeb=new Map();
+   for (const r of linhas){
+    const ano=Number(r.ano);
+    // O quadro de taxas também consulta o ponto de 2050, se disponível.
+    if (!Number.isInteger(ano) || ano<2026 || (ano>ANO_EMP_FIM && ano!==2050)) continue;
+    const campos=[r.fpm_bruto_total,r.fpm_bruto_ordinario,r.fpm_bruto_adicionais,r.retencao_fundeb];
+    const [bruto,mensal,extras,retido]=campos.map(Number);
+    // As parcelas e o total são arredondados separadamente pela RPC.
+    if (Number(r.codigo_ibge)!==Number(codigo) || r.modo_valor!=='real' || total.has(ano) ||
+        campos.some(v=>v==null || String(v).trim()==='' || !Number.isFinite(Number(v)) || Number(v)<0) ||
+        Math.abs(bruto-mensal-extras)>0.011 || retido>mensal){
+     if (ano>ANO_EMP_FIM) continue;
+     throw new Error('FPM inconsistente em '+ano);
+    }
+    total.set(ano,bruto/1e6);
+    ordinario.set(ano,mensal/1e6);
+    fundeb.set(ano,retido/1e6);
+   }
+   for (let ano=2026;ano<=ANO_EMP_FIM;ano++){
+    if (!total.has(ano)) throw new Error('FPM ausente em '+ano);
+   }
+   return {total,ordinario,fundeb,coeficiente,taxaNacional};
+  })();
+  // Compartilhar inclusive a consulta em andamento. Falhas admitem nova tentativa.
+  consultasFpm.set(chave,consulta);
+  if (consultasFpm.size>32) consultasFpm.delete(consultasFpm.keys().next().value);
+  consulta.catch(()=>{ if (consultasFpm.get(chave)===consulta) consultasFpm.delete(chave); });
+  return consulta;
+ }
+
+ async function carregarCenariosFpm(codigo){
+  const projetado=ehCenarioProjetado();
+  const coeficiente=!projetado || model.cenario?.modoPop==='fixa' ? 'fixo' : 'dinamico';
+  const taxa=projetado ? TAXA_NACIONAL_FPM : 0;
+  const editada=projetado && simCodigoMun===codigo ? simOverrides.get(NORM_FPM) : null;
+  try {
+   const padrao=await consultarFpm(codigo,coeficiente,taxa);
+   if (editada==null || editada===taxa) return {padrao,ativa:padrao};
+   try {
+    return {padrao,ativa:await consultarFpm(codigo,coeficiente,editada)};
+   } catch {
+    return {padrao,ativa:padrao,aviso:AVISO_EDICAO_FPM};
+   }
+  } catch (erro){
+   const motivo=/^FPM (ausente|inconsistente) em \d{4}$/.test(erro?.message) ? erro.message : 'Projeção do FPM indisponível no Supabase';
+   return {padrao:null,ativa:null,aviso:motivo+'. Para 2026 a 2040, o painel usa a estimativa local baseada no histórico.'};
+  }
+ }
+
+ function avisarFpm(texto=''){
+  for (const id of ['fpRlFpmAviso','fpRlEduFpmAviso','fpRlSaudeFpmAviso','hfPremFpmAviso']){
+   const aviso=el(id);
+   if (aviso){ aviso.textContent=texto; aviso.hidden=!texto; }
+  }
  }
 
  function sincronizarGrupoSeg(containerId, dataAttr, valorAtivo){
@@ -1798,12 +2031,13 @@ function criarRecursosLivresEquilibrio(){
   });
  }
 
- // Premissas de inflação do Cenário Projetado (Focus 2026–2029 + premissa #param-ipca para 2030+)
+ // A série anual do painel pode ser personalizada a partir de 2030.
  function obterCenarioInflacaoProjetada(){
+  if(model?.cenario?.categoria==='base')return {...model.cenario,ipca:0};
   const campoVal = typeof numeroDoCampo === 'function' ? numeroDoCampo(el('param-ipca')) : NaN;
-  const ipcaLongo = Number.isFinite(campoVal) ? campoVal : (ipcaPadrao?.[2030]?.taxa ?? 4);
+  const ipcaLongo = Number.isFinite(campoVal) ? campoVal : ipcaPadrao[2030]?.taxa;
   const campoNac = typeof numeroDoCampo === 'function' ? numeroDoCampo(el('param-receitaNacional')) : NaN;
-  const recNac = Number.isFinite(campoNac) ? campoNac : (Number.isFinite(model?.cenario?.receitaNacional) && model.cenario.categoria !== 'base' ? model.cenario.receitaNacional : 2.5);
+  const recNac = Number.isFinite(campoNac) ? campoNac : (Number.isFinite(model?.cenario?.receitaNacional) && model.cenario.categoria !== 'base' ? model.cenario.receitaNacional : 3);
   const modoCresc = typeof modoCrescimentoNacionalAtivo === 'function' ? modoCrescimentoNacionalAtivo() : (model?.cenario?.modoCrescimento || 'demografico');
   return { ...(model?.cenario || {}), categoria: 'projetado', ipca: ipcaLongo, receitaNacional: recNac, modoCrescimento: modoCresc };
  }
@@ -1838,7 +2072,38 @@ function criarRecursosLivresEquilibrio(){
   return dimPromise;
  }
 
- function agregarLinhasPorAno(entradas, descPorNorm){
+ // Ajustar apenas a combinação original, antes das somas de recursos livres,
+ // Educação e Saúde. A fonte bruta, a retenção e o total por fonte da MSC
+ // ficam intactos. Os mapas abaixo são privados desta leitura.
+ function abrirTributosNavegantes(codigo, porAno){
+  const ref = window.HFTributosNavegantes2022;
+  if (!ref || Number(codigo)!==ref.codigo) return;
+  const b = porAno.get(ref.ano);
+  if (!b) return;
+  const bruto = Math.round(b.brutaPorNorm.get(NORM_IPTU)?.val * 1e8);
+  const deducao = Math.round(b.outraDedPorNorm.get(NORM_IPTU)?.val * 1e8);
+  // O fato em centavos tem um centavo a mais que o total da DCA I-C.
+  if ((bruto!==ref.bruto && bruto!==ref.bruto+1) || deducao!==ref.deducao) return;
+  // Uma retificação parcial ou uma abertura já fornecida não pode ser somada
+  // uma segunda vez. Verificar também subcontas e códigos do ementário antigo.
+  for (const mapa of [b.mdePorNorm, b.mdeDedPorNorm]){
+   for (const [norm, item] of mapa){
+    if (item.val!==0 && /^(111253|111451|111801[14]|111802[34])/.test(norm)) return;
+   }
+  }
+  for (const conta of ref.contas){
+   const brutoMi = {prio:2, val:conta.bruto/1e8};
+   const deducaoMi = {prio:2, val:conta.deducao/1e8};
+   b.brutaPorNorm.set(conta.norm, brutoMi);
+   b.outraDedPorNorm.set(conta.norm, deducaoMi);
+   // Na base de impostos, o ISSQN é a subconta de ISS sem o adicional FCP.
+   const mde = conta.norm===NORM_ISS ? '11145110' : conta.norm;
+   b.mdePorNorm.set(mde, brutoMi);
+   b.mdeDedPorNorm.set(mde, deducaoMi);
+  }
+ }
+
+ function agregarLinhasPorAno(entradas, descPorNorm, codigo){
   const porAno = new Map();
   const garantirAno = ano => {
    if (!porAno.has(ano)){
@@ -1849,7 +2114,9 @@ function criarRecursosLivresEquilibrio(){
      rendDepPorNorm: new Map(),
      rendDepDedPorNorm: new Map(),
      fundebPorNorm: new Map(),
+     retencoesExtras: new Map(),
      fundebRecPorNorm: new Map(),
+     aportesRpps: new Map(),
      outraDedPorNorm: new Map(),
      rcBruta: { prio: 0, val: 0 },
      rcFundeb: 0,
@@ -1902,22 +2169,81 @@ function criarRecursosLivresEquilibrio(){
     acumularNorm(bucket.rendDepDedPorNorm, norm, e.prio, Math.abs(valMi));
    }
 
-   // Captura Transferências do FUNDEB recebidas (1.7.5.1.50.0.0 + Complementação União 1.7.1.5.50/51/52)
-   if (e.cat === 'BRUTA' && norm && (norm.startsWith('1751') || norm.startsWith('17155') || norm.startsWith('1758011'))){
-    acumularNorm(bucket.fundebRecPorNorm, norm, e.prio, valMi);
+   // DCA I-C, receitas brutas realizadas. A conta 1 e a conta 7 têm
+   // perímetros diferentes. Nenhuma delas identifica a fonte do empenho.
+   if (e.cat==='BRUTA' && e.prio===2 && (e.colunaId==null || e.colunaId===6) &&
+       (ano<2022 ? /^[17]9900100$/ : /^[17]9990100$/).test(norm) && String(e.valorReais??'').trim()) {
+    const centavos=Math.round(Number(e.valorReais)*100);
+    if (Number.isSafeInteger(centavos)) acumularNorm(bucket.aportesRpps,norm,e.prio,centavos);
+   }
+
+   // Repasses da DCA em centavos. Só as contas próprias do Fundeb em
+   // cada ementário, sem as demais transferências de 1.7.5 ou 1.7.1.8.
+   if (e.cat === 'BRUTA' && /^\d{4,8}$/.test(norm) && String(e.valorReais ?? '').trim()){
+    const codigo = String(norm).padEnd(8, '0');
+    if (/^(175801\d{2}|171809\d{2}|17510000|175150\d{2}|17150000|17155[0-2]\d{2})$/.test(codigo) ||
+        (ano >= 2025 && /^171553\d{2}$/.test(codigo))){
+     acumularNorm(bucket.fundebRecPorNorm, codigo, e.prio, Math.round(Number(e.valorReais) * 100));
+    }
    }
 
    const canonLegado = LEGADO_PARA_CANONICO.get(norm) || null;
-   if (e.cat === 'BRUTA' && (SET_BRUTAS.has(norm) || (canonLegado && SET_BRUTAS.has(canonLegado)))){
+   // Transferências da base do Fundeb. O ementário atual separa as
+   // receitas no 6º dígito e o antigo no 7º (inclusive FPM e ITR).
+   const transferenciaFundeb = norm.length === 8 && (
+    SET_FUNDEB.has(norm.slice(0,6)+'00') ||
+    SET_FUNDEB.has(LEGADO_PARA_CANONICO.get(norm.slice(0,7)+'0'))
+   );
+   if (e.cat==='FUNDEB' && (norm==='17196100' || norm==='17196101')){
+    acumularNorm(bucket.retencoesExtras, norm, e.prio, Math.abs(valMi));
+   }
+   if (e.cat === 'BRUTA' && (transferenciaFundeb || SET_BRUTAS.has(norm) || (canonLegado && SET_BRUTAS.has(canonLegado)))){
     acumularNorm(bucket.brutaPorNorm, norm, e.prio, valMi);
-   } else if (e.cat === 'FUNDEB' && (SET_FUNDEB.has(norm) || (canonLegado && SET_FUNDEB.has(canonLegado)))){
+   } else if (e.cat === 'FUNDEB' && transferenciaFundeb){
     acumularNorm(bucket.fundebPorNorm, norm, e.prio, Math.abs(valMi));
    } else if (e.cat === 'OUTRA_DED' && (SET_OUTRAS_DED.has(norm) || (canonLegado && SET_OUTRAS_DED.has(canonLegado)))){
     acumularNorm(bucket.outraDedPorNorm, norm, e.prio, Math.abs(valMi));
    }
   }
 
+  abrirTributosNavegantes(codigo, porAno);
+
+  // Uma conta sintética substitui suas filhas, mesmo quando informa zero.
+  // Se faltar, cada ramo inferior contribui pelo primeiro total disponível.
+  const lerRamoDca = (mapa, prefixo) => {
+   const total = mapa.get(prefixo.padEnd(8, '0'));
+   if (total) return total.val;
+   let soma = null;
+   for (const [codigo, item] of mapa){
+    if (!codigo.startsWith(prefixo)) continue;
+    if (!codigo.endsWith('00') && mapa.has(codigo.slice(0, 6) + '00')) continue;
+    if (!codigo.endsWith('0') && mapa.has(codigo.slice(0, 7) + '0')) continue;
+    soma = (soma ?? 0) + item.val;
+   }
+   return soma;
+  };
+
+  const lerRepasseFundeb = (mapa, ano) => {
+   const ramo = prefixo => lerRamoDca(mapa, prefixo);
+   // Os códigos antigos e atuais podem coexistir para o mesmo repasse.
+   const componente = (antigo, atual) => ano < 2022
+    ? ramo(antigo) ?? ramo(atual) : ramo(atual) ?? ramo(antigo);
+   const estadual = componente('175801','1751');
+   const uniao = componente('171809','1715');
+   if (estadual === null && uniao === null) return null;
+   const centavos = (estadual ?? 0) + (uniao ?? 0);
+   return Number.isSafeInteger(centavos) && centavos >= 0 ? centavos / 1e8 : null;
+  };
+
   const lerValorCanonico = (mapaPorNorm, canonNorm) => {
+   if (SET_FUNDEB.has(canonNorm)){
+    // Bruto e retenção têm hierarquias independentes. O FPM pode ter
+    // o bruto total na conta-pai e a retenção só na cota mensal.
+    const atual = lerRamoDca(mapaPorNorm, canonNorm.slice(0,6));
+    if (atual !== null) return atual;
+    return EQUIV_LEGADO_2019_2021[canonNorm].reduce((soma, leg) =>
+     soma + (lerRamoDca(mapaPorNorm, leg.slice(0,7)) ?? 0), 0);
+   }
    if (mapaPorNorm.has(canonNorm)) return mapaPorNorm.get(canonNorm).val;
    const legados = EQUIV_LEGADO_2019_2021[canonNorm];
    if (!legados) return 0;
@@ -2062,51 +2388,47 @@ function criarRecursosLivresEquilibrio(){
    const rdDed = lerRendDepMapa(b.rendDepDedPorNorm);
    const rendDepositos = rdBruta.achou ? Math.max(0, rdBruta.val - (rdDed.achou ? rdDed.val : 0)) : null;
 
-   // Total do FUNDEB recebido (1.7.5.1.50.0.0 + Complementação União 1.7.1.5.50/51/52)
-   let fbRecEst = 0;
-   if (b.fundebRecPorNorm.has('17515000')){
-    fbRecEst = b.fundebRecPorNorm.get('17515000').val;
-   } else {
-    let somaF = 0;
-    for (const [k, obj] of b.fundebRecPorNorm.entries()){
-     if (k.startsWith('175150') && k !== '17515000') somaF += obj.val;
-    }
-    if (somaF > 0) fbRecEst = somaF;
-    else if (b.fundebRecPorNorm.has('17510000')) fbRecEst = b.fundebRecPorNorm.get('17510000').val;
-    else if (b.fundebRecPorNorm.has('17580110')) fbRecEst = b.fundebRecPorNorm.get('17580110').val;
-   }
-   let fbRecUniao = 0;
-   for (const pref of ['171550', '171551', '171552']){
-    const sint = pref + '00';
-    if (b.fundebRecPorNorm.has(sint)) fbRecUniao += b.fundebRecPorNorm.get(sint).val;
-    else {
-     for (const [k, obj] of b.fundebRecPorNorm.entries()){
-      if (k.startsWith(pref) && k !== sint) fbRecUniao += obj.val;
-     }
-    }
-   }
-   const fundebRecebidoNom = Math.max(0, fbRecEst + fbRecUniao);
+   const fundebRecebidoNom = lerRepasseFundeb(b.fundebRecPorNorm, ano);
 
+   // O pai do FPM inclui as cotas extras. Para a barra, guardar a cota
+   // mensal bruta antes das deduções específicas de Educação e Saúde.
+   const fpmMensalBruto = mdeBrutaAchou['17115110'] ? mdeBruta['17115110'] :
+    mdeBrutaAchou['17115120'] ? detalheBruta[NORM_FPM]-mdeBruta['17115120'] : null;
+   // A retenção da mensal não se soma à do total. Há declarações em que
+   // a rubrica mensal contém o FPM inteiro, inclusive as cotas adicionais.
+   const retencaoMensal = lerMdeMapa(b.fundebPorNorm,{norm:'17115110'});
+   const fpmRetidoMensal = retencaoMensal.achou ? retencaoMensal.val : null;
    const receitaBruta = propriasBrutas + transfBrutas;
+   // O detalhamento das 13 receitas livres não cobre toda a retenção.
+   // A conta sintética e sua filha representam a mesma dedução.
+   const extra = b.retencoesExtras.get('17196100')?.val ?? b.retencoesExtras.get('17196101')?.val ?? 0;
+   const retencaoFundebNom = b.rcFundeb>0 ? b.rcFundeb : (totalFundeb+extra || null);
    const totalDeducoes = totalFundeb + totalOutraDed;
    const pilha1Livre = receitaBruta - totalDeducoes;
    const rcLiquida = b.rcBruta.val > 0 ? Math.max(0, b.rcBruta.val - b.rcFundeb - b.rcOutraDed.val) : null;
 
-   if (receitaBruta > 0 || totalFundeb > 0 || totalOutraDed > 0 || mdeTotal > 0 || saudeTotal > 0 || (rendDepositos != null && rendDepositos > 0)){
+   if (receitaBruta > 0 || totalFundeb > 0 || totalOutraDed > 0 || mdeTotal > 0 || saudeTotal > 0 || fundebRecebidoNom !== null || (rendDepositos != null && rendDepositos > 0)){
     serieNominal.push({
      ano,
      propriasBrutas,
      transfBrutas,
      receitaBruta,
      outrasDeducoes: totalOutraDed,
-     pilha2Fundeb: totalFundeb,
+     pilha2Fundeb: fundebRecebidoNom,
+     pilha2FundebDca: totalFundeb, // Base histórica do simulador, antes de qualquer ajuste da MSC
+     retencaoLivre: totalFundeb,
+     retencaoFundebNom,
      fundebRecebidoNom,
+     aporteRppsCent:b.aportesRpps.get(ano<2022?'79900100':'79990100')?.val ?? null,
+     aporteRppsOrcCent:b.aportesRpps.get(ano<2022?'19900100':'19990100')?.val ?? null,
      totalDeducoes,
      pilha1Livre,
      rcNom: rcLiquida,
      rcBrutaNom: b.rcBruta.val > 0 ? b.rcBruta.val : null,
      rendDepositosNom: rendDepositos,
      rendDepositosOrigem: rdBruta.origem,
+     fpmMensalBruto,
+     fpmRetidoMensal,
      detalheBruta,
      detalheFundeb,
      detalheOutraDed,
@@ -2126,107 +2448,511 @@ function criarRecursosLivresEquilibrio(){
   return { serieNominal, descPorNorm };
  }
 
+ // Uma leitura por município para a série, o comparativo e o Sankey. Sem a lista de fontes individuais.
+ const consultasMsc = new Map();
+ // O gráfico de destinação tem escopo próprio. Outros indicadores mantêm
+ // a série de retenções e a consulta do Fundeb completo do diagrama.
+ let recorte540Atual=null, ultimaSerieImpactoFundeb=[], ultimaSerieImpactoPadrao=[];
+ const consultasRecorte540 = new Map();
+
+ function consultarRecorte540(codigo){
+  const cod=Number(codigo);
+  const sessao=window.SupabaseIBS?.getSession?.();
+  if (!sessao?.access_token) {
+   consultasRecorte540.clear();
+   return Promise.reject(Object.assign(Error('Sessão necessária para a série por fonte.'),{code:'SESSAO_540'}));
+  }
+  const usuario=sessao.user?.id, anterior=consultasRecorte540.get(cod);
+  if (anterior && anterior.usuario===usuario) return anterior.pedido;
+  const campos='cod_ibge,ano,mes_referencia,tipo_matriz,rec_bruta_540,rec_ded_540,rec_liq_540,rec_liq_500,'+
+   'emp_g31,emp_g33,emp_g44,emp_outros,emp_total_540,livre_historico,fundo_historico,fontes_540,'+
+   'linhas_540,saldo_sem_nd_540,emp_livres_hist,saldo_sem_nd_hist,conflito_540,fontes_receita_hist,fontes_empenho_hist';
+  const pedido=consultarSupabase('msc_recursos_540_sc',campos,
+   'cod_ibge=eq.'+cod+'&ano=gte.2019&ano=lte.2026&order=ano.asc')
+   .then(linhas=>{
+    if (!Array.isArray(linhas)) throw Error('Série por fonte inválida');
+    if (linhas.length<8 && consultasRecorte540.get(cod)?.pedido===pedido) consultasRecorte540.delete(cod);
+    return linhas;
+   }).catch(err=>{
+    if (consultasRecorte540.get(cod)?.pedido===pedido) consultasRecorte540.delete(cod);
+    throw err;
+   });
+  consultasRecorte540.set(cod,{usuario,pedido});
+  return pedido;
+ }
+
+ async function carregarRecorte540(codigo){
+  const cod=Number(codigo);
+  if (!/^42[0-9]{5}$/.test(String(cod))) return null;
+  const [fonte,hist]=await Promise.allSettled([
+   consultarRecorte540(cod),carregarHistoricoMsc(cod),
+   window.HFRecursos540 || window.hfGarantirModulo?.('msc_sc_apoio')
+  ]);
+  if (!window.HFRecursos540) return {codigo:cod,erroModulo:true,erroFundeb:true};
+  const dados=window.HFRecursos540.preparar({codigo:cod,linhas:fonte.value,historico:hist.value});
+  const erroFundeb=fonte.reason?.code==='SESSAO_540' ? 'sessao' : fonte.status==='rejected';
+  return {...dados,erroFundeb};
+ }
+
+ // O diagrama mostra o mesmo corte municipal da barra, antes da projeção.
+ const consultasLivresCorte540 = new Map();
+ function carregarLivresCorte540(codigo) {
+  const cod=Number(codigo);
+  if (!/^42[0-9]{5}$/.test(String(cod))) return Promise.resolve(null);
+  if (consultasLivresCorte540.has(cod)) return consultasLivresCorte540.get(cod);
+  const pedido=(async()=>{
+   const campos='cod_ibge,ano,mes_referencia,tipo_matriz,emp_500_total,emp_educacao_livre,emp_saude_livre,'+
+    'emp_previdencia_livre,emp_outras_atividades_livre,emp_g31,emp_g33,emp_g44,emp_outros,qtd_sem_nd,saldo_sem_nd';
+   const [linhas]=await Promise.all([
+    consultarSupabase('msc_despesa_livre_sc_serie',campos,'cod_ibge=eq.'+cod+'&ano=eq.2026'),
+    window.HFDespesasLivres || window.hfGarantirModulo?.('despesas_livres'),
+    Array.isArray(window.HFPrevidenciaControles) || window.hfGarantirModulo?.('msc_sc_apoio').catch(()=>null)
+   ]);
+   const validas=linhas.filter(r=>Number(r.cod_ibge)===cod && Number(r.ano)===2026);
+   if (validas.length!==1) return null;
+   const item=window.HFPrevidenciaMSC?.normalizar(validas[0],false,true);
+   return item && !item.revisar && item.total>0 ? item : null;
+  })().catch(err=>{
+   if (consultasLivresCorte540.get(cod)===pedido) consultasLivresCorte540.delete(cod);
+   throw err;
+  });
+  consultasLivresCorte540.set(cod,pedido);
+  return pedido;
+ }
+
+ // A composição preserva a DCA original e o quadro de retenções do Fundeb.
+ function receitaParaBarra(linha,historico,chave){
+  const grupo=FUNDEB_KEY_POR_NORM[chave];
+  const aliq=typeof aliquotaFundeb==='number' ? aliquotaFundeb : 0.20;
+  if (linha.projetado){
+   // O motor já aplicou as deduções. Reutilizar o líquido sem descontar de novo.
+   const liquida=linha.liquidasPorConta?.[chave];
+   const deducao=grupo && linha.fundebDetalhe?.[grupo];
+   if (!Number.isFinite(deducao) || !(aliq>0)) return {liquida};
+   const mensal=chave===NORM_FPM ? linha.fpmMensalBruto : null;
+   return {liquida,memoriaFundeb:{bruta:liquida+deducao,base:mensal ?? deducao/aliq,deducao,estimada:chave===NORM_FPM && mensal==null}};
+  }
+  const bruta=historico?.detalheBruta?.[chave];
+  if (!Number.isFinite(bruta)) return {};
+  if (!grupo) return {liquida:bruta-(historico.detalheOutraDed?.[chave] ?? 0)};
+  const mensal=historico.fpmMensalBruto;
+  if (chave===NORM_FPM && (historico.ano===2024 || historico.ano===2025) && bruta>0 && aliq>0){
+   const retida=historico.fpmRetidoMensal ?? historico.detalheFundeb?.[NORM_FPM];
+   // Com abertura, conferir a alíquota a duas casas percentuais e preservar
+   // os centavos efetivamente retidos nos repasses. Sem abertura, a retenção
+   // da mensal identifica a base mesmo quando as extras estão agregadas.
+   const confere=mensal>0 && mensal<=bruta && Math.round(retida/mensal*1e4)===Math.round(aliq*1e4);
+   const agrupado=mensal==null || (mensal===bruta && historico.fpmRetidoMensal!=null);
+   if (retida>0 && (confere || (agrupado && retida<=bruta*aliq))){
+    const base=confere ? mensal : retida/aliq;
+    return {liquida:bruta-retida,memoriaFundeb:{bruta,base,deducao:retida,estimada:false}};
+   }
+  }
+  const estimada=chave===NORM_FPM && !(Number.isFinite(mensal) && mensal>=0 && mensal<=bruta);
+  const base=chave===NORM_FPM ? (estimada ? bruta*22.5/25.5 : mensal) : bruta;
+  const deducao=base*aliq;
+  return {liquida:bruta-deducao,memoriaFundeb:{bruta,base,deducao,estimada}};
+ }
+
+ // A DCA detalha as naturezas, a MSC delimita as fontes 500 a 504.
+ // Conciliar em centavos sem redistribuir a diferença pelas contas.
+ function distribuirReceitasLivres(linha,historico){
+  const total=linha.pilha1Livre;
+  if (!Number.isFinite(total) || total<0) return [];
+  const alvo=Math.round(total*1e8);
+  const parcelas=[];
+  let soma=0, somaExata=0;
+  for (const conta of CONTAS_EVO){
+   const chave=conta.norm;
+   const {liquida,memoriaFundeb}=receitaParaBarra(linha,historico,chave);
+   if (!Number.isFinite(liquida)) continue;
+   const centavos=Math.round(liquida*1e8);
+   somaExata+=liquida;
+   if (!centavos) continue;
+   soma+=centavos;
+   parcelas.push({chave,nome:conta.curta,cor:conta.cor,valor:centavos/1e8,memoriaFundeb});
+  }
+  if (!parcelas.length) return alvo ? [{chave:'sem_detalhe',nome:'Livres sem detalhamento',cor:'#8494A2',valor:alvo/1e8}] : [];
+  const diferenca=alvo-soma;
+  if (diferenca){
+   const acerto=Math.round(somaExata*1e8)===alvo
+    ? {chave:'arredondamento',nome:'Arredondamento',cor:'#8494A2'}
+    : diferenca>0 ? {chave:'outras_livres',nome:'Outras Receitas Livres',cor:'#70839A'}
+    : {chave:'ajuste_livres',nome:'Ajuste de conciliação',cor:'#B4532B'};
+   parcelas.push({...acerto,valor:diferenca/1e8});
+  }
+  return parcelas;
+ }
+
+ // Somar os líquidos já conciliados em centavos. O ajuste negativo permanece
+ // separado, mesmo nos anos em que há receita agropecuária ou de melhoria.
+ function agruparReceitasLivres(parcelas){
+  const porConta=new Map(parcelas.map(p=>[p.chave,p]));
+  const faixas=[];
+  for (const {chave,nome,cor,origens} of faixasReceitasLivres){
+   if (origens){
+    const centavos=origens.reduce((s,k)=>s+Math.round((porConta.get(k)?.valor ?? 0)*1e8),0);
+    if (centavos) faixas.push({chave,nome,cor,valor:centavos/1e8});
+   } else {
+    const p=porConta.get(chave);
+    if (p) faixas.push({chave,nome:nome ?? p.nome,cor:cor ?? p.cor,valor:p.valor});
+   }
+  }
+  return faixas;
+ }
+
+ function aplicarRecorte540(serie,modoValor){
+  const dados=recorte540Atual;
+  if (!dados?.porAno || dados.codigo!==Number(municipio.codigo) || !window.HFRecursos540) return [];
+  const cenReal={...obterCenarioInflacaoProjetada(),modo:'real'};
+  const recorte=window.HFRecursos540.aplicar({dados,serie,historico:[...ultimaSerie,...ultimosAnosSemDca],
+   fator:ano=>modoValor==='real' ? fatorMonetario(ano,cenReal) : 1});
+  const dca=new Map(ultimaSerie.map(r=>[r.ano,r]));
+  for (const r of recorte) r.parcelasLivres=agruparReceitasLivres(distribuirReceitasLivres(r,dca.get(r.ano)));
+  return recorte;
+ }
+
+ // As tabelas estaduais preexistentes são uma fonte de dados, sem regras
+ // próprias de projeção. O contrato nacional usa os mesmos campos e unidades.
+ function fontesMSC(codigo) {
+  if (!/^[1-9][0-9]{6}$/.test(String(codigo))) return null;
+  if (String(codigo).startsWith('42')) return {
+   historico:'msc_despesa_recursos_livres_sc',serie:'msc_despesa_livre_sc_serie',
+   fundeb:'msc_fundeb_sc_serie',ritmo:window.HF_RITMO_MSC_SC===true ? 'msc_ritmo_livre_sc' : null
+  };
+  if (window.HF_MSC_NACIONAL!==true) return null;
+  return {historico:'msc_livres_historico',serie:'msc_livres_serie',fundeb:'msc_fundeb_serie',ritmo:'msc_ritmo_livre'};
+ }
+ function carregarHistoricoMsc(codigo){
+  const cod = Number(codigo);
+  const fonte=fontesMSC(cod);
+  if (!fonte) return Promise.resolve([]);
+  if (consultasMsc.has(cod)) return consultasMsc.get(cod);
+  const campos = 'cod_ibge,ano,mes_referencia,tipo_matriz,emp_500_total,emp_educacao_livre,emp_saude_livre,emp_previdencia_livre,emp_outras_atividades_livre,emp_livre_ordinario,emp_livre_asps,emp_livre_mde,rec_liq_500,rec_bruta_500,outras_deducoes_500,rec_total_recursos_livres,deducao_fundeb_500,superavit_emp_500,detalhe_gnd_json';
+  const filtro='cod_ibge=eq.'+cod+'&ano=gte.2023&ano=lte.2025&order=ano.asc';
+  // A tabela de SC inclui a despesa paga por fonte e CO. Os resumos
+  // nacionais continuam válidos mesmo sem essa coluna adicional.
+  const ler=colunas=>consultarSupabase(fonte.historico,colunas,filtro);
+  const historico=fonte.historico==='msc_despesa_recursos_livres_sc'
+   ? ler(campos+',detalhe_fontes_json').catch(()=>ler(campos)) : ler(campos);
+  const pedido = Promise.all([historico,
+   (window.HFComplementosMSC && Array.isArray(window.HFPrevidenciaControles)) || window.hfGarantirModulo?.('msc_sc_apoio').catch(()=>null),
+   window.HFDespesasLivres || window.hfGarantirModulo?.('despesas_livres').catch(()=>null)])
+   .then(([rows]) => {
+    if (!Array.isArray(rows) || !rows.length){
+     consultasMsc.delete(cod);
+     return [];
+    }
+    const itens=rows.filter(r=>Number(r?.cod_ibge)===cod);
+    const anos=itens.map(r=>Number(r.ano));
+    return itens.filter((r,i)=>anos.indexOf(anos[i])===anos.lastIndexOf(anos[i]));
+   })
+   .catch(err => {consultasMsc.delete(cod); throw err;});
+  consultasMsc.set(cod,pedido);
+  return pedido;
+ }
+
+ // Sessão autenticada. Nenhuma chave privilegiada ou resposta da fila vai ao navegador.
+ const consultasFundeb = new Map();
+ function normalizarFundebMSC(rows,cod){
+  if (!Array.isArray(rows)) throw Error('Resposta inválida do Fundeb');
+  const serie = {};
+  for (const r of rows){
+   if (Number(r?.cod_ibge)!==cod) continue;
+   const ano = Number(r.ano), mes = Number(r.mes_referencia);
+   if (!Number.isInteger(ano) || ano<2019 || ano>2026) continue;
+   const valores = [r.emp_g31,r.emp_g33,r.emp_g44,r.emp_outros];
+   const valido = !serie[ano] && Number.isInteger(mes) && mes>=1 && mes<=12 &&
+    (ano===2026 || mes===12) && ['MSCE','MSCC'].includes(r.tipo_matriz) &&
+    (mes===12 || r.tipo_matriz==='MSCC') &&
+    valores.every(v => (typeof v==='number' || (typeof v==='string' && v.trim()!=='')) &&
+     Number.isFinite(Number(v)) && Number(v)>=0) && valores.some(v=>Number(v)>0);
+   // Tratar anomalias por ano, sem esconder os anos válidos do mesmo município.
+   serie[ano] = valido ? {cod_ibge:cod,ano,mes,matriz:r.tipo_matriz,gnd:valores.map(v=>Number(v)/1e6)}
+    : {ano,mes,gnd:null,revisar:true};
+  }
+  return serie;
+ }
+
+ function carregarFundebMSC(codigo){
+  const cod = Number(codigo);
+  const fonte=fontesMSC(cod);
+  if (!fonte) return Promise.resolve({});
+  // A ponte renova a sessão, se necessário. Nunca tentar a consulta privada com o perfil anônimo.
+  const sessao = window.SupabaseIBS?.getSession?.();
+  if (!sessao?.access_token) {
+   consultasFundeb.clear();
+   return Promise.reject(Object.assign(Error('Entre no painel com sua conta do Supabase.'),{code:'SESSAO_FUNDEB'}));
+  }
+  const usuario = sessao.user?.id;
+  const anterior = consultasFundeb.get(cod);
+  if (anterior && anterior.usuario===usuario) return anterior.pedido;
+  const campos = 'cod_ibge,ano,mes_referencia,tipo_matriz,emp_g31,emp_g33,emp_g44,emp_outros';
+  const pedido = consultarSupabase(fonte.fundeb,campos,
+   'cod_ibge=eq.'+cod+'&ano=gte.2019&ano=lte.2026&order=ano.asc')
+   .then(rows=>normalizarFundebMSC(rows,cod))
+   .catch(err=>{
+    if (consultasFundeb.get(cod)?.pedido===pedido) consultasFundeb.delete(cod);
+    throw err;
+   });
+  consultasFundeb.set(cod,{usuario,pedido});
+  return pedido;
+ }
+
+ // Habilitar somente depois da instalação e da conferência da série mensal.
+ const consultasRitmo = new Map();
+ function carregarRitmoMSC(codigo,forcar=false) {
+  const cod = Number(codigo);
+  const fonte=fontesMSC(cod);
+  if (!fonte?.ritmo) return Promise.resolve([]);
+  const sessao = window.SupabaseIBS?.getSession?.();
+  if (!sessao?.access_token) {
+   consultasRitmo.clear();
+   return Promise.resolve([]);
+  }
+  const usuario=sessao.user?.id,anterior=consultasRitmo.get(cod);
+  if (!forcar && anterior && anterior.usuario===usuario) return anterior.pedido;
+  const pedido = consultarSupabase(fonte.ritmo,'cod_ibge,ano,mes_referencia,receita,despesa,pessoal',
+   'cod_ibge=eq.'+cod+'&ano=in.(2025,2026)&order=ano.asc,mes_referencia.asc')
+   .then(rows=>{
+    if (!Array.isArray(rows)) throw Error('Série mensal inválida');
+    return rows.filter(r=>Number(r?.cod_ibge)===cod);
+   }).catch(err=>{
+    if (consultasRitmo.get(cod)?.pedido===pedido) consultasRitmo.delete(cod);
+    throw err;
+   });
+  consultasRitmo.set(cod,{usuario,pedido});
+  return pedido;
+ }
+
+ // A função 09 é liquidada e abrange todas as fontes. Serve apenas de
+ // referência para interpretar zeros da MSC, nunca para compor a barra.
+ const consultasPrev09 = new Map();
+ function carregarFuncao09(codigo,forcar=false) {
+  const cod=Number(codigo);
+  if (!forcar && consultasPrev09.has(cod)) return consultasPrev09.get(cod);
+  const pedido=consultarSupabase('evolucao_despesa_mun','codigo_ibge,payload_json','codigo_ibge=eq.'+cod)
+   .then(rows=>{
+    const validas=rows.filter(r=>Number(r.codigo_ibge)===cod);
+    if(validas.length!==1) return null;
+    let p=validas[0].payload_json;
+    if(typeof p==='string') p=JSON.parse(p);
+    const unid=String(p?.unidade || '').trim().toLowerCase();
+    const fator=['reais','brl','r$'].includes(unid)?1:['milhoes','milhões','mi'].includes(unid)?1e6:null;
+    const valores=p?.funcoes?.previdencia_09;
+    if(!fator || !Array.isArray(p?.anos) || !Array.isArray(valores) || valores.length!==p.anos.length) return null;
+    const anos = p.anos.map(Number);
+    if(new Set(anos).size!==anos.length) return null;
+    const serie=new Map();
+    anos.forEach((ano,i)=>{
+     const v=valores[i];
+     if(ano>=2019 && ano<=2025 && (typeof v==='number' || (typeof v==='string' && v.trim())) &&
+       Number.isSafeInteger(Math.round(Number(v)*fator*100)) && Number(v)>=0) serie.set(ano,Number(v)*fator);
+    });
+    return serie;
+   }).catch(err=>{
+    if(consultasPrev09.get(cod)===pedido) consultasPrev09.delete(cod);
+    throw err;
+   });
+  consultasPrev09.set(cod,pedido);
+  return pedido;
+ }
+
+ let versaoDespesas = 0;
+ async function atualizarDespesasMunicipais(receitas,modoValor,emEspera=false,recorte=null){
+  const host = el('fpRlDespesas');
+  if (!host) return;
+  const versao = ++versaoDespesas;
+  const {codigo,nome,uf} = municipio;
+  const vigente = () => versao === versaoDespesas && municipio.codigo === codigo;
+  const aoExibir = resumo => {
+   if (!vigente()) return;
+   dadosDespesasMunicipais = {...resumo,codigo,modoValor};
+   if (ultimaSerieEmp2050.length && !resumo.carregando) renderizarSimuladorUI();
+   const linha=resumo.serie?.linhas?.find(r=>r.ano===2026 && r.situacao==='Projetado') ?? null;
+   window.sankeyLivresEquilibrio?.receberProjecao?.({codigo,linha});
+   if (empVisaoAtiva !== 'livre_fundeb') {
+    renderizarColunasEmpilhadas('fpRlGraficoEmpilhado',receitas,modoValor);
+   }
+  };
+  if (emEspera) {
+   host.hidden = true;
+   host.onclick = null;
+   aoExibir({carregando:true});
+   return;
+  }
+  // Uma edição invalida os valores da barra e da planilha imediatamente.
+  // Preservar apenas a base das taxas para não interromper a digitação.
+  const anterior=dadosDespesasMunicipais;
+  const baseTaxas=anterior?.codigo===codigo && anterior.modoValor===modoValor
+   ? anterior.serie ?? anterior.baseTaxas : null;
+  dadosDespesasMunicipais={codigo,modoValor,carregando:true,baseTaxas};
+  host.hidden=true;
+  const cenReal = {...obterCenarioInflacaoProjetada(),modo:'real'};
+  const fonte = fontesMSC(codigo);
+  if (!fonte || !String(codigo).startsWith('42') || recorte?.codigo!==Number(codigo) || recorte.erroModulo){
+   host.hidden = true;
+   window.HFDespesasLivres?.atualizar({codigo,nome,uf,semCobertura:true});
+   aoExibir({semCobertura:true});
+   return;
+  }
+  try {
+   await Promise.all([
+    window.HFDespesasLivres || window.hfGarantirModulo('despesas_livres'),
+    (window.HFReferenciasMSC && window.HFConciliacaoMSC && window.HFComplementosMSC && Array.isArray(window.HFPrevidenciaControles)) || window.hfGarantirModulo?.('msc_sc_apoio').catch(()=>null)
+   ]);
+   if (versao !== versaoDespesas || municipio.codigo !== codigo) return;
+   if (!window.HFDespesasLivres) throw Error('Módulo de despesas indisponível');
+   const props = {codigo,nome,uf,modoValor,receitas,tabelaSerie:fonte.serie,consultar:consultarSupabase,
+    fator:ano=>fatorMonetario(ano,cenReal), visao:()=>empVisaoAtiva, aoExibir,
+    aoConciliar:()=>{
+     // Uma consulta posterior à abertura pode mudar a classificação das
+     // deduções. Recálculo único, somente se mudou o dado da competência.
+     if (!vigente()) return;
+     cacheMunicipio.delete(String(codigo));
+     atualizar();
+    },
+    somente540:true,anosLivres:recorte.anosLivres,livresHistoricos:recorte.livresHistoricos,
+    taxaGnd:(taxa,i)=>taxaFutura(SIM_GND[i],taxa),
+    receitaLivreCorte:recorte.receitaLivreCorte,mesCorte540:recorte.porAno?.[2026]?.mes,
+    receitaFundebCorte:Number.isFinite(recorte.porAno?.[2026]?.fundo) ? Math.round(recorte.porAno[2026].fundo*1e8)/100 : null,
+    fundebPorAno:recorte.fundebPorAno,erroFundeb:recorte.erroFundeb,
+    atualizar540:()=>{
+     if (!vigente()) return;
+     const cod=Number(codigo);
+     consultasRecorte540.delete(cod);
+     consultasLivresCorte540.delete(cod);
+     consultasMsc.delete(cod);
+     consultasRitmo.delete(cod);
+     consultasPrev09.delete(cod);
+     cacheMunicipio.delete(String(codigo));
+     window.sankeyLivresEquilibrio?.atualizar?.();
+     return atualizar();
+    }};
+   const [hist,ritmo,indicadores,funcao09] = await Promise.allSettled([carregarHistoricoMsc(codigo),carregarRitmoMSC(codigo),
+    typeof carregarIndicadoresSaudeMde==='function' ? carregarIndicadoresSaudeMde(codigo) : null,
+    carregarFuncao09(codigo)]);
+   if (!vigente()) return;
+   await window.HFDespesasLivres.atualizar({...props,historico:hist.value || [],
+    indicadores:indicadores.value,funcao09:funcao09.value,erroFuncao09:funcao09.status==='rejected',
+    erroControlePrev:!Array.isArray(window.HFPrevidenciaControles),
+    ritmo:ritmo.value || [],erroRitmo:ritmo.status==='rejected',
+    erroHistorico:hist.status==='rejected'});
+  } catch (err) {
+   if (versao !== versaoDespesas || municipio.codigo !== codigo) return;
+   host.hidden = false;
+   host.textContent = 'Não foi possível carregar as despesas com recursos livres. Tente novamente ao abrir esta aba.';
+   aoExibir({erro:true});
+   console.warn('[Despesas livres]',err?.message);
+  }
+ }
+
+ // A tabela histórica pode ter classificado parte da 621310100 como
+ // "outras deduções". A receita líquida da MSC já contém essa dedução.
+ function deducoesMsc(rm) {
+  const cent=v=>Math.round(Number(v)*100);
+  const bruta=cent(rm.rec_bruta_500 || 0);
+  const outras=cent(rm.outras_deducoes_500 || 0);
+  const fundo=cent(rm.deducao_fundeb_500 || 0);
+  const base=cent(rm.rec_total_recursos_livres || 0) || bruta-outras;
+  const liquida=rm.rec_liq_500!=null ? cent(rm.rec_liq_500) : base-fundo;
+  const locais=(window.HFComplementosMSC || []).filter(d=>Number(d.cod_ibge)===Number(rm.cod_ibge) &&
+   Number(d.ano)===Number(rm.ano) && d.mes_referencia===12);
+  const registro=window.HFConciliacaoMSC?.consultado(rm) ?? (locais.length===1 ? locais[0] : null);
+  const controle=registro && registro.deducao_fundeb_500!=null && Number(rm.mes_referencia??12)===12 &&
+   ['emp_500_total','emp_educacao_livre','emp_saude_livre'].every(k=>rm[k]!=null && cent(registro[k])===cent(rm[k])) ? registro : null;
+  // A DCA municipal pode incluir outras fontes. Só a conta 621310100
+  // filtrada pelas fontes livres autoriza uma reclassificação dessa tabela.
+  const faltante=controle ? cent(controle.deducao_fundeb_500)-fundo : 0;
+  const ajuste=faltante>0 && faltante<=outras && Math.abs(bruta-outras-fundo-liquida)<=1 &&
+   Math.abs(base-fundo-liquida)<=1 ? faltante : 0;
+  return {outras:(outras-ajuste)/1e8,base:(base+ajuste)/1e8,fundeb:(fundo+ajuste)/1e8};
+ }
+
+ // A retenção das cinco contas já foi deduzida do livre. A parcela
+ // empilhada do fundo representa os repasses à rede municipal.
+ function aplicarReceitasFundeb(resObj,codigo){
+  const repasses=window.HFReceitasFundeb?.[String(codigo)] || {};
+  const porAno=new Map(resObj.serieNominal.map(r=>[r.ano,r]));
+  resObj.fundebSemDca=[];
+  for (let ano=ANO_INI; ano<=ANO_FIM; ano++){
+   const registro=repasses[ano];
+   const local=Array.isArray(registro) && Number.isSafeInteger(registro[0]) && registro[0]>=0 &&
+    ['DCA','RREO 03','RREO 06','Siope e MSC'].includes(registro[1]);
+   let r=porAno.get(ano);
+   if (!r){
+    if (!local) continue;
+    // A falta da DCA das receitas livres não transforma o repasse em zero.
+    // Este ano fica fora dos históricos usados nas demais projeções e na LRF.
+    r={ano,pilha1Livre:null,pilha2Fundeb:null,receitaBruta:null,outrasDeducoes:null};
+    resObj.fundebSemDca.push(r);
+   }
+   if (local) r.fundebRecebidoNom=registro[0]/1e8;
+   r.pilha2Fundeb=Number.isFinite(r.fundebRecebidoNom) ? r.fundebRecebidoNom : null;
+   r.fonteFundeb=local ? registro[1] : (r.pilha2Fundeb==null ? null : 'DCA');
+  }
+ }
+
  async function carregarSerieMunicipioSupabase(codigo){
+  codigo=String(codigo);
   if (cacheMunicipio.has(codigo)) return cacheMunicipio.get(codigo);
   if (promessaMunicipio.has(codigo)) return promessaMunicipio.get(codigo);
   const prom = (async () => {
 
   const mscPorAno = new Map();
-  try {
-   const rowsMsc = await consultarSupabase(
-    'msc_despesa_recursos_livres_sc',
-    '*',
-    `cod_ibge=eq.${encodeURIComponent(codigo)}&ano=gte.${ANO_INI}&ano=lte.${ANO_FIM}&order=ano.asc`
-   );
-   for (const rm of (Array.isArray(rowsMsc) ? rowsMsc : [])){
-    const a = Number(rm.ano);
-    if (Number.isFinite(a)) mscPorAno.set(a, rm);
-   }
-  } catch (_) {}
+  // Dispara MSC, módulos auxiliares, dimensões e fato_receita_municipal_anual tudo em paralelo
+  const mscPromise = (async () => {
+   try {
+    const [rowsMsc] = await Promise.all([
+     carregarHistoricoMsc(codigo).catch(()=>[]),
+     window.HFReceitasFundeb || window.hfGarantirModulo?.('receitas_fundeb').catch(()=>null),
+     codigo==='4211306' && !window.HFTributosNavegantes2022 && window.hfGarantirModulo?.('msc_sc_apoio').catch(()=>null)
+    ]);
+    for (const rm of (Array.isArray(rowsMsc) ? rowsMsc : [])){
+     const a = Number(rm.ano);
+     if (Number.isFinite(a)) mscPorAno.set(a,mscPorAno.has(a)?null:rm);
+    }
+   } catch (_) {}
+  })();
 
   const aplicarTotalizadoresMsc = resObj => {
-   if (!resObj || !Array.isArray(resObj.serieNominal) || !mscPorAno.size) return resObj;
-   for (const r of resObj.serieNominal){
+   if (!resObj || !Array.isArray(resObj.serieNominal)) return resObj;
+   aplicarReceitasFundeb(resObj,codigo);
+   for (const r of [...resObj.serieNominal,...resObj.fundebSemDca]){
     r.pilha1LivreDca = r.pilha1Livre;
-    r.pilha2FundebDca = r.pilha2Fundeb;
     r.receitaBrutaDca = r.receitaBruta;
     r.outrasDeducoesDca = r.outrasDeducoes;
     const rm = mscPorAno.get(r.ano);
     if (!rm) continue;
     const mscBruta = Math.max(0, Number(rm.rec_bruta_500 || 0) / 1e6);
-    const mscOutrasDed = Math.max(0, Number(rm.outras_deducoes_500 || 0) / 1e6);
-    const mscTotalBase = Number(rm.rec_total_recursos_livres || 0) > 0
-     ? (Number(rm.rec_total_recursos_livres) / 1e6)
-     : Math.max(0, mscBruta - mscOutrasDed);
-    const mscFundebDed = Math.max(0, Number(rm.deducao_fundeb_500 || 0) / 1e6);
-    const fbRreo = Math.max(0, Number(r.fundebRecebidoNom || 0));
-    const fbComp = fbRreo > mscFundebDed ? (fbRreo - mscFundebDed) : 0;
-    const fbTotal = mscFundebDed + fbComp;
+    const {outras:mscOutrasDed,base:mscTotalBase,fundeb:mscFundebDed}=deducoesMsc(rm);
     const livreLiq = Math.max(0, mscTotalBase - mscFundebDed);
     if (mscTotalBase > 0){
      r.origemMsc = true;
+     // A retenção das livres pode ser menor que a contribuição municipal
+     // de todas as fontes para MDE. Preservar os dois perímetros.
+     if (r.retencaoFundebNom==null || r.retencaoFundebNom<=mscFundebDed+Math.max(1e-8,mscFundebDed*5e-10))
+      r.retencaoFundebNom=mscFundebDed;
      r.pilha1Livre = livreLiq;
-     r.pilha2Fundeb = fbTotal;
-     r.fundebCompMsc = fbComp;
+     r.retencaoLivre = mscFundebDed;
      r.receitaBruta = mscBruta > 0 ? mscBruta : (mscTotalBase + mscOutrasDed);
      r.outrasDeducoes = mscOutrasDed;
      r.totalDeducoes = mscFundebDed + mscOutrasDed;
 
-     // Decomposição por Área (Estágio 2 do Sankey)
-     const vOutras = Math.max(0, Number(rm.emp_outras_atividades_livre ?? rm.emp_livre_ordinario ?? 0) / 1e6);
-     const vSaude  = Math.max(0, Number(rm.emp_saude_livre ?? rm.emp_livre_asps ?? 0) / 1e6);
-     const vEduc   = Math.max(0, Number(rm.emp_educacao_livre ?? rm.emp_livre_mde ?? 0) / 1e6);
-     const vPrev   = Math.max(0, Number(rm.emp_previdencia_livre ?? 0) / 1e6);
-     const vSup    = Math.max(0, Number(rm.superavit_emp_500 ?? 0) / 1e6);
-     r.areaDetalheNom = { prev: vPrev, outras: vOutras, saude: vSaude, educ: vEduc, fundeb: fbTotal, sup: vSup };
-
-     // Decomposição por Natureza Econômica · GND (Estágio 3 do Sankey)
-     const fb31 = fbTotal * 0.75;
-     const fb33 = fbTotal * 0.20;
-     const fb44 = Math.max(0, fbTotal - fb31 - fb33);
-     const gndJson = (rm.detalhe_gnd_json && typeof rm.detalhe_gnd_json === 'object') ? rm.detalhe_gnd_json : {};
-     const lerGndMsc = pref => {
-      const entry = gndJson[pref];
-      return entry ? Math.max(0, Number(entry.emp_livre_tot ?? entry.emp_livre_ord ?? 0) / 1e6) : 0;
-     };
-     let g31D = lerGndMsc('3.1');
-     let g33D = lerGndMsc('3.3');
-     let g44D = lerGndMsc('4.4');
-     let gOutD = 0;
-     for (const [k, entry] of Object.entries(gndJson)){
-      if (k === '3.1' || k === '3.3' || k === '4.4') continue;
-      gOutD += Math.max(0, Number(entry?.emp_livre_tot ?? entry?.emp_livre_ord ?? 0) / 1e6);
-     }
-     const somaDespSemFb = vOutras + vSaude + vEduc + vPrev;
-     const somaGndRaw = g31D + g33D + g44D + gOutD;
-     if (somaGndRaw > 0.0001 && somaDespSemFb > 0){
-      const kNorm = somaDespSemFb / somaGndRaw;
-      g31D *= kNorm; g33D *= kNorm; g44D *= kNorm; gOutD *= kNorm;
-     } else if (somaDespSemFb > 0){
-      g31D = somaDespSemFb * 0.56;
-      g33D = somaDespSemFb * 0.34;
-      g44D = somaDespSemFb * 0.08;
-      gOutD = Math.max(0, somaDespSemFb - g31D - g33D - g44D);
-     }
-     if (vPrev > g31D && somaDespSemFb > vPrev){
-      const resto = somaDespSemFb - vPrev;
-      const outR = g33D + g44D + gOutD;
-      g31D = vPrev;
-      if (outR > 0.0001){ const kR = resto / outR; g33D *= kR; g44D *= kR; gOutD *= kR; }
-     }
-     r.gndDetalheNom = { g31: g31D + fb31, g33: g33D + fb33, g44: g44D + fb44, goutros: gOutD, sup3: vSup };
     }
    }
    return resObj;
   };
 
   try {
-   const [dims, fatos] = await Promise.all([
+   const [, dims, fatos] = await Promise.all([
+    mscPromise,
     carregarDimensoes(),
     consultarSupabase(
      'fato_receita_municipal_anual',
      'cod_ibge,ano,coluna_ids,conta_ids,valores_centavos',
-     `cod_ibge=eq.${encodeURIComponent(codigo)}&ano=gte.${ANO_INI}&ano=lte.${ANO_FIM}&order=ano.asc`
+     `cod_ibge=eq.${encodeURIComponent(codigo)}&ano=gte.${ANO_INI}&ano=lte.${ANO_FIM}&order=ano.asc`,
+     1
     )
    ]);
 
@@ -2240,10 +2966,11 @@ function criarRecursosLivresEquilibrio(){
      for (let i = 0; i < n; i++){
       const colInfo = dims.colMap.get(Number(cols[i]));
       const ctInfo = dims.contaMap.get(Number(contas[i]));
-      if (!colInfo || !ctInfo || colInfo.cat === 'OUTRO') continue;
+      if (!colInfo || !ctInfo || colInfo.cat === 'OUTRO' || vals[i]==null || String(vals[i]).trim()==='') continue;
       entradas.push({
        ano: row.ano,
        norm: ctInfo.norm,
+       colunaId:Number(cols[i]),
        cat: colInfo.cat,
        prio: colInfo.prio,
        valorReais: Number(vals[i]) / 100
@@ -2251,7 +2978,7 @@ function criarRecursosLivresEquilibrio(){
      }
     }
     const res = aplicarTotalizadoresMsc({
-     ...agregarLinhasPorAno(entradas, dims.descPorNorm),
+     ...agregarLinhasPorAno(entradas, dims.descPorNorm, codigo),
      origem: 'SICONFI/STN (2019–2025)'
     });
     cacheMunicipio.set(codigo, res);
@@ -2261,28 +2988,33 @@ function criarRecursosLivresEquilibrio(){
    console.warn('[Recursos Livres] Falha em fato_receita_municipal_anual, tentando vw_receitas_municipais:', errFato?.message);
   }
 
-  const rowsVw = await consultarSupabase(
-   'vw_receitas_municipais',
-   'cod_ibge,ano,coluna_id,coluna,conta_id,codigo_conta,descricao_conta,valor',
-   `cod_ibge=eq.${encodeURIComponent(codigo)}&ano=gte.${ANO_INI}&ano=lte.${ANO_FIM}&order=ano.asc`
-  );
+  const [, rowsVw] = await Promise.all([
+   mscPromise,
+   consultarSupabase(
+    'vw_receitas_municipais',
+    'cod_ibge,ano,coluna_id,coluna,conta_id,codigo_conta,descricao_conta,valor',
+    `cod_ibge=eq.${encodeURIComponent(codigo)}&ano=gte.${ANO_INI}&ano=lte.${ANO_FIM}&order=ano.asc`,
+    1
+   )
+  ]);
   const descPorNorm = new Map();
   const entradas = [];
   for (const r of (rowsVw || [])){
    const norm = normalizarCodigoConta(r.codigo_conta);
    if (norm && r.descricao_conta && !descPorNorm.has(norm)) descPorNorm.set(norm, String(r.descricao_conta).trim());
    const colInfo = classificarColuna({ id: r.coluna_id, nome: r.coluna });
-   if (colInfo.cat === 'OUTRO') continue;
+   if (colInfo.cat === 'OUTRO' || r.valor==null || String(r.valor).trim()==='') continue;
    entradas.push({
     ano: r.ano,
     norm,
+    colunaId:Number(r.coluna_id),
     cat: colInfo.cat,
     prio: colInfo.prio,
     valorReais: Number(r.valor)
    });
   }
   const res = aplicarTotalizadoresMsc({
-   ...agregarLinhasPorAno(entradas, descPorNorm),
+   ...agregarLinhasPorAno(entradas, descPorNorm, codigo),
    origem: 'SICONFI/STN (2019–2025)'
   });
   cacheMunicipio.set(codigo, res);
@@ -2576,7 +3308,7 @@ function criarRecursosLivresEquilibrio(){
  }
 
  // Constrói a série combinada (2019–2025 realizados + 2026..horizFim projetados) das 13 receitas + 4 receitas da Reforma (2027+)
- function construirSerieEvolucaoProjetada(serieNominal, modoValor, horizFim, ignorarOverrides = false){
+ function construirSerieEvolucaoProjetada(serieNominal, modoValor, horizFim, simular = null, fpm = null){
   const cenInflProj = obterCenarioInflacaoProjetada();
   const cenRealProj = { ...cenInflProj, modo: 'real' };
   const annualMap = new Map((model?.annual || []).map(r => [r.y, r]));
@@ -2609,46 +3341,85 @@ function criarRecursosLivresEquilibrio(){
   const ultimoAno = Math.max(ANO_FIM, Math.min(anoFinal, Number(horizFim) || 2040));
   const anoMaxCalculo = Math.max(2050, ultimoAno);
 
+  const fpmEfetivo = ancorarFpmComReceitas2026(fpm);
+
   // Calcula regra calibrada e trajetória real 2026..2050 para cada uma das 13 contas brutas
   const infoProjReal = new Map();
   for (const c of CONTAS_BRUTAS){
-   const info = calcularRegraProjecaoRealPorConta(c.norm, serieRealHist, histPorAnoReal, cenInflProj, popMap, ultimoCagrDtp, anoMaxCalculo);
-   // Calcula taxa real efetiva padrão no horizonte 2025–2040 (referência exibida nas caixas do simulador)
-   const baseR = Number.isFinite(info?.baseReal) ? info.baseReal : 0;
-   const v40 = info?.serieRealPorAno?.get(ANO_EMP_FIM);
-   const span15 = ANO_EMP_FIM - ANO_FIM;
-   const taxaPadrao40 = (baseR > 0 && Number.isFinite(v40) && v40 > 0)
-    ? (Math.pow(v40 / baseR, 1 / span15) - 1)
-    : (Number.isFinite(info?.taxa) ? info.taxa : 0);
-   info.taxaPadrao2040 = Number.isFinite(taxaPadrao40) ? taxaPadrao40 : 0;
-
-   // Aplica simulação manual de crescimento real anual apenas no Cenário Projetado,
-   // como deslocamento multiplicativo proporcional sobre a trajetória calibrada
-   // (preserva tendência amortecida, corte de −50% do IPI-Exp em 2027 e faixas TCU do FPM,
-   // garantindo monotonicidade em todos os anos e CAGR 2025–2040 exata igual a gSim)
-   if (!ignorarOverrides && ehCenarioProjetado() && simOverrides.has(c.norm) && baseR > 0){
-    const gSim = simOverrides.get(c.norm);
-    const gPad = Number.isFinite(info.taxaPadrao2040) ? info.taxaPadrao2040 : 0;
-    const baseSeriePadrao = info.serieRealPorAno;
-    const fatorAnual = (1 + gPad > 0.01) ? ((1 + gSim) / (1 + gPad)) : null;
-    const serieSim = new Map();
-    for (let a = 2026; a <= anoMaxCalculo; a++){
-     const vPad = baseSeriePadrao?.get(a);
-     if (fatorAnual != null && Number.isFinite(vPad)){
-      serieSim.set(a, Math.max(0, vPad * Math.pow(fatorAnual, a - ANO_FIM)));
-     } else {
-      serieSim.set(a, Math.max(0, baseR * Math.pow(1 + gSim, a - ANO_FIM)));
+   const c26 = obterContaReceita2026(c.norm);
+   let info;
+   if (c.norm===NORM_FPM && fpmEfetivo){
+    const baseReal=histPorAnoReal.get(ANO_FIM)?.detalheBruta[NORM_FPM] || 0;
+    const fim=fpmEfetivo.total.has(2050) ? 2050 : ANO_EMP_FIM;
+    info={fpm:fpmEfetivo,baseReal,serieRealPorAno:fpmEfetivo.total,
+     taxa:baseReal>0 ? (fpmEfetivo.total.get(fim)/baseReal)**(1/(fim-ANO_FIM))-1 : null,
+     periodo:'2025–'+fim,
+     badge:c26 ? (c26.fonteCurta + ' · FPM') : 'Projeção do FPM',
+     badgeCls:'is-blue',
+     origem2026:c26?.fonteCurta || null,
+     descricao:c26
+      ? ('FPM ancorado em 2026 por ' + c26.fonteCurta + ' e projetado pela calculadora do Supabase.')
+      : 'FPM nacional e coeficiente municipal anual da calculadora do Supabase.'};
+   } else {
+    info=calcularRegraProjecaoRealPorConta(c.norm, serieRealHist, histPorAnoReal, cenInflProj, popMap, ultimoCagrDtp, anoMaxCalculo);
+    if (c26 && c.norm !== NORM_ISS && c.norm !== NORM_ICMS && info?.serieRealPorAno){
+     const old26 = info.serieRealPorAno.get(2026);
+     const gFallback = Number.isFinite(info.taxaLp) ? info.taxaLp : 0;
+     info.serieRealPorAno.set(2026, c26.brutaMi);
+     for (let a = 2027; a <= anoMaxCalculo; a++){
+      const oldA = info.serieRealPorAno.get(a);
+      if (old26 > 0 && Number.isFinite(oldA)){
+       info.serieRealPorAno.set(a, c26.brutaMi * (oldA / old26));
+      } else {
+       info.serieRealPorAno.set(a, c26.brutaMi * Math.pow(1 + gFallback, a - 2026));
+      }
+     }
+     const vFimNovo = info.serieRealPorAno.get(anoMaxCalculo);
+     if (info.baseReal > 0 && vFimNovo > 0){
+      info.taxa = Math.pow(vFimNovo / info.baseReal, 1 / Math.max(1, anoMaxCalculo - ANO_FIM)) - 1;
+     }
+     info.origem2026 = c26.fonteCurta;
+     info.valor2026Ancora = c26.brutaMi;
+     info.badge = c26.fonteCurta;
+     info.badgeCls = 'is-gain';
+     info.descricao = 'Base 2026 ancorada por ' + c26.fonteCurta + ' (sazonalidade SC). ' + (info.descricao || '');
+    } else if (c26 && (c.norm === NORM_ISS || c.norm === NORM_ICMS)){
+     info.origem2026 = c26.fonteCurta;
+     info.valor2026Ancora = c26.brutaMi;
+     info.badge = c26.fonteCurta + ' · ' + (c.norm === NORM_ISS ? 'ISS (26–32)' : 'ICMS (26–32)');
+     info.descricao = 'Base 2026 ancorada por ' + c26.fonteCurta + ', seguindo a transição da aba Projeção até 2032.';
+    }
+   }
+   // A DCA detalha as contas brutas. O painel já converteu o histórico e
+   // estimou 2026 em preços de dez/26. A simulação preserva as duas bases.
+   if (simular && SIM_CONTAS_TODAS.includes(c.norm)){
+    const anoInicial = inicioMediaSimulador(c.norm);
+    let inicial = histPorAnoReal.get(anoInicial)?.detalheBruta[c.norm];
+    let final = info.serieRealPorAno?.get(2026);
+    const ajuste=c.norm===NORM_IPTU && typeof HFParametrosReceitas!=='undefined'
+     ? HFParametrosReceitas.ajustes[municipio.codigo] : null;
+    if (ajuste?.[0]===2024) inicial=ajuste[1]/1e6*fatorMonetario(2024,cenRealProj);
+    if (!c26 && ajuste?.[0]===2026){
+     final=ajuste[1]/1e6;
+     info.serieRealPorAno.set(2026,final);
+    }
+    info.cagrSimulador = inicial>0 && Number.isFinite(final) && final>=0 ? (final/inicial)**(1/(2026-anoInicial))-1 : null;
+    // A média usa a precisão da série. O rateio parte do fechamento em centavos.
+    if (Number.isFinite(final) && regraReceita(c.norm,info.cagrSimulador)!==null){
+     final=Math.round(final*1e8)/1e8;
+     info.serieRealPorAno.set(2026,final);
+    }
+    info.base2026 = final;
+    info.taxaLivre = info.fpm ? info.fpm.taxaNacional : final>0 ? simular(c.norm,info.cagrSimulador) : null;
+    if (!info.fpm && Number.isFinite(info.taxaLivre)){
+     info.seriePremissas=new Map();
+     const editada=simular===taxaFutura && simOverrides.has(c.norm);
+     for (let ano=2027;ano<=ANO_EMP_FIM;ano++){
+      const fator=cenarioModel.categoria==='base' ? 1 :
+       fatorFuturoReceita(c.norm,info.cagrSimulador,info.taxaLivre,ano,editada);
+      info.seriePremissas.set(ano,final*fator);
      }
     }
-    const fmtS = (gSim >= 0 ? '+' : '−') + pct(Math.abs(gSim), 1);
-    info.serieRealPorAno = serieSim;
-    info.taxa = gSim;
-    info.simulado = true;
-    info.periodo = 'Simulação (' + fmtS + ' a.a.)';
-    info.rotuloCurto = 'Simulado ' + fmtS;
-    info.badge = 'Simulado (' + fmtS + ')';
-    info.badgeCls = 'is-terra';
-    info.descricao = 'Crescimento real anual simulado manualmente em ' + fmtS + ' a.a. (ajuste proporcional sobre a curva calibrada)';
    }
    infoProjReal.set(c.norm, info);
   }
@@ -2658,6 +3429,7 @@ function criarRecursosLivresEquilibrio(){
   for (let ano = ANO_INI; ano <= ultimoAno; ano++){
    const ehProj = ano > ANO_FIM;
    const valores = {};
+   let fpmRetido=null, fpmMensalBruto=null;
    let totalAno = 0;
 
    if (!ehProj){
@@ -2672,15 +3444,42 @@ function criarRecursosLivresEquilibrio(){
     for (const c of CONTAS_IBS) valores[c.norm] = null;
    } else {
     const infl26 = modoValor === 'real' ? 1 : inflacaoAcumulada(anoPrecos, ano, cenInflProj);
+    const lerReal26Model = campo => {
+     const row = annualMap.get(2026);
+     const raw = row?.[campo];
+     if (!Number.isFinite(raw) || raw <= 0) return 0;
+     return raw * (fatorMonetario(2026, { ...cenarioModel, modo: 'real' }) / fatorMonetario(2026, cenarioModel));
+    };
+    const iss26Anc = obterContaReceita2026(NORM_ISS);
+    const icms26Anc = obterContaReceita2026(NORM_ICMS);
+    const refModelIss26 = iss26Anc ? lerReal26Model('iss') : 0;
+    const refModelIcms26 = icms26Anc ? lerReal26Model('icms') : 0;
+
     for (const c of CONTAS_BRUTAS){
      let v = 0;
-     if (c.norm === NORM_ISS){
-      v = ano <= 2032 ? Math.max(0, lerProjecao(ano, 'iss')) : 0;
+     if (c.norm===NORM_FPM && fpmEfetivo){
+      // O valor já incorpora o crescimento nacional e o coeficiente do ano.
+      const escala=cenarioModel.categoria==='base' ? 1 : infl26;
+      v=fpmEfetivo.total.get(ano)*escala;
+      fpmRetido=fpmEfetivo.fundeb.get(ano)*escala;
+      fpmMensalBruto=fpmEfetivo.ordinario.get(ano)*escala;
+     } else if (c.norm === NORM_ISS){
+      if (ano <= 2032){
+       const vMod = Math.max(0, lerProjecao(ano, 'iss'));
+       v = iss26Anc
+        ? (ano === 2026 ? iss26Anc.brutaMi * infl26 : (refModelIss26 > 0 ? vMod * (iss26Anc.brutaMi / refModelIss26) : vMod))
+        : vMod;
+      }
      } else if (c.norm === NORM_ICMS){
-      v = ano <= 2032 ? Math.max(0, lerProjecao(ano, 'icms')) : 0;
+      if (ano <= 2032){
+       const vMod = Math.max(0, lerProjecao(ano, 'icms'));
+       v = icms26Anc
+        ? (ano === 2026 ? icms26Anc.brutaMi * infl26 : (refModelIcms26 > 0 ? vMod * (icms26Anc.brutaMi / refModelIcms26) : vMod))
+        : vMod;
+      }
      } else {
       const info = infoProjReal.get(c.norm);
-      const vReal = info?.serieRealPorAno?.get(ano) ?? 0;
+      const vReal = info?.seriePremissas?.get(ano) ?? info?.serieRealPorAno?.get(ano) ?? 0;
       v = Number.isFinite(vReal) ? Math.max(0, vReal) * infl26 : 0;
      }
      valores[c.norm] = v;
@@ -2697,7 +3496,7 @@ function criarRecursosLivresEquilibrio(){
     }
    }
 
-   out.push({ ano, projetado: ehProj, valores, totalAno });
+   out.push({ ano, projetado: ehProj, valores, totalAno, fpmRetido, fpmMensalBruto });
   }
 
   return { serieEvo: out, infoProjReal, cenInflProj };
@@ -2734,7 +3533,7 @@ function criarRecursosLivresEquilibrio(){
  }
 
  // Constrói a série anual do 1º gráfico (2019–2025 realizados SICONFI + 2026–2040 projetados com Outras Deduções e FUNDEB)
- function construirSerieEmpilhada2019_2050(serieHist, serieNominal, modoValor, ignorarOverrides = false){
+ function construirSerieEmpilhada2019_2050(serieHist, serieNominal, modoValor, definirReferencia = false, anosSemDca = [], simular = null, fpm = null){
   const ANO_PROJ_FIM = ANO_EMP_FIM;
   // CF/88 art. 212-A, II c/c art. 159, I, "b" (22,5% no FUNDEB; adicionais de 1% jul/set/dez das alíneas d/e/f isentos -> 22,5 / 25,5)
   const FATOR_FPM_FUNDEB = 22.5 / 25.5;
@@ -2742,23 +3541,28 @@ function criarRecursosLivresEquilibrio(){
   const cotaHist = Number.isFinite(model?.cotaHist) ? model.cotaHist : 0;
   const aliqOutrasDed = calcularAliquotasOutrasDeducoes(serieHist);
 
-  const { serieEvo, infoProjReal } = construirSerieEvolucaoProjetada(serieNominal, modoValor, ANO_PROJ_FIM, ignorarOverrides);
+  const { serieEvo, infoProjReal } = construirSerieEvolucaoProjetada(serieNominal, modoValor, ANO_PROJ_FIM, simular, fpm);
   ultimaInfoProjReal = infoProjReal;
-  if (ignorarOverrides){
+  if (definirReferencia){
    simTaxasPadrao = new Map();
    for (const norm of SIM_CONTAS_TODAS){
     const inf = infoProjReal.get(norm);
     simTaxasPadrao.set(norm, {
-     taxaPadrao: Number.isFinite(inf?.taxaPadrao2040) ? inf.taxaPadrao2040 : 0,
+     cagr: inf?.cagrSimulador ?? null, base2026: inf?.base2026 ?? null,
+     taxaPadrao: inf?.taxaLivre ?? 0,
      baseReal: Number.isFinite(inf?.baseReal) ? inf.baseReal : 0
     });
    }
   }
-  const r25Hist = serieHist.find(r => r.ano === ANO_FIM);
+  const r25Hist = serieHist.find(r => r.ano === ANO_FIM) ?? anosSemDca.find(r => r.ano === ANO_FIM);
   const fatorAncoraLivre = (r25Hist?.origemMsc && r25Hist.pilha1LivreDca > 0.01)
    ? (r25Hist.pilha1Livre / r25Hist.pilha1LivreDca) : 1;
-  const fatorAncoraFundeb = (r25Hist?.origemMsc && r25Hist.pilha2FundebDca > 0.01)
-   ? (r25Hist.pilha2Fundeb / r25Hist.pilha2FundebDca) : 1;
+  // A relação pode ser inferior a um. A MSC só supre a falta da
+  // retenção das cinco contas da DCA, sem substituir a receita recebida.
+  const baseRetida = r25Hist?.pilha2FundebDca > 0 ? r25Hist.pilha2FundebDca :
+   (r25Hist?.retencaoLivre > 0 ? r25Hist.retencaoLivre : r25Hist?.retencaoFundeb);
+  const fatorAncoraFundeb = baseRetida > 0 && Number.isFinite(r25Hist?.pilha2Fundeb)
+   ? r25Hist.pilha2Fundeb / baseRetida : null;
 
   const out = serieHist.map(r => {
    const df = r.detalheFundeb || {};
@@ -2767,16 +3571,23 @@ function criarRecursosLivresEquilibrio(){
    const fIcms = Math.max(0, df['17215000'] || 0);
    const fIpva = Math.max(0, df['17215100'] || 0);
    const fIpiExp = Math.max(0, df['17215200'] || 0);
+   const retencao = r.retencaoFundeb;
+   const discriminado = fFpm+fItr+fIcms+fIpva+fIpiExp;
+   const outras = Number.isFinite(retencao) && retencao-discriminado>0.0000005 ? retencao-discriminado : 0;
    return {
     ano: r.ano,
     projetado: false,
+    retencaoFundebNom: r.retencaoFundebNom,
     pilha1Livre: r.pilha1Livre,
     pilha2Fundeb: r.pilha2Fundeb,
+    fundebRecebidoNom: r.fundebRecebidoNom ?? null,
+    aporteRppsCent:r.aporteRppsCent ?? null,
+    aporteRppsOrcCent:r.aporteRppsOrcCent ?? null,
+    fonteFundeb: r.fonteFundeb, retencaoLivre:r.retencaoLivre, origemMsc:r.origemMsc,
     receitaBruta: r.receitaBruta,
     outrasDeducoes: r.outrasDeducoes,
-    areaDetalhe: r.areaDetalhe || null,
-    gndDetalhe: r.gndDetalhe || null,
     fundebDetalhe: {
+     outras,
      fpm: fFpm,
      itr: fItr,
      icms: fIcms,
@@ -2791,6 +3602,10 @@ function criarRecursosLivresEquilibrio(){
    };
   });
 
+  if (anosSemDca.length){
+   out.push(...anosSemDca);
+   out.sort((a,b)=>a.ano-b.ano);
+  }
   for (const rEvo of serieEvo){
    if (rEvo.ano <= ANO_FIM || rEvo.ano > ANO_PROJ_FIM) continue;
    const v = rEvo.valores || {};
@@ -2799,6 +3614,7 @@ function criarRecursosLivresEquilibrio(){
    const vIcms = rEvo.ano <= 2032 ? (v['17215000'] || 0) : 0;
    const vIpva = v['17215100'] || 0;
    const vIpiExp = v['17215200'] || 0;
+   const vIbsMun = rEvo.ano >= 2027 ? (v['ibs_mun'] || 0) : 0;
    const vIbsEst = rEvo.ano >= 2027 ? (v['ibs_est'] || 0) : 0;
    const vIbsHist = rEvo.ano >= 2029 ? (v['ibs_hist'] || 0) : 0;
    const vIbsPay = rEvo.ano >= 2029 ? (v['ibs_pay'] || 0) : 0;
@@ -2807,13 +3623,16 @@ function criarRecursosLivresEquilibrio(){
    // - 20% sobre FPM regular (22,5/25,5 do total), ITR, IPVA, IPI-Exportação, Cota ICMS (até 2032) e Cota-Parte IBS Estadual (2027+)
    // - 20% sobre a fração vinculada ao ICMS histórico (cotaHist) do Fundo de Transição e do Seguro Receita (2029+)
    // - 0% sobre tributos próprios (IPTU, ITBI, IRRF, ISS, Taxas, Contrib. Melhoria, Rec. Agropecuária), LC 176 e IBS Municipal
-   const fFpm = aliq * FATOR_FPM_FUNDEB * vFpm;
+   // Preservar as cotas extras e descontar somente o FUNDEB, sem PASEP.
+   const fFpm = rEvo.fpmRetido ?? aliq * FATOR_FPM_FUNDEB * vFpm;
    const fItr = aliq * vItr;
    const fIpva = aliq * vIpva;
    const fIpiExp = aliq * vIpiExp;
-   const taxaCgibsAno = rEvo.ano >= 2027 && typeof percentualCusteio === 'function'
+   const taxaCgibsAno = rEvo.ano >= 2027
     ? (model?.annual?.find(x => x.y === rEvo.ano)?.taxaCGIBS ?? percentualCusteio(rEvo.ano))
     : 0;
+   // As quatro parcelas já estão na unidade da tela. A dedução é positiva aqui.
+   const custeioCGIBS = (vIbsMun + vIbsEst + vIbsHist + vIbsPay) * taxaCgibsAno / 100;
    const fatorAposCgibs = Math.max(0, 1 - taxaCgibsAno / 100);
    const fIcms = aliq * vIcms;
    const fIbsEst = aliq * vIbsEst * fatorAposCgibs;
@@ -2821,22 +3640,36 @@ function criarRecursosLivresEquilibrio(){
    const fSeguro = aliq * vIbsPay * cotaHist * fatorAposCgibs;
 
    // Projeção de Outras Deduções (5 contas próprias: IPTU, ITBI, IRRF, ISS e Taxas) pela alíquota efetiva histórica 2023–2025
+   const liquidasPorConta = {
+    ...v, '17115100':vFpm-fFpm, '17115200':vItr-fItr, '17215000':vIcms-fIcms,
+    '17215100':vIpva-fIpva, '17215200':vIpiExp-fIpiExp,
+    ibs_hist:vIbsHist*fatorAposCgibs-fTransicao, ibs_mun:vIbsMun*fatorAposCgibs,
+    ibs_est:vIbsEst*fatorAposCgibs-fIbsEst, ibs_pay:vIbsPay*fatorAposCgibs-fSeguro
+   };
    let outrasDeducoesProj = 0;
    for (const ct of CONTAS_OUTRAS_DED){
     const vConta = Math.max(0, v[ct.norm] || 0);
     const txDed = aliqOutrasDed.get(ct.norm) || 0;
+    liquidasPorConta[ct.norm] = vConta * (1-txDed);
     outrasDeducoesProj += vConta * txDed;
    }
 
    const fundebTotal = fFpm + fItr + fIpva + fIpiExp + fIcms + fIbsEst + fTransicao + fSeguro;
    const receitaBruta = rEvo.totalAno || 0;
-   const recursosLivres = Math.max(0, receitaBruta - fundebTotal - outrasDeducoesProj);
+   const recursosLivres = Math.max(0, receitaBruta - custeioCGIBS - fundebTotal - outrasDeducoesProj);
 
    out.push({
     ano: rEvo.ano,
     projetado: true,
+    fpmMensalBruto:rEvo.fpmMensalBruto,
+    liquidasPorConta,
     pilha1Livre: recursosLivres * fatorAncoraLivre,
-    pilha2Fundeb: fundebTotal * fatorAncoraFundeb,
+    pilha2Fundeb: fatorAncoraFundeb===null ? null : fundebTotal * fatorAncoraFundeb,
+    retencaoLivre: fundebTotal,
+    ajusteLivre: recursosLivres * (fatorAncoraLivre - 1),
+    ajusteFundeb: fatorAncoraFundeb===null ? null : fundebTotal * (fatorAncoraFundeb - 1),
+    taxaCGIBS: taxaCgibsAno,
+    custeioCGIBS,
     receitaBruta,
     outrasDeducoes: outrasDeducoesProj,
     fundebDetalhe: {
@@ -2856,31 +3689,26 @@ function criarRecursosLivresEquilibrio(){
   return out;
  }
 
- // Visualização em linhas da taxa de crescimento anual (%) de Recursos Livres, Deduções FUNDEB e Pessoal e Encargos (2020–2050)
- function renderizarLinhasTaxaCrescimento(containerId, serie, modoValor, folhaInfo = null){
+ // Variação anual dos recursos livres e do Fundeb 540. O primeiro ponto usa o ano anterior ao recorte.
+ function renderizarLinhasTaxaCrescimento(containerId, serie, modoValor){
   const host = el(containerId);
   if (!host) return;
   if (!serie || serie.length < 2){
-   host.innerHTML = '<p role="status">Sem dados anuais suficientes para calcular a taxa de crescimento (2020–2040).</p>';
+   host.innerHTML = '<p role="status">Sem dados anuais suficientes para calcular a taxa de crescimento.</p>';
    return;
   }
 
   const pontos = [];
   for (let i = 1; i < serie.length; i++){
    const prev = serie[i - 1], cur = serie[i];
-   if (cur.ano - prev.ano !== 1) continue;
-   const calcTaxa = (v0, v1) => (Number.isFinite(v0) && v0 > 0 && Number.isFinite(v1) && v1 >= 0) ? ((v1 / v0 - 1) * 100) : null;
-   const f0 = folhaInfo?.temDados ? folhaInfo.porAno.get(prev.ano) : null;
-   const f1 = folhaInfo?.temDados ? folhaInfo.porAno.get(cur.ano) : null;
+   if (cur.ano < ANO_INICIO_GRAFICO_LIVRES || cur.ano - prev.ano !== 1) continue;
    pontos.push({
     ano: cur.ano,
     projetado: cur.projetado,
     livreVal: cur.pilha1Livre,
     fundebVal: cur.pilha2Fundeb,
-    folhaVal: Number.isFinite(f1) ? f1 : null,
-    livreTx: calcTaxa(prev.pilha1Livre, cur.pilha1Livre),
-    fundebTx: calcTaxa(prev.pilha2Fundeb, cur.pilha2Fundeb),
-    folhaTx: calcTaxa(f0, f1)
+    livreTx: taxaAnualLivres(prev.pilha1Livre, cur.pilha1Livre),
+    fundebTx: taxaAnualLivres(prev.pilha2Fundeb, cur.pilha2Fundeb)
    });
   }
 
@@ -2890,8 +3718,8 @@ function criarRecursosLivresEquilibrio(){
   }
 
   const seriesDef = [
-   { key: 'livreTx',  valKey: 'livreVal',  nome: 'Recursos Livres (Líquido)', cor: COR_LIQUIDO, w: 2.6 },
-   { key: 'fundebTx', valKey: 'fundebVal', nome: 'FUNDEB (RREO / Deduções)',  cor: COR_FUNDEB,  w: 2.4 }
+   { key: 'livreTx',  valKey: 'livreVal',  nome: 'Recursos Livres · 500 a 504', cor: COR_LIQUIDO, w: 2.6 },
+   { key: 'fundebTx', valKey: 'fundebVal', nome: 'Receita do FUNDEB · 540',  cor: COR_FUNDEB,  w: 2.4 }
   ];
 
   const todosNum = seriesDef.flatMap(s => pontos.map(p => p[s.key]).filter(Number.isFinite));
@@ -2914,26 +3742,22 @@ function criarRecursosLivresEquilibrio(){
   const xPos = j => nAnos > 1 ? padL + (j / (nAnos - 1)) * plotW : padL + plotW / 2;
   const yPos = v => padT + plotH - ((v - minY) / (maxY - minY)) * plotH;
 
-  const idx2025 = pontos.findIndex(p => p.ano === ANO_FIM);
-  const temProj = idx2025 >= 0 && idx2025 < nAnos - 1;
-  const anosRotuloX = new Set([2020, 2022, 2025, 2027, 2029, 2031, 2033, 2035, 2037, 2040]);
-  const anosPontos = new Set([2020, 2025, 2029, 2033, 2037, 2040]);
+  const ultimoReal=pontos.filter(p=>!p.projetado).at(-1)?.ano ?? ANO_FIM;
+  const idxUltimoReal = pontos.findIndex(r=>r.ano===ultimoReal);
+  const temProj = idxUltimoReal >= 0 && idxUltimoReal < nAnos - 1;
+  const anosPontos = new Set([2025, 2029, 2033, 2037, 2040]);
   const tipoTaxaLbl = modoValor === 'real' ? 'real anual (dez/2026)' : 'nominal anual';
   const unidVal = modoValor === 'real' ? 'R$ mi (dez/2026)' : 'R$ mi nominais';
 
-  if (el('fpRlEmpSub')){
-   el('fpRlEmpSub').textContent = 'Taxa de crescimento ' + tipoTaxaLbl + ' (%) de Recursos Livres (líquido), Deduções FUNDEB e Pessoal e Encargos · 2020–2025 realizados e 2026–2040 projetados.';
-  }
-
-  let out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Taxa de crescimento anual de Recursos Livres, Deduções FUNDEB e Pessoal e Encargos (2020 a 2040)">' +
+  let out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Variação ' + tipoTaxaLbl + ' (%) das receitas líquidas das fontes livres e do FUNDEB (' + pontos[0].ano + ' a 2040)">' +
    '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="transparent"/>';
 
   if (temProj){
-   const xDiv = (xPos(idx2025) + xPos(idx2025 + 1)) / 2;
-   out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F9F4EB"/>';
-   out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#E3D5BE" stroke-dasharray="4 3"/>';
-   out += '<text x="' + (padL + 6) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#5E4B3C">Realizado</text>';
-   out += '<text x="' + (xDiv + 6).toFixed(1) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#008A5B">Projeção (2026–2040)</text>';
+   const xDiv = (xPos(idxUltimoReal) + xPos(idxUltimoReal + 1)) / 2;
+   out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F1F5F9"/>';
+   out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#DCE4EB" stroke-dasharray="4 3"/>';
+   out += '<text x="' + (padL + 6) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#5E6E82">Realizado</text>';
+   out += '<text x="' + (xDiv + 6).toFixed(1) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#2D7A5E">Projeção (' + (ultimoReal+1) + '–2040)</text>';
   }
 
   // Marcos regulatórios discretos (2027 IBS e 2033 Fim ISS/ICMS) com respiro superior
@@ -2941,8 +3765,8 @@ function criarRecursosLivresEquilibrio(){
    const jm = pontos.findIndex(p => p.ano === mAno);
    if (jm > 0 && jm < nAnos){
     const xm = xPos(jm);
-    out += '<line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="22" y2="' + (padT + plotH) + '" stroke="#E3D5BE" stroke-dasharray="2 3"/>';
-    out += '<text x="' + xm.toFixed(1) + '" y="14" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5E4B3C">' + mLbl + '</text>';
+    out += '<line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="22" y2="' + (padT + plotH) + '" stroke="#DCE4EB" stroke-dasharray="2 3"/>';
+    out += '<text x="' + xm.toFixed(1) + '" y="14" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5E6E82">' + mLbl + '</text>';
    }
   }
 
@@ -2950,26 +3774,23 @@ function criarRecursosLivresEquilibrio(){
   for (let v = minY; v <= maxY + passo * 0.001; v += passo){
    const yy = yPos(v);
    const isZero = Math.abs(v) < 1e-6;
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + (isZero ? '#5E4B3C' : '#E3D5BE') + '" stroke-width="' + (isZero ? '1.3' : '1') + '"' + (isZero ? ' stroke-dasharray="4 3"' : '') + '/>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + (isZero ? '#5E6E82' : '#DCE4EB') + '" stroke-width="' + (isZero ? '1.3' : '1') + '"' + (isZero ? ' stroke-dasharray="4 3"' : '') + '/>';
    const lblY = isZero ? '0%' : ((v > 0 ? '+' : '−') + nf(Math.abs(v), decY) + '%');
-   out += '<text x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="12" font-weight="' + (isZero ? '700' : '500') + '" fill="' + (isZero ? '#2B1D12' : '#5E4B3C') + '">' + lblY + '</text>';
+   out += '<text data-hf-axis="y" x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="400" fill="' + (isZero ? '#243947' : '#5E6E82') + '">' + lblY + '</text>';
   }
 
   pontos.forEach((p, j) => {
-   if (anosRotuloX.has(p.ano) || j === 0 || j === nAnos - 1){
-    const isDest = p.ano === 2025 || j === nAnos - 1;
-    out += '<text x="' + xPos(j).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (p.projetado ? '#00603F' : '#5E4B3C') + '">' + p.ano + '</text>';
-   }
+   out += '<text data-hf-axis="x" x="' + xPos(j).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="10" font-weight="400" fill="' + (p.projetado ? '#1F5E47' : '#5E6E82') + '">' + p.ano + '</text>';
   });
 
-  out += '<line data-rl-tx-cursor y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#5E4B3C" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>';
+  out += '<line data-rl-tx-cursor y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#5E6E82" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>';
 
-  // Desenha as 3 linhas (sólida no realizado até 2025 e tracejada na projeção de 2025 a 2050)
+  // A linha tracejada começa no último ponto realizado de cada série.
   for (const s of seriesDef){
    for (const ehTrechoProj of [false, true]){
     let d = '', ligado = false;
     pontos.forEach((p, j) => {
-     const entra = ehTrechoProj ? (p.ano >= ANO_FIM) : (p.ano <= ANO_FIM);
+     const entra = ehTrechoProj ? (p.ano >= ultimoReal) : !p.projetado;
      const v = p[s.key];
      if (!entra || !Number.isFinite(v)){ ligado = false; return; }
      d += (ligado ? 'L' : 'M') + xPos(j).toFixed(1) + ' ' + yPos(v).toFixed(1) + ' ';
@@ -2998,14 +3819,7 @@ function criarRecursosLivresEquilibrio(){
   host.innerHTML = out;
 
   if (el('fpRlEmpNota')){
-   const cagrFolhaTxt = Number.isFinite(folhaInfo?.cagrReal)
-    ? ((folhaInfo.cagrReal >= 0 ? '+' : '−') + pct(Math.abs(folhaInfo.cagrReal), 2) + ' a.a.')
-    : '—';
-   const anoBaseFolha = folhaInfo?.anoBaseDtp ?? 2015;
-   const folhaNota = folhaInfo?.temDados
-    ? (' Pessoal e Encargos (mesma fórmula de RCL x Pessoal · ' + folhaInfo.estagio + '): realizado ' + folhaInfo.anoIni + '–' + folhaInfo.anoFim + ', 2026 via ' + folhaInfo.metodo26 + ' e 2027–2040 pela taxa real composta ' + anoBaseFolha + '–2026 de ' + cagrFolhaTxt + '.')
-    : ' Pessoal e Encargos (fórmula RCL x Pessoal): sem dados de Despesa Total com Pessoal disponíveis para este município.';
-   el('fpRlEmpNota').textContent = 'Taxa de crescimento ' + tipoTaxaLbl + ': variação percentual anual ((Valor do ano ÷ Valor do ano anterior) − 1) para Recursos Livres (líquido), Deduções FUNDEB e Pessoal e Encargos. Linha sólida: realizado (2020–2025); linha tracejada: projeção (2026–2040).' + folhaNota;
+   el('fpRlEmpNota').textContent = 'A variação compara cada ano com o anterior. A linha contínua mostra os dados realizados até ' + ultimoReal + ' e a tracejada mostra a projeção. A partir de 2027, o saldo livre desconta o custeio do CGIBS sobre o IBS.';
   }
 
   const svg = host.querySelector('svg');
@@ -3057,30 +3871,16 @@ function criarRecursosLivresEquilibrio(){
    const linhasHtml = seriesDef.map(s => {
     const tx = p[s.key];
     const val = p[s.valKey];
-    const corTx = !Number.isFinite(tx) ? '#E3D5BE' : (tx >= 0 ? '#E2F5EE' : '#FCECE8');
-    const dotStyle = s.cor === COR_FOLHA ? ('background:#FFFFFF;border:2px solid #E2F5EE') : ('background:' + s.cor);
-    const valTxt = Number.isFinite(val) ? (' <span style="color:#E3D5BE;font-weight:500">(R$ ' + nf(val) + ' mi)</span>') : '';
+    const corTx = !Number.isFinite(tx) ? '#DCE4EB' : (tx >= 0 ? '#EDF6F2' : '#FBF1F1');
+    const dotStyle = 'background:' + s.cor;
+    const valTxt = Number.isFinite(val) ? (' <span style="color:#DCE4EB;font-weight:500">(R$ ' + nf(val) + ' mi)</span>') : '';
     return '<div><span><i style="' + dotStyle + '"></i>' + escapeHTML(s.nome) + '</span><b style="color:' + corTx + '">' + fmtTx(tx) + valTxt + '</b></div>';
    }).join('');
-
-   const totP = Math.max(0, p.livreVal || 0) + Math.max(0, p.fundebVal || 0);
-   const pctFolha = (Number.isFinite(p.folhaVal) && totP > 0) ? (p.folhaVal / totP) : null;
-   const metaFolha26 = (p.ano === 2026 && folhaInfo?.proj2026Meta) ? folhaInfo.proj2026Meta : null;
-   const notaMetaFolha26 = metaFolha26
-    ? ('<div style="color:#E2F5EE;font-size:.72rem"><span>Base DTP 2026</span><b>' + escapeHTML(metaFolha26.fonte || 'RREO + MSC') + '</b></div>' +
-       (metaFolha26.calibrado_rpps
-        ? '<div style="color:#E3D5BE;font-size:.71rem"><span>Calibração Exec./3.1 (2025)</span><b>' + nf(metaFolha26.fator_calibracao_2025 * 100, 1) + '%</b></div>'
-        : ''))
-    : '';
-   const extraFolha = (pctFolha != null
-    ? '<div class="fp-rl-tip-sep" style="color:#E3D5BE;font-size:.75rem"><span>Folha / (Rec. Livres + FUNDEB)</span><b>' + pct(pctFolha, 1) + '</b></div>'
-    : '') + notaMetaFolha26;
 
    tip.innerHTML =
     '<strong>' + p.ano + ' (' + sit + ') · Var. ' + escapeHTML(modoValor === 'real' ? 'real' : 'nominal') + ' vs. ' + (p.ano - 1) + '</strong>' +
     linhasHtml +
-    '<div style="color:#5E4B3C;font-size:.72rem;margin-top:3px"><span>Valores entre parênteses</span><b>' + escapeHTML(unidVal) + '</b></div>' +
-    extraFolha;
+    '<div style="color:#5E6E82;font-size:var(--hf-fs-nota);margin-top:3px"><span>Valores entre parênteses</span><b>' + escapeHTML(unidVal) + '</b></div>';
    tip.hidden = false;
    const box = host.getBoundingClientRect();
    const relX = ev.clientX - box.left;
@@ -3101,11 +3901,6 @@ function criarRecursosLivresEquilibrio(){
   const top = seg.parentElement;
   if (!seg.dataset.visaoUpgraded){
    seg.dataset.visaoUpgraded = '1';
-   seg.setAttribute('aria-label', 'Visão do gráfico de Recursos de livre destinação');
-   seg.innerHTML =
-    '<button type="button" data-rl-visao="livre_fundeb" class="is-active" aria-pressed="true">Livres x FUNDEB</button>' +
-    '<button type="button" data-rl-visao="area" aria-pressed="false">Destinação por Área</button>' +
-    '<button type="button" data-rl-visao="gnd" aria-pressed="false">Natureza Econômica (GND)</button>';
    const fmtSeg = document.createElement('div');
    fmtSeg.id = 'fpRlEmpFormatoSeg';
    fmtSeg.className = 'fp-rl-seg';
@@ -3132,8 +3927,8 @@ function criarRecursosLivresEquilibrio(){
     } else {
      empFormatoStack = val === 'pct' ? 'pct' : 'valores';
     }
-    if (ultimaSerieEmp2050.length){
-     renderizarColunasEmpilhadas('fpRlGraficoEmpilhado', ultimaSerieEmp2050, ultimoModoValor, null);
+    if (ultimaSerieEmp2050.length || dadosDespesasMunicipais){
+     renderizarColunasEmpilhadas('fpRlGraficoEmpilhado', ultimaSerieEmp2050, ultimoModoValor);
     }
    });
   }
@@ -3162,259 +3957,518 @@ function criarRecursosLivresEquilibrio(){
   }
  }
 
- function atualizarLegendaGraficoLivres(seriesLista){
-  const host = el('fpRlGraficoEmpilhado');
-  const box = host?.closest('.fp-rl-chart-box');
-  const leg = box?.querySelector('.fp-rl-legend');
-  if (!leg) return;
-  leg.innerHTML = seriesLista.map(s =>
-   '<span class="fp-rl-leg-pill"><i style="background:' + s.cor + '"></i>' + escapeHTML(s.label) + '</span>'
-  ).join('');
+ // Mantém a mesma escala dos dois lados do zero. A faixa negativa aumenta
+ // a altura do SVG sem reduzir as barras positivas no modo percentual.
+ function eixoEmpenhos(maximo,queda,percentual,altura,topo){
+  const alvo=Math.max(.001,maximo)/4;
+  const ordem=10**Math.floor(Math.log10(alvo));
+  const passo=percentual ? 25 : ([1,1.25,1.5,2,2.5,3,4,5,6,8,10].find(m=>m*ordem>=alvo)||10)*ordem;
+  const maxY=percentual ? 100 : Math.max(passo,Math.ceil(maximo*1.04/passo)*passo);
+  const unidade=queda<passo/2 ? passo/2 : passo;
+  const piso=queda>0 ? Math.ceil(queda/unidade)*unidade : 0;
+  const y=v=>topo+altura*(1-v/maxY);
+  const grade=(esq,dir)=>{
+   let linhas='';
+   const marca=v=>{
+    const cor=v<0?'#7F2222':'#5E6E82';
+    // A primeira divisão abaixo de zero pode representar meio intervalo.
+    const valor=Number(v.toFixed(6));
+    const digitos=(String(valor).split('.')[1]||'').length;
+    const texto=nf(valor,digitos)+(percentual?'%':'');
+    const yy=y(v);
+    return '<line '+(v===0?'data-zero ':'')+'x1="'+esq+'" x2="'+dir+'" y1="'+yy+'" y2="'+yy+'" stroke="'+
+     (v===0?'#5E6E82':v<0?'#ECCACA':'#E8EEF3')+'" stroke-width="'+(v===0?1.4:1)+'"/>'+
+     '<text data-hf-axis="y" x="'+(esq-9)+'" y="'+(yy+4)+'" text-anchor="end" font-size="10" font-weight="400" fill="'+cor+'">'+texto+'</text>';
+   };
+   for(let v=0;v<=maxY+passo*.001;v+=passo) linhas+=marca(v);
+   for(let v=unidade;v<=piso+unidade*.001;v+=unidade) linhas+=marca(-v);
+   return linhas;
+  };
+  return {y,grade,altura:altura*(1+piso/maxY)};
  }
 
- function renderizarColunasMscMultiserie(containerId, serie, modoValor, tipoVisao){
+ function barraDeficit(x,zero,largura,altura){
+  // Se a escala reduzir o déficit a menos de um pixel, marcar a borda
+  // sem alterar a proporção da barra em relação às despesas.
+  const borda=altura<1?' stroke="#942A2A" stroke-width="1" vector-effect="non-scaling-stroke"':'';
+  return '<rect data-deficit x="'+x+'" y="'+zero+'" width="'+largura+'" height="'+altura+'" fill="#942A2A"'+borda+'/>';
+ }
+
+ // Como em Saúde (LRF), centralizar no cursor e respeitar as margens.
+ // Usar o fim do SVG para deixar visíveis também os déficits e os anos.
+ function posicionarBalaoRecursos(host,svg,tip,ev){
+  tip.hidden=false;
+  const box=host.getBoundingClientRect(), rect=svg.getBoundingClientRect();
+  const x=ev.clientX-box.left, largura=tip.offsetWidth;
+  const esquerda=Math.max(6,Math.min(box.width-largura-6,x-largura/2));
+  tip.style.left=Math.round(esquerda)+'px';
+  tip.style.top=Math.round(rect.top-box.top+rect.height+4)+'px';
+  tip.style.bottom='auto';
+ }
+
+ function rotuloReceitaAnual(valor){
+  return valor>=1000 ? nf(valor/1000,2)+' bi' : nf(valor,0)+' mi';
+ }
+ function destacarReceitaAnual(ano,j,n){
+  return n<=10 || j===0 || j===n-1 || [2025,2029,2033,2037,2040].includes(ano);
+ }
+
+ function renderizarColunasMscMultiserie(containerId, modoValor, tipoVisao){
   const host = el(containerId);
   if (!host) return;
   const ehArea = tipoVisao === 'area';
   const ehPct = empFormatoStack === 'pct';
-  const seriesDef = ehArea ? SERIES_AREA_EMP : SERIES_GND_EMP;
-  const detCampo = ehArea ? 'areaDetalhe' : 'gndDetalhe';
-
-  const rowsMsc = (serie || []).filter(r => !r.projetado && r[detCampo]);
-  const seriesAtivas = seriesDef.filter(s => rowsMsc.some(r => (r[detCampo]?.[s.key] || 0) > 0.0005));
-  const seriesUso = seriesAtivas.length ? seriesAtivas : seriesDef;
-  atualizarLegendaGraficoLivres(seriesUso);
-
-  if (el('fpRlEmpSub')){
-   const lblFmt = ehPct ? 'participação percentual (100%)' : (modoValor === 'real' ? 'R$ mi · dez/2026' : 'R$ mi · nominal');
-   el('fpRlEmpSub').textContent = (ehArea
-    ? 'Destinação por Área dos Recursos Livres (Fontes 500–504 + FUNDEB RREO · MSC/SICONFI)'
-    : 'Natureza Econômica da Despesa (GND) dos Recursos Livres (Fontes 500–504 + FUNDEB RREO · MSC/SICONFI)') + ' · ' + lblFmt + '.';
-  }
-
-  if (!rowsMsc.length){
-   host.innerHTML = '<p class="fp-sf-empty">Sem detalhamento da MSC de Recursos Livres disponível para este município nos exercícios exibidos.</p>';
-   return;
-  }
-
-  const W = 900, H = 312, padL = 66, padR = 20, padT = 36, padB = 34;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
-  const nAnos = rowsMsc.length;
-  const totaisAno = rowsMsc.map(r => seriesUso.reduce((acc, s) => acc + Math.max(0, r[detCampo]?.[s.key] || 0), 0));
-
-  let maxY, passo;
-  if (ehPct){
-   maxY = 100; passo = 25;
-  } else {
-   const maxVal = Math.max(0.01, ...totaisAno);
-   const bruto = maxVal / 4;
-   const ordem = Math.pow(10, Math.floor(Math.log10(bruto || 1)));
-   passo = ([1, 2, 2.5, 5, 10].find(m => m * ordem >= bruto) ?? 10) * ordem;
-   maxY = Math.max(passo, Math.ceil((maxVal * 1.08) / passo) * passo);
-  }
-  const yPos = v => padT + plotH - (v / maxY) * plotH;
-  const stepX = plotW / Math.max(1, nAnos);
-  const barW = Math.min(72, Math.max(22, stepX * 0.48));
-  const unid = modoValor === 'real' ? 'R$ mi (dez/2026)' : 'R$ mi nominais';
-
-  let defs = '<defs>';
-  rowsMsc.forEach((r, j) => {
-   const tot = totaisAno[j];
-   const hTop = ehPct ? (tot > 0 ? 100 : 0) : tot;
-   const cx = padL + stepX * (j + 0.5);
-   const dClip = pathTopoArredondado(cx - barW / 2, yPos(hTop), yPos(0), barW, 5);
-   defs += '<clipPath id="fpRlMscClip' + j + '"><path d="' + dClip + '"/></clipPath>';
+  const base = dadosDespesasMunicipais;
+  const unid = modoValor === 'real' ? 'R$ mi de dez/2026' : 'R$ mi nominais';
+  const titulo = ehArea ? 'Despesas com recursos livres por área' : 'Despesas por natureza';
+  const vazio = texto => {
+   host.innerHTML = '<p class="fp-sf-empty" role="status">' + texto + '</p>';
+  };
+  if (base?.semCobertura) return vazio('Ainda não há uma base de empenhos por fonte habilitada para este município.');
+  if (base?.erro) return vazio('A série de empenhos está indisponível.');
+  if (!base?.serie || base.codigo !== municipio.codigo || base.modoValor !== modoValor || base.carregando)
+   return vazio('Carregando os empenhos do município…');
+  base.atualizarTabela(tipoVisao);
+  // A tabela de fechamento detalha os meses. O gráfico usa só o total anual.
+  const rowsMsc = base.serie.linhas.filter(r=>r.situacao!=='Parcial' && (ehArea || r.ano>=ANO_INICIO_GRAFICO_LIVRES));
+  const taxaRubrica = base.serie.taxasRubricas?.[tipoVisao];
+  const periodoRubrica = '2023 a 2026';
+  const rubrica = ehArea ? 'Previdência' : 'Pessoal e encargos (3.1), incluindo o Fundeb 540';
+  const comSaldo540 = !ehArea && (base.serie.somente540 ?? rowsMsc.some(r=>r.saldoFundeb!==undefined));
+  const consolidado=r=>comSaldo540 && r.saldoTotal!==undefined;
+  const projetaSaldo=rowsMsc.some(consolidado);
+  const corDeficit540 = '#7F2222', corSuperavit540 = '#1F5E47';
+  const gruposValidos = lista => lista?.length===4 && lista.every(v=>Number.isFinite(v) && v>=0);
+  const soFundeb = r => comSaldo540 && r.soFundeb && gruposValidos(r.fundebGnd);
+  const temDetalhe = r => gruposValidos(r[tipoVisao]) || soFundeb(r);
+  const saldoIncompleto = r => comSaldo540 && (!Number.isFinite(r.saldo) || !Number.isFinite(r.saldoFundeb));
+  const parcial = r => r.soLivres || soFundeb(r) || (temDetalhe(r) && saldoIncompleto(r));
+  if (!rowsMsc.some(temDetalhe)) return vazio('Sem detalhamento dos empenhos nesta visão. '+rubrica+' · base indisponível para a taxa real anual composta de '+periodoRubrica+'.');
+  // A régua compara as seis fontes na mesma unidade e competência da barra.
+  // A receita é uma referência de altura e não compõe as parcelas empilhadas.
+  const corReceita='#942A2A';
+  const receitasAnuais=rowsMsc.map(r=>{
+   if (!comSaldo540) return null;
+   if (r.receitaTotal!==undefined) return r.receitaTotal;
+   return Number.isFinite(r.receita) && Number.isFinite(r.receitaFundeb) ? r.receita+r.receitaFundeb : null;
   });
-  defs += '</defs>';
-
-  let out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (ehArea ? 'Destinação por Área' : 'Natureza Econômica da Despesa (GND)') + '">' + defs +
-   '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="transparent"/>';
-
-  for (let v = 0; v <= maxY + passo * 0.001; v += passo){
-   const yy = yPos(v);
-   const isZero = Math.abs(v) < 1e-6;
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#E3D5BE" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
-   const lblY = ehPct ? (Math.round(v) + '%') : (isZero ? '0' : (v >= 10000 ? (nf(v / 1000, 1) + ' bi') : nf(v, v >= 100 ? 0 : 1)));
-   out += '<text x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="12" fill="#5E4B3C">' + lblY + '</text>';
-  }
-
-  out += '<rect data-rl-band x="0" y="' + padT + '" width="' + Math.max(24, stepX - 6).toFixed(1) + '" height="' + plotH + '" rx="5" fill="#E2F5EE" fill-opacity="0.72" visibility="hidden"/>';
-
-  rowsMsc.forEach((r, j) => {
-   const tot = totaisAno[j];
-   const cx = padL + stepX * (j + 0.5);
-   const xBar = cx - barW / 2;
-   let acum = 0;
-   let prevH = false;
-
-   out += '<g data-rl-col="' + j + '" clip-path="url(#fpRlMscClip' + j + ')">';
-   if (tot > 0){
-    for (const s of seriesUso){
-     const rawVal = Math.max(0, r[detCampo]?.[s.key] || 0);
-     if (!(rawVal > 0.0001)) continue;
-     const valPlot = ehPct ? (rawVal / tot) * 100 : rawVal;
-     const yBot = yPos(acum);
-     const yTop = yPos(acum + valPlot);
-     const hSeg = Math.max(0, yBot - yTop);
-     if (hSeg > 0){
-      out += '<rect x="' + xBar.toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + hSeg.toFixed(1) + '" fill="' + s.cor + '"/>';
-      if (prevH && hSeg >= 1.2){
-       out += '<line x1="' + xBar.toFixed(1) + '" x2="' + (xBar + barW).toFixed(1) + '" y1="' + yBot.toFixed(1) + '" y2="' + yBot.toFixed(1) + '" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="0.9"/>';
-      }
-      if (ehPct && hSeg >= 18){
-       const pctTxt = nf((rawVal / tot) * 100, 0) + '%';
-       out += '<text x="' + cx.toFixed(1) + '" y="' + ((yTop + yBot) / 2 + 4).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="700" fill="#FFFFFF">' + pctTxt + '</text>';
-      }
-      prevH = true;
+  const seriesDef = [
+   ...(ehArea ? [...SERIES_AREA_EMP,{key:'fundeb',label:'Empenhos do Fundeb',cor:'#A66B1E'}] : SERIES_GND_EMP),
+   {key:'superavit',label:projetaSaldo?'Superávit livre ou total projetado':'Superávit livre',cor:'#2D7A5E'}
+  ];
+  if (comSaldo540) seriesDef.push({key:'superavitFundeb',label:'Superávit do Fundeb 540',cor:corSuperavit540});
+  const parcelaFb = (r,s) => !ehArea && typeof s.key==='number' ? r.fundebGnd?.[s.key] : null;
+  const valorParcela = (r,s) => {
+   if (consolidado(r) && s.key==='superavit') return r.superavitTotal;
+   if (consolidado(r) && s.key==='superavitFundeb') return null;
+   if (typeof s.key!=='number') return s.key==='superavit' && soFundeb(r) ? null : r[s.key];
+   const fb=parcelaFb(r,s);
+   return soFundeb(r) ? fb : r[tipoVisao][s.key]+(fb??0);
+  };
+  const trama=cor=>'repeating-linear-gradient(125deg,'+cor+' 0 3px,#E8EEF3 3px 5px)';
+  const deficitBarra=r=>consolidado(r) ? r.deficitTotal : r.deficit;
+  const n = rowsMsc.length;
+  const mostraMinimos = ehArea && rowsMsc.some(r=>r.conciliacao &&
+   [r.conciliacao.educacao.oficial,r.conciliacao.saude.oficial].some(Number.isFinite));
+  // Os indicadores do RPPS têm escopos e estágios diferentes. As faixas
+  // compartilham apenas o eixo de anos, sem entrar no total das colunas.
+  const mostraPrev = ehArea && rowsMsc.some(r=>r.ano<=2025 &&
+   (r.examePrev || r.funcao09>0 || r.aporteRpps>0 || r.aporteRppsOrc>0 || r.pagoFinanceiro>0));
+  const faixasPrev = mostraPrev ? [
+   ['Função 09','funcao09','Previdência liquidada · todas as fontes','#8C5029','#FAF4E8'],
+   ...(rowsMsc.some(r=>r.examePrev)
+    ? [['Aporte','aportePago','Aporte pago com recursos livres · MSC','#116358','#EDF6F2']]
+    : []),
+   ['Financeiro','pagoFinanceiro','Plano financeiro · pagamentos da fonte 801','#465E7A','#F1F5F9']
+  ] : [];
+  const alturaMinimos=mostraMinimos ? 53 : 0;
+  const extraH=alturaMinimos+(mostraPrev ? faixasPrev.length*23+7 : 0);
+  const W = 1010, padL = 67, padR = 15, padT = 40, padB = 35+extraH;
+  const plotW = W-padL-padR;
+  const passoX = plotW/n, largura = Math.min(62,passoX*.68);
+  const x = j => padL + (j+.5)*passoX;
+  const maximo = Math.max(.001,...rowsMsc.filter(temDetalhe).map(r=>r.fluxo || 0),...receitasAnuais.filter(Number.isFinite));
+  // Até 2026, os déficits de cada origem ficam separados. Para os anos
+  // seguintes, mostrar apenas o resultado conjunto das seis fontes.
+  const queda = (r,v)=>temDetalhe(r) && r.fluxo>0 && v>0 ? (ehPct ? 100*v/r.fluxo : v) : 0;
+  const quedaLivre = r=>soFundeb(r) ? 0 : queda(r,deficitBarra(r));
+  const queda540 = r=>comSaldo540 && !consolidado(r) ? queda(r,r.deficitFundeb) : 0;
+  const eixo=eixoEmpenhos(maximo,Math.max(0,...rowsMsc.map(r=>quedaLivre(r)+queda540(r))),ehPct,257,padT);
+  const y=eixo.y, plotH=eixo.altura, H=padT+plotH+padB;
+  const projetado = rowsMsc.findIndex(r=>r.situacao==='Projetado');
+  const estado = r => r.ano===2026 && r.situacao==='Projetado' ? 'Projetado · 12 meses' : r.situacao;
+  const dinheiro = v => Number.isFinite(v) ? 'R$ '+nf(v,2)+' mi' : '—';
+  const periodo = projetado<0 ? '' : rowsMsc[projetado].ano+(projetado<n-1 ? '–'+rowsMsc[n-1].ano : '');
+  const reais = v => Number.isFinite(v) ? 'R$ '+nf(v*1e6,2) : '—';
+  const descricao = titulo + (projetaSaldo ? ', saldo das seis fontes de 2027 a 2040' : comSaldo540 ? ', saldos separados das fontes livres e do Fundeb 540' : ', Fundeb e saldo livre') + (ehPct ? ' em percentual' : ' em '+unid) +
+   (periodo ? '. Projeção anual de '+periodo : '') + '. Valores na tabela de empenhos.';
+  let out = '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+escapeHTML(descricao)+'">';
+  if (!ehArea) out+='<defs><pattern id="fpTramaFundeb" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path d="M0 0V6" stroke="#fff" stroke-opacity=".8" stroke-width="3.4"/></pattern></defs>';
+  const faixa = (de,ate,texto,fundo,cor) => {
+   if (de>=ate) return '';
+   const a=padL+passoX*de, w=passoX*(ate-de);
+   return '<rect x="'+a+'" y="3" width="'+w+'" height="'+(y(0)-3)+'" rx="5" fill="'+fundo+'"/>'+
+    '<text x="'+(a+w/2)+'" y="22" text-anchor="middle" font-size="11" font-weight="700" fill="'+cor+'">'+texto+'</text>';
+  };
+  out+=faixa(0,projetado>=0?projetado:n,'Realizado','#FFFFFF','#5E6E82');
+  if (projetado>=0) out+=faixa(projetado,n,projetado===n-1?'Projeção':'Projeções anuais · '+periodo,'#F8FAFC','#465E7A');
+  out+=eixo.grade(padL,W-padR);
+  out+='<rect data-rl-band x="0" y="'+padT+'" width="'+(passoX-4)+'" height="'+plotH+'" rx="5" fill="#EDF6F2" visibility="hidden"/>';
+  rowsMsc.forEach((r,j)=>{
+   const cx=x(j), proj=r.situacao==='Projetado';
+   const receita=receitasAnuais[j];
+   const percentualValido=temDetalhe(r) && !parcial(r) && r.fluxo>0;
+   const nivel=Number.isFinite(receita) && (!ehPct || percentualValido) ? y(ehPct ? 100*receita/r.fluxo : receita) : null;
+   const rotulo=r.ano+(parcial(r)?'*':'');
+   const claro=proj?'#116358':'#243947';
+   out+='<g data-rl-col="'+j+'" data-ano="'+r.ano+'" data-situacao="'+r.situacao+'">'+
+    '<title>'+r.ano+' · '+estado(r)+' · Empenhos livres '+dinheiro(r.total)+' · Empenhos do Fundeb '+dinheiro(r.fundeb)+' · Saldo livre '+dinheiro(r.saldo)+
+    (comSaldo540?' · Receita do Fundeb 540 '+dinheiro(r.receitaFundeb)+' · Saldo do Fundeb 540 '+dinheiro(r.saldoFundeb):'')+
+    (consolidado(r)?' · Despesa total '+reais(r.despesaTotal)+' · Receita total '+reais(receita)+' · Saldo total '+reais(r.saldoTotal):
+     Number.isFinite(receita)?' · Receita total '+reais(receita):'')+'</title>';
+   if (temDetalhe(r) && r.fluxo>0){
+    const retangulo=(atributo,topo,altura,cor,opacidade=1,comTrama=false)=>{
+     const dimensoes=' x="'+(cx-largura/2)+'" y="'+topo+'" width="'+largura+'" height="'+altura+'"';
+     const borda=comTrama && altura<1 ? ' stroke="'+cor+'" stroke-width="1" vector-effect="non-scaling-stroke"' : '';
+     return '<rect '+atributo+dimensoes+' fill="'+cor+'" fill-opacity="'+opacidade+'"'+borda+'/>'+
+      (comTrama?'<rect'+dimensoes+' fill="url(#fpTramaFundeb)"/>':'');
+    };
+    let acum=0;
+    for (const s of seriesDef){
+     const v=valorParcela(r,s);
+     if (!(v>0)) continue;
+     const frac=v/r.fluxo, incremento=ehPct ? frac*100 : v;
+     const t=y(acum+incremento), h=y(acum)-t;
+     out+=retangulo('data-parcela="'+s.key+'"',t,h,s.cor,proj ? .78 : 1,s.key==='superavitFundeb');
+     const fb=parcelaFb(r,s);
+     if (fb>0){
+      const limite=t+h*fb/v, esq=cx-largura/2;
+      out+='<path data-fundeb-gnd="'+s.key+'" d="M'+esq+' '+t+' h'+largura+' V'+limite+' H'+esq+' Z" fill="url(#fpTramaFundeb)"/>';
      }
-     acum += valPlot;
+     if (ehPct && h>=17) {
+      // Quando o traço atravessa o rótulo, usar a metade com mais espaço.
+      let centro=t+h/2;
+      if (nivel!==null && Math.abs(nivel-centro)<9) centro=nivel<=centro ? (nivel+t+h)/2 : (nivel+t)/2;
+      if (nivel===null || Math.abs(nivel-centro)>=9)
+       out+='<text x="'+cx+'" y="'+(centro+3.5)+'" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff" stroke="#0F2942" stroke-width="2.3" paint-order="stroke">'+nf(frac*100,0)+'%</text>';
+     }
+     acum+=incremento;
     }
+    const livre=quedaLivre(r), fb=queda540(r), limite=y(-livre);
+    if (livre>0) out+=barraDeficit(cx-largura/2,y(0),largura,limite-y(0));
+    if (fb>0) out+=retangulo('data-deficit="540"',limite,y(-livre-fb)-limite,corDeficit540,1,true);
+   } else {
+    out+='<text x="'+cx+'" y="'+(y(0)-8)+'" text-anchor="middle" font-size="13" fill="#5E6E82">'+(r.total===0?'0':'—')+'</text>';
    }
-   out += '</g>';
-
-   if (!ehPct && tot > 0){
-    const totLbl = tot >= 1000 ? (nf(tot / 1000, 2) + ' bi') : (nf(tot, 0) + ' mi');
-    out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(padT - 6, yPos(tot) - 6).toFixed(1) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0C1530">' + totLbl + '</text>';
+   if (nivel!==null) {
+    out+='<line data-receita="'+r.ano+'" x1="'+(cx-largura/2)+'" x2="'+(cx+largura/2)+'" y1="'+nivel+'" y2="'+nivel+'" stroke="'+corReceita+'" stroke-width="2.8" vector-effect="non-scaling-stroke"/>';
+    if (!ehPct && destacarReceitaAnual(r.ano,j,n) && temDetalhe(r))
+     out+='<text x="'+cx+'" y="'+(nivel-6)+'" text-anchor="middle" font-size="10.5" font-weight="700" fill="#AC1427" stroke="#fff" stroke-width="3" paint-order="stroke">'+rotuloReceitaAnual(receita)+'</text>';
    }
-   out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="' + (j === nAnos - 1 ? '700' : '600') + '" fill="#5E4B3C">' + r.ano + '</text>';
+   out+='<text data-hf-axis="x" x="'+cx+'" y="'+(H-extraH-13)+'" text-anchor="middle" font-size="10" font-weight="400" fill="'+claro+'">'+rotulo+'</text></g>';
   });
-
-  out += '<rect data-rl-hit x="' + padL + '" y="' + padT + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" style="cursor:crosshair"/>';
-  out += '</svg><div class="fp-tooltip" role="tooltip" hidden></div>';
-  host.innerHTML = out;
-
-  const svg = host.querySelector('svg');
-  const tip = host.querySelector('.fp-tooltip');
-  const band = svg?.querySelector('[data-rl-band]');
+  // O Anexo 14 não participa da soma nem dos percentuais das barras.
+  if (mostraMinimos) {
+   const fim=padL+passoX*7;
+   for (const [i,k,sigla,cor,bg] of [[0,'educacao','MDE','#3B749B','#F1F5F9'],[1,'saude','ASPS','#116358','#EDF6F2']]) {
+    const topo=H-extraH+i*23;
+    out+='<rect x="0" y="'+topo+'" width="'+fim+'" height="21" rx="3" fill="'+bg+'"/>'+
+     '<text x="'+(padL-6)+'" y="'+(topo+14)+'" text-anchor="end" font-size="10.5" font-weight="700" fill="'+cor+'">'+sigla+'</text>';
+    rowsMsc.forEach((r,j)=>{
+     if (r.ano>2025) return;
+     const v=r.conciliacao?.[k]?.oficial;
+     const texto=Number.isFinite(v)?nf(v,v>=10000?0:v>=1000?1:2):'—';
+     out+='<text data-apurado="'+sigla+'" x="'+x(j)+'" y="'+(topo+14)+'" text-anchor="middle" font-size="10" font-weight="650" fill="'+cor+'"><title>'+r.ano+' · '+sigla+' · '+dinheiro(v)+'</title>'+texto+'</text>';
+    });
+   }
+   if (W-fim>380) out+='<g fill="#5E6E82" font-size="11.5"><text x="'+(fim+14)+'" y="'+(H-extraH+15)+'" font-weight="700">Despesa apurada no RREO 14 · '+unid+'</text>'+
+    '<text x="'+(fim+14)+'" y="'+(H-extraH+36)+'">Educação (MDE) e Saúde (ASPS) · valores fora da soma das barras</text></g>';
+  }
+  if (mostraPrev) {
+   const fim=padL+passoX*7;
+   faixasPrev.forEach(([sigla,campo,rotulo,cor,bg],i)=>{
+    const topo=H-extraH+alturaMinimos+i*23;
+    out+='<rect x="0" y="'+topo+'" width="'+fim+'" height="21" rx="3" fill="'+bg+'"/>'+
+     '<text x="'+(padL-6)+'" y="'+(topo+14)+'" text-anchor="end" font-size="10" font-weight="700" fill="'+cor+'">'+sigla+'</text>';
+    rowsMsc.forEach((r,j)=>{
+     if (r.ano>2025) return;
+     const v=r[campo];
+     const texto=!Number.isFinite(v)?'—':v>0 && v<.005?'&lt;0,01':nf(v,v>=1000?0:v>=100?1:2);
+     out+='<text data-prev="'+campo+'" x="'+x(j)+'" y="'+(topo+14)+'" text-anchor="middle" font-size="10" font-weight="650" fill="'+cor+'"><title>'+r.ano+' · '+rotulo+' · '+dinheiro(v)+'</title>'+texto+'</text>';
+    });
+    if(W-fim>380) out+='<text x="'+(fim+14)+'" y="'+(topo+14)+'" font-size="11.5" fill="#5E6E82">'+rotulo+'</text>';
+   });
+  }
+  out+='<rect x="'+padL+'" y="'+padT+'" width="'+plotW+'" height="'+plotH+'" fill="transparent" style="cursor:crosshair"/></svg>';
+  const haProjecaoLonga=rowsMsc.some(r=>r.ano>=2027 && r.situacao==='Projetado');
+  // A grade do simulador já apresenta as taxas de cada grupo de despesa.
+  const notaTaxa=!ehArea ? '' :
+   '<strong>'+rubrica+'</strong> · Taxa real anual composta de '+periodoRubrica+
+   (Number.isFinite(taxaRubrica) ? ' de <strong>'+nf(taxaRubrica*100,2)+'%</strong>'+
+     (haProjecaoLonga?' aplicada a partir de 2027.':'. Sem projeção de longo prazo.')
+    : ' · base indisponível para projetar a partir de 2027 com taxa própria.'+
+     (haProjecaoLonga ? (ehArea && rowsMsc.find(r=>r.ano===2026)?.area?.[2]===0 ?
+       ' A MSC de 2026 não identifica despesa livre nessa área. A conferência por natureza cobre só 2025.' : ' A projeção mantém a composição da tendência geral.') : ''));
+  const referenciaPrev=ehArea && rowsMsc.filter(r=>r.area?.[2]===0 && r.funcao09>0).at(-1);
+  const revisao=ehArea && rowsMsc.filter(r=>r.examePrev).at(-1);
+  const nota=(revisao ? (revisao.area[2]>0 ?
+   'Em '+revisao.ano+', a Previdência livre soma '+dinheiro(revisao.area[2])+' em empenhos. ' :
+   'Em '+revisao.ano+', as fontes livres não registraram aportes no elemento 97 nem aposentadorias e pensões nas naturezas conferidas. ') :
+   referenciaPrev ?
+    'Em '+referenciaPrev.ano+', a função 09 teve '+dinheiro(referenciaPrev.funcao09)+' liquidados em todas as fontes. A MSC não identifica empenhos livres nessa área. Veja o quadro de Previdência. ' :
+    ehArea && rowsMsc.some(r=>r.area?.[2]===0 && (r.aporteRpps>0 || r.aporteRppsOrc>0)) ?
+    'Há aportes recebidos pelo RPPS sem identificação da fonte pagadora. Veja o quadro de Previdência. ':'')+
+   (mostraPrev?'Faixas de Previdência em '+unid+'. Os pagamentos não se somam às barras. O travessão indica falta de identificação. ':'')+
+   (mostraMinimos?'Consulte a conciliação com o RREO 14 abaixo. ':'')+
+   (rowsMsc.some(parcial)?'* Barra parcial por falta de empenhos ou saldo de uma das fontes. ':'')+
+   (rowsMsc.some(r=>!temDetalhe(r))?'O travessão indica falta de dados ou de uma composição válida.':'');
+  host.innerHTML='<div class="fp-rl-barras-scroll">'+out+'</div><div class="fp-tooltip" role="tooltip" data-rl-balao hidden></div>'+
+    (notaTaxa?'<small class="fp-rl-chart-sub">'+notaTaxa+'</small>':'')+
+    (nota?'<small class="fp-rl-chart-sub">'+nota+'</small>':'');
+  const svg=host.querySelector('svg'), tip=host.querySelector('.fp-tooltip');
   if (!svg || !tip) return;
-
-  const clientParaX = ev => {
-   try {
-    const ctm = svg.getScreenCTM && svg.getScreenCTM();
-    if (ctm && typeof DOMPoint !== 'undefined') return new DOMPoint(ev.clientX, ev.clientY).matrixTransform(ctm.inverse()).x;
-   } catch (_) {}
-   const rect = svg.getBoundingClientRect();
-   const scale = Math.min(rect.width / W, rect.height / H);
-   return scale > 0 ? (ev.clientX - rect.left - (rect.width - W * scale) / 2) / scale : -1;
+  const band=svg.querySelector('[data-rl-band]');
+  const sair=()=>{
+   tip.hidden=true;
+   band?.setAttribute('visibility','hidden');
   };
+  svg.onpointermove=ev=>{
+   const rect=svg.getBoundingClientRect();
+   const pos=(ev.clientX-rect.left)*W/rect.width;
+   const j=Math.floor((pos-padL)/passoX);
+   if (j<0 || j>=n) return sair();
+   const r=rowsMsc[j];
+   band?.setAttribute('x',padL+j*passoX+2);
+   band?.setAttribute('visibility','visible');
+   const itens=temDetalhe(r) ? seriesDef
+    .filter(s=>s.key!=='superavitFundeb' && s.key!=='superavit' && Number.isFinite(valorParcela(r,s)))
+    .sort((a,b)=>valorParcela(r,b)-valorParcela(r,a))
+    .map(s=>{
+    const valor=valorParcela(r,s);
+    const prop=r.fluxo>0 ? ' ('+pct(valor/r.fluxo,1)+')' : '';
+    const grupo = !ehArea && typeof s.key==='number';
+    const fb = grupo ? r.fundebGnd?.[s.key] : null;
+    const escopo = ehArea && r.conciliacao && (s.key===0 || s.key===1) ? ' · sem 91'
+     : !grupo ? '' : soFundeb(r) ? ' · Fundeb 540' : !Number.isFinite(fb) ? ' · livres' : fb>0 ? ' · total' : ' · só livres';
+    return '<div><span><i style="background:'+s.cor+'"></i>'+escapeHTML(s.label)+escopo+prop+'</span><b>'+dinheiro(valor)+'</b></div>'+
+     (!soFundeb(r) && Number.isFinite(fb) ? '<div class="fp-rl-parte-fb"><span>Livres <b>'+dinheiro(r.gnd[s.key])+'</b> + Fundeb <b>'+dinheiro(fb)+'</b></span></div>' : '');
 
-  svg.onpointermove = ev => {
-   const j = Math.floor((clientParaX(ev) - padL) / stepX);
-   if (j < 0 || j >= nAnos){
-    tip.hidden = true;
-    band?.setAttribute('visibility', 'hidden');
-    svg.querySelectorAll('[data-rl-col]').forEach(g => g.classList.remove('fp-rl-bar-hover'));
-    return;
-   }
-   const r = rowsMsc[j];
-   const tot = totaisAno[j];
-   if (band){
-    band.setAttribute('x', (padL + stepX * j + 3).toFixed(1));
-    band.setAttribute('visibility', 'visible');
-   }
-   svg.querySelectorAll('[data-rl-col]').forEach(g => g.classList.toggle('fp-rl-bar-hover', Number(g.dataset.rlCol) === j));
-
-   const itens = seriesUso
-    .map(s => ({ ...s, val: Math.max(0, r[detCampo]?.[s.key] || 0) }))
-    .filter(it => it.val > 0.0005)
-    .sort((a, b) => b.val - a.val);
-
-   const linhasHtml = itens.map(it => {
-    const sh = tot > 0 ? pct(it.val / tot, 1) : '—';
-    return '<div><span><i style="background:' + it.cor + '"></i>' + escapeHTML(it.label) + ' (' + sh + ')</span><b>R$ ' + nf(it.val, 2) + ' mi</b></div>';
-   }).join('');
-
-   tip.innerHTML =
-    '<strong>' + r.ano + ' · ' + (ehArea ? 'Destinação por Área' : 'Natureza Econômica (GND)') + ' · ' + escapeHTML(unid) + '</strong>' +
-    '<div class="fp-rl-tip-sep-b" style="color:#FFFFFF"><span>Total (Fontes 500–504 + FUNDEB RREO)</span><b>R$ ' + nf(tot, 2) + ' mi</b></div>' +
-    linhasHtml;
-
-   tip.hidden = false;
-   const box = host.getBoundingClientRect();
-   const relX = ev.clientX - box.left;
-   const left = relX + 18 + tip.offsetWidth <= box.width ? relX + 18 : Math.max(6, relX - 18 - tip.offsetWidth);
-   tip.style.left = left.toFixed(0) + 'px';
+   }).join('') : '<div>Composição indisponível</div>';
+   const estimativa = ehArea ? r.previdenciaProjetada : r.pessoalProjetado;
+   const explicar = Number.isFinite(estimativa) && (!temDetalhe(r) || (!ehArea && r.soLivres));
+   const linhaSaldo=(nome,v,cor,naBarra)=>{
+    const percentual=naBarra && ehPct && r.fluxo>0 && Number.isFinite(v) ? ' ('+pct(v/r.fluxo,1)+')' : '';
+    const marca=naBarra && (v>0 || v<0) ? '<i style="background:'+cor+'"></i>' : '';
+    return '<div><span>'+marca+nome+'</span><b>'+dinheiro(v)+percentual+'</b></div>';
+   };
+   const rotuloLivre=r.deficit>0 ? 'Déficit livre' : comSaldo540 && r.superavit>0 ? 'Superávit livre' : 'Saldo livre';
+   const rotulo540=r.saldoFundeb>0 ? 'Superávit do Fundeb 540' : r.saldoFundeb<0 ? 'Déficit do Fundeb 540' : 'Saldo do Fundeb 540';
+   const receita=receitasAnuais[j];
+   const percentualReceita=ehPct && Number.isFinite(receita) && !parcial(r) && r.fluxo>0 ? ' ('+pct(receita/r.fluxo,1)+')' : '';
+   const totalReceita='<div><span>Receita total</span><b>'+reais(receita)+percentualReceita+'</b></div>';
+   tip.innerHTML='<strong>'+r.ano+' · '+estado(r)+' · '+unid+(comSaldo540?' · Fundeb 540':'')+'</strong>'+itens+
+    (ehArea && r.examePrev ? '<div class="fp-rl-prev-ref"><span>Aporte livre · empenhado</span><b>'+dinheiro(r.aporteEmp)+'</b></div>'+
+     (r.beneficioEmp>0?'<div class="fp-rl-prev-ref"><span>Benefícios diretos · empenhado</span><b>'+dinheiro(r.beneficioEmp)+'</b></div>':'') : '')+
+    (ehArea && r.basePrev>0 ? '<div class="fp-rl-prev-ref"><span>Outras despesas livres do RPPS</span><b>'+dinheiro(r.basePrev)+'</b></div>' : '')+
+    (ehArea && r.ajustePrev && !r.examePrev ? '<div><span>Incluído na Previdência · '+escapeHTML(r.ajustePrev.fontes)+'</span></div>' : '')+
+    (mostraPrev && r.ano<=2025 ? faixasPrev.map(([,campo,rotulo])=>
+     '<div class="fp-rl-prev-ref"><span>'+rotulo+'</span><b>'+dinheiro(r[campo])+'</b></div>').join('') : '')+
+    (ehArea && !r.examePrev && r.aporteRpps>0 ? '<div class="fp-rl-prev-ref"><span>Receita de aporte intra · RPPS</span><b>'+dinheiro(r.aporteRpps)+'</b></div>' : '')+
+    (ehArea && !r.examePrev && r.aporteRppsOrc>0 ? '<div class="fp-rl-prev-ref"><span>Receita de aporte exceto intra · RPPS</span><b>'+dinheiro(r.aporteRppsOrc)+'</b></div>' : '')+
+    (explicar ? '<div><span>'+rubrica+' · projeção</span><b>'+dinheiro(estimativa)+'</b></div>' : '')+
+    '<div class="fp-rl-tip-sep-b"><span>Empenhos livres</span><b>'+dinheiro(r.total)+'</b></div>'+
+    (!ehArea || !temDetalhe(r) ? '<div><span>Empenhos do Fundeb'+(!ehArea && temDetalhe(r) && r.fundebGnd?' (já incluídos)':'')+'</span><b>'+dinheiro(r.fundeb)+'</b></div>' : '')+
+    (r.soLivres?'<div>* Barra composta só por recursos livres</div>':soFundeb(r)?'<div>* Barra composta só pelo Fundeb 540</div>':'')+
+    '<div><span>Receita livre'+(r.ano>=2026 && r.situacao!=='Realizado'?' projetada':'')+'</span><b>'+dinheiro(r.receita)+'</b></div>'+
+    '<div><span>Receita do Fundeb'+(r.ano>=2026 && r.situacao!=='Realizado'?' projetada':'')+'</span><b>'+dinheiro(r.receitaFundeb)+'</b></div>'+
+    (consolidado(r) ?
+     '<div class="fp-rl-tip-sep-b"><span>Despesa total</span><b>'+reais(r.despesaTotal)+'</b></div>'+
+     totalReceita+
+     '<div><span>'+(r.saldoTotal<0?'Déficit':r.saldoTotal>0?'Superávit':'Saldo')+' projetado</span><b>'+reais(r.saldoTotal)+'</b></div>' :
+     (Number.isFinite(receita)?totalReceita:'')+
+     linhaSaldo(rotuloLivre,r.saldo,r.deficit>0?'#942A2A':'#2D7A5E',temDetalhe(r) && !soFundeb(r))+
+     (comSaldo540 ? linhaSaldo(rotulo540,r.saldoFundeb,trama(r.saldoFundeb<0?corDeficit540:corSuperavit540),temDetalhe(r)) : '')+
+     (comSaldo540 && temDetalhe(r) && !parcial(r) ? '<div><span>Total da barra positiva</span><b>'+dinheiro(r.fluxo)+'</b></div>' : ''))+
+    (ehArea && r.conciliacao && base.dicaConciliacao ? base.dicaConciliacao(r.conciliacao) : '');
+   posicionarBalaoRecursos(host,svg,tip,ev);
   };
-  svg.onpointerleave = () => {
-   tip.hidden = true;
-   band?.setAttribute('visibility', 'hidden');
-   svg.querySelectorAll('[data-rl-col]').forEach(g => g.classList.remove('fp-rl-bar-hover'));
-  };
+  svg.onpointerleave=sair;
+  svg.onpointercancel=sair;
  }
 
- function renderizarColunasEmpilhadas(containerId, serie, modoValor, folhaInfo = null){
+ // A planilha lê a mesma série que as barras, já corrigida e com as premissas aplicadas.
+ // Para a primeira variação visível, manter o exercício imediatamente anterior.
+ function taxaAnualLivres(v0,v1){
+  return Number.isFinite(v0) && v0>0 && Number.isFinite(v1) && v1>=0 ? (v1/v0-1)*100 : null;
+ }
+
+ function dadosPlanilhaLivres(receitas,despesas,exibirGnd,exibirTaxas){
+  const serie=exibirGnd ? (despesas?.linhas ?? []) : receitas;
+  const anos=serie.filter(r=>r.ano>=ANO_INICIO_GRAFICO_LIVRES && r.ano<=ANO_EMP_FIM && r.situacao!=='Parcial');
+  const linhas=[], totais=[];
+  const soma=(a,b)=>Number.isFinite(a) && Number.isFinite(b) ? a+b : null;
+  const porAno=new Map(receitas.map(r=>[r.ano,r]));
+  const receitaAnual=r=>{
+   const fonte=porAno.get(r.ano);
+   if (!fonte) return null;
+   return fonte.receitaTotal===undefined ? soma(fonte.pilha1Livre,fonte.pilha2Fundeb) : fonte.receitaTotal;
+  };
+  const conta=(nome,cor,valor,incluso=false)=>linhas.push({nome,cor,incluso,valores:anos.map(valor)});
+  const total=(nome,valor,taxa=false)=>totais.push({nome,taxa,valores:anos.map(valor)});
+  if (exibirGnd){
+   for (const {key:i,label,cor} of SERIES_GND_EMP){
+    conta(label,cor,r=>r.soFundeb ? r.fundebGnd?.[i] : r.soLivres ? r.gnd?.[i] : soma(r.gnd?.[i],r.fundebGnd?.[i]));
+    if (anos.some(r=>r.fundebGnd?.[i]>0)) conta('FUNDEB já incluído',null,r=>r.fundebGnd?.[i],true);
+   }
+   total('Despesa total',r=>r.soLivres || r.soFundeb ? null : r.despesaTotal===undefined ? soma(r.total,r.fundeb) : r.despesaTotal);
+   total('Receita total',receitaAnual);
+   // Até o fechamento de 2026, a barra mantém os saldos sem compensar as fontes.
+   total('Saldo livre · 500 a 504',r=>r.saldoTotal===undefined ? r.saldo : null);
+   total('Saldo FUNDEB · 540',r=>r.saldoTotal===undefined ? r.saldoFundeb : null);
+   total('Saldo projetado',r=>r.saldoTotal);
+  } else {
+   const parcelas=new Map(anos.flatMap(r=>(r.parcelasLivres ?? []).map(p=>[p.chave,p])));
+   for (const {chave} of faixasReceitasLivres){
+    const p=parcelas.get(chave);
+    if (!p) continue;
+    conta(p.nome,p.cor,r=>r.parcelasLivres?.find(item=>item.chave===chave)?.valor);
+   }
+   conta(nomeFundebLivres,COR_FUNDEB,r=>r.pilha2Fundeb);
+   total('Livres · 500 a 504',r=>r.pilha1Livre);
+   total('Receita total',receitaAnual);
+   if (exibirTaxas){
+    const taxa=campo=>r=>taxaAnualLivres(porAno.get(r.ano-1)?.[campo],r[campo]);
+    total('Variação dos livres',taxa('pilha1Livre'),true);
+    total('Variação do FUNDEB',taxa('pilha2Fundeb'),true);
+   }
+  }
+  const colunas=anos.map(r=>({
+   ano:r.ano, projetado:exibirGnd ? r.situacao==='Projetado' : r.projetado, fluxo:r.fluxo,
+   parcial:exibirGnd ? r.soLivres || r.soFundeb || !Number.isFinite(r.saldo) || !Number.isFinite(r.saldoFundeb)
+    : !Number.isFinite(r.pilha1Livre) || !Number.isFinite(r.pilha2Fundeb)
+  }));
+  return {colunas,linhas,totais};
+ }
+
+ function renderizarPlanilhaLivres(){
+  const gnd=empVisaoAtiva==='gnd', percentual=gnd && empFormatoStack==='pct';
+  const {colunas,linhas,totais}=dadosPlanilhaLivres(ultimaSerieEmp2050,serieDoSimulador(),gnd,el('fpRlTaxaCresc')?.checked);
+  const visao=gnd ? 'Despesas' : 'Receitas';
+  const periodo=colunas.length ? ' · '+colunas[0].ano+'–'+colunas.at(-1).ano : '';
+  const local=municipio.nome+(municipio.uf ? ' - '+municipio.uf : '');
+  el('fpRlPlanilhaSub').textContent=local+' · '+visao+periodo+' · '+(ehCenarioProjetado()?'Cenário Projetado':'Cenário Base');
+  const unidade=ultimoModoValor==='real'?'R$ mi de dez/2026':'R$ mi nominais';
+  const nota=percentual ? '% da barra positiva · Passe o mouse para ver os valores em '+unidade.replace(' mi','') : 'Valores em '+unidade;
+  el('fpRlPlanilhaUnid').textContent=nota+(colunas.some(c=>c.parcial) ? ' · * Dados incompletos' : '');
+  const aviso=el('fpRlPlanilhaAviso');
+  aviso.hidden=colunas.length>0;
+  el('fpRlPlanilhaTabela').parentElement.hidden=!aviso.hidden;
+  aviso.textContent=aviso.hidden ? '' : dadosDespesasMunicipais?.carregando ? 'Carregando a série anual…' : 'Sem dados anuais para esta visualização.';
+  const cabecalho=colunas.map(c=>'<th scope="col"'+(c.projetado?' class="col-proj"':'')+'>'+c.ano+(c.parcial?'*':'')+'</th>').join('');
+  el('fpRlPlanilhaHead').innerHTML='<tr><th scope="col">'+(gnd?'Natureza':'Receita')+'</th>'+cabecalho+'</tr>';
+  const linha=({nome,cor,incluso,taxa,valores})=>{
+   const marca=cor ? '<i style="background:'+escapeHTML(cor)+'"></i>' : '';
+   const titulo='<span class="fp-edu-tbl-name">'+marca+escapeHTML(nome)+'</span>';
+   const celulas=valores.map((v,i)=>{
+    const c=colunas[i], finito=Number.isFinite(v);
+    const valor=percentual && finito ? (c.fluxo>0 ? 100*v/c.fluxo : null) : v;
+    const texto=Number.isFinite(valor) ? nf(valor,2)+(taxa || percentual?'%':'') : '—';
+    const classe=(c.projetado?'col-proj':'')+(finito && v<0?' is-neg':'');
+    const dica=!taxa && finito ? ' title="R$ '+nf(v*1e6,2)+'"' : '';
+    return '<td class="'+classe+'"'+dica+'>'+texto+'</td>';
+   }).join('');
+   return '<tr'+(incluso?' class="is-incluso"':'')+'><td>'+titulo+'</td>'+celulas+'</tr>';
+  };
+  el('fpRlPlanilhaBody').innerHTML=linhas.map(linha).join('');
+  el('fpRlPlanilhaFoot').innerHTML=totais.map(linha).join('');
+ }
+
+ function renderizarColunasEmpilhadas(containerId, serieCompleta, modoValor){
   const host = el(containerId);
   if (!host) return;
   garantirControlesGraficoLivres();
-  if (!serie || !serie.length){
-   host.innerHTML = '<p role="status">Sem dados anuais (2019–2040) para exibir no gráfico.</p>';
+  if (el('fpRlPlanilhaModal')?.classList.contains('open')) renderizarPlanilhaLivres();
+  const despesas = empVisaoAtiva === 'gnd';
+  const serie = (serieCompleta || []).filter(r=>r.ano>=ANO_INICIO_GRAFICO_LIVRES);
+  if (el('fpRlPainelReceita')) el('fpRlPainelReceita').hidden = despesas;
+  if (el('fpRlPainelDespesa')) el('fpRlPainelDespesa').hidden = !despesas;
+  if (el('fpRlPlanilhaAbrir')) el('fpRlPlanilhaAbrir').hidden=!serie.length;
+  host.classList.toggle('fp-rl-empenhos', despesas);
+  if (despesas){
+   renderizarColunasMscMultiserie(containerId, modoValor, empVisaoAtiva);
    return;
   }
-
-  if (empVisaoAtiva === 'area' || empVisaoAtiva === 'gnd'){
-   renderizarColunasMscMultiserie(containerId, serie, modoValor, empVisaoAtiva);
+  if (!serie.length){
+   host.innerHTML = '<p role="status">Sem dados anuais das fontes selecionadas para este município.</p>';
+   if (el('fpRlEmpNota')) el('fpRlEmpNota').textContent='';
    return;
   }
-
-  atualizarLegendaGraficoLivres([
-   { label: 'Recursos Livres (Líquido)', cor: COR_LIQUIDO },
-   { label: 'FUNDEB (Total RREO / Deduções)', cor: COR_FUNDEB }
-  ]);
 
   const ehTaxa = Boolean(el('fpRlTaxaCresc')?.checked);
   if (ehTaxa){
-   renderizarLinhasTaxaCrescimento(containerId, serie, modoValor, null);
+   renderizarLinhasTaxaCrescimento(containerId, serieCompleta, modoValor);
    return;
   }
 
-  if (el('fpRlEmpSub')){
-   el('fpRlEmpSub').textContent = '2019–2025 realizados (MSC/SICONFI + FUNDEB RREO) · 2026–2040 projetados a partir das receitas brutas projetadas e das regras legais do FUNDEB.';
-  }
-
-  const folhaMarcada = false;
-  const mostrarFolha = false;
-
+  const ultimoReal=serie.filter(r=>!r.projetado).at(-1)?.ano ?? ANO_FIM;
   const W = 900, H = 312, padL = 66, padR = 20, padT = 44, padB = 34;
   const plotW = W - padL - padR, plotH = H - padT - padB;
   const nAnos = serie.length;
-  const totaisEmp = serie.map(r => Math.max(0, r.pilha1Livre) + Math.max(0, r.pilha2Fundeb));
-  const folhaVals = mostrarFolha
-   ? serie.map(r => folhaInfo.porAno.get(r.ano)).filter(v => Number.isFinite(v) && v > 0)
-   : [];
-  const maxVal = Math.max(0.01, ...totaisEmp, ...folhaVals);
+  // Uma barra incompleta mantém apenas as parcelas disponíveis. Seu
+  // subtotal visível não substitui o total das seis fontes.
+  const totaisEmp = serie.map(r => r.receitaTotal ?? (Math.max(0, r.pilha1Livre) + Math.max(0, r.pilha2Fundeb)));
+  // A composição pode exceder o total por fonte. Empilhar os dois sinais
+  // em lados opostos do zero mantém a altura de cada receita pelo seu líquido.
+  const partes=serie.map(r=>r.parcelasLivres?.length ? r.parcelasLivres :
+   r.pilha1Livre>0 ? [{chave:'sem_detalhe',nome:'Livres sem detalhamento',cor:'#8494A2',valor:r.pilha1Livre}] : []);
+  const negativos=partes.map(lista=>lista.reduce((s,p)=>s+Math.min(0,p.valor),0));
+  const positivos=totaisEmp.map((total,j)=>total-negativos[j]);
+  const maxVal = Math.max(0.01, ...positivos);
   const bruto = maxVal / 4;
   const ordem = Math.pow(10, Math.floor(Math.log10(bruto || 1)));
   const passo = ([1, 2, 2.5, 5, 10].find(m => m * ordem >= bruto) ?? 10) * ordem;
   const maxY = Math.max(passo, Math.ceil(maxVal / passo) * passo);
-  const yPos = v => padT + plotH - (v / maxY) * plotH;
+  const minVal = Math.min(0,...negativos);
+  const minY = minVal < -passo/2 ? Math.floor(minVal/passo)*passo :
+   minVal < -passo/4 ? -passo/2 : minVal*1.1;
+  const yPos = v => padT + (maxY-v) / (maxY-minY) * plotH;
   const stepX = plotW / Math.max(1, nAnos);
   const barW = Math.min(48, Math.max(11, stepX * 0.64));
   const unid = modoValor === 'real' ? 'R$ mi (dez/2026)' : 'R$ mi nominais';
 
-  const idx2025 = serie.findIndex(r => r.ano === ANO_FIM);
-  const temProj = idx2025 >= 0 && idx2025 < nAnos - 1;
-  const anosRotuloX = new Set([2019, 2021, 2023, 2025, 2027, 2029, 2031, 2033, 2035, 2037, 2040]);
-  const anosTopoVal = new Set([2019, 2025, 2029, 2033, 2037, 2040]);
+  const idxUltimoReal = serie.findIndex(r=>r.ano===ultimoReal);
+  const temProj = idxUltimoReal >= 0 && idxUltimoReal < nAnos - 1;
 
+  // Os mesmos limites servem para o desenho e para a identificação da faixa.
+  const faixasLivres=partes.map(lista=>{
+   let acima=0, abaixo=0;
+   return lista.map(p=>{
+    const inicio=p.valor<0 ? abaixo : acima;
+    const fim=inicio+p.valor;
+    if (p.valor<0) abaixo=fim;
+    else acima=fim;
+    return {...p,base:yPos(Math.min(inicio,fim)),topo:yPos(Math.max(inicio,fim))};
+   });
+  });
+  const valorFaixa=v=>Math.abs(v)<.005 ? 'R$ '+nf(v*1e6,2) : 'R$ '+nf(v,2)+' mi';
   let defs = '<defs>';
   serie.forEach((r, j) => {
-   const p1 = Math.max(0, r.pilha1Livre), p2 = Math.max(0, r.pilha2Fundeb);
    const cx = padL + stepX * (j + 0.5);
    const xBar = cx - barW / 2;
-   const dClip = pathTopoArredondado(xBar, yPos(p1 + p2), yPos(0), barW, Math.min(5, barW / 3));
+   const dClip = pathTopoArredondado(xBar, yPos(positivos[j]), yPos(negativos[j]), barW, Math.min(5, barW / 3));
    defs += '<clipPath id="fpRlClip' + j + '"><path d="' + dClip + '"/></clipPath>';
   });
   defs += '</defs>';
 
-  let out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Recursos de livre destinação, FUNDEB e Pessoal e Encargos (2019 a 2040)">' + defs +
+  let out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Receitas das fontes livres 500 a 504 e do FUNDEB 540 (' + serie[0].ano + ' a 2040), em ' + unid + '. Dedução calculada de 20% sobre as transferências sujeitas ao FUNDEB. Diferenças de conciliação separadas.">' + defs +
    '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="transparent"/>';
 
   if (temProj){
-   const xDiv = padL + stepX * (idx2025 + 1);
-   out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F9F4EB"/>';
-   out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#E3D5BE" stroke-dasharray="4 3"/>';
-   out += '<text x="' + (padL + 6) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#5E4B3C">Realizado</text>';
-   out += '<text x="' + (xDiv + 6).toFixed(1) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#008A5B">Projeção (2026–2040)</text>';
+   const xDiv = padL + stepX * (idxUltimoReal + 1);
+   out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F1F5F9"/>';
+   out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#DCE4EB" stroke-dasharray="4 3"/>';
+   out += '<text x="' + (padL + 6) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#5E6E82">Realizado</text>';
+   out += '<text x="' + (xDiv + 6).toFixed(1) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#2D7A5E">Projeção (' + (ultimoReal+1) + '–2040)</text>';
   }
 
   // Marcos regulatórios discretos (2027 IBS e 2033 Fim ISS/ICMS) com respiro superior
@@ -3422,113 +4476,87 @@ function criarRecursosLivresEquilibrio(){
    const jm = serie.findIndex(r => r.ano === mAno);
    if (jm > 0 && jm < nAnos){
     const xm = padL + stepX * (jm + 0.5);
-    out += '<line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="22" y2="' + (padT + plotH) + '" stroke="#E3D5BE" stroke-dasharray="2 3"/>';
-    out += '<text x="' + xm.toFixed(1) + '" y="14" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5E4B3C">' + mLbl + '</text>';
+    out += '<line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="22" y2="' + (padT + plotH) + '" stroke="#DCE4EB" stroke-dasharray="2 3"/>';
+    out += '<text x="' + xm.toFixed(1) + '" y="14" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5E6E82">' + mLbl + '</text>';
    }
   }
 
-  for (let v = 0; v <= maxY + passo * 0.001; v += passo){
+  const marcas=[];
+  for (let i=Math.ceil(minY/passo);i<=Math.round(maxY/passo);i++) marcas.push(i*passo);
+  if (minY===-passo/2) marcas.unshift(minY);
+  for (const v of marcas){
    const yy = yPos(v);
-   const isZero = Math.abs(v) < 1e-6;
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + (isZero ? '#E3D5BE' : '#E3D5BE') + '" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
-   const lblY = isZero ? '0' : (v >= 10000 ? (nf(v / 1000, 1) + ' bi') : nf(v, v >= 100 ? 0 : 1));
-   out += '<text x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="12" fill="#5E4B3C">' + lblY + '</text>';
+   const isZero = v===0;
+   out += '<line '+(isZero?'data-rl-zero="" ':'')+'x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy + '" y2="' + yy + '" stroke="' + (isZero && minY<0 ? '#8494A2' : '#DCE4EB') + '" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
+   const lblY = isZero ? '0' : (Math.abs(v) >= 10000 ? (nf(v / 1000, 1) + ' bi') : nf(v, Math.abs(v) >= 100 ? 0 : Math.abs(v)<1 ? 2 : 1));
+   out += '<text data-hf-axis="y" x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="400" fill="#5E6E82">' + lblY + '</text>';
   }
 
-  out += '<rect data-rl-band x="0" y="' + padT + '" width="' + Math.max(14, stepX - 3).toFixed(1) + '" height="' + plotH + '" rx="5" fill="#E2F5EE" fill-opacity="0.72" visibility="hidden"/>';
+  out += '<rect data-rl-band="" x="0" y="' + padT + '" width="' + Math.max(14, stepX - 3).toFixed(1) + '" height="' + plotH + '" rx="5" fill="#EDF6F2" fill-opacity="0.72" visibility="hidden"/>';
 
   serie.forEach((r, j) => {
-   const p1 = Math.max(0, r.pilha1Livre);
+   const p1 = Math.max(0, r.pilha1Livre) - negativos[j];
    const p2 = Math.max(0, r.pilha2Fundeb);
    const cx = padL + stepX * (j + 0.5);
    const xBar = cx - barW / 2;
    const yBase = yPos(0);
    const yTopP1 = yPos(p1);
    const hP1 = Math.max(0, yBase - yTopP1);
-   const yTopP2 = yPos(p1 + p2);
+   const yTopP2 = yPos(positivos[j]);
    const hP2 = Math.max(0, yTopP1 - yTopP2);
    const op = r.projetado ? '0.82' : '1';
 
-   out += '<g data-rl-col="' + j + '" clip-path="url(#fpRlClip' + j + ')">';
-   if (hP1 > 0){
-    out += '<rect x="' + xBar.toFixed(1) + '" y="' + yTopP1.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + hP1.toFixed(1) + '" fill="' + COR_LIQUIDO + '" fill-opacity="' + op + '"/>';
+   out += '<g data-rl-col="'+j+'" data-ano="'+r.ano+'" clip-path="url(#fpRlClip'+j+')">';
+   for (const faixa of faixasLivres[j]){
+    out+='<rect data-receita-livre="'+faixa.chave+'" x="'+xBar.toFixed(1)+'" y="'+faixa.topo+'" width="'+barW.toFixed(1)+
+     '" height="'+(faixa.base-faixa.topo)+'" fill="'+faixa.cor+'" fill-opacity="'+op+'"><title>'+
+     r.ano+' · '+escapeHTML(faixa.nome)+' · '+valorFaixa(faixa.valor)+'</title></rect>';
    }
    if (hP2 > 0){
-    out += '<rect x="' + xBar.toFixed(1) + '" y="' + yTopP2.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + hP2.toFixed(1) + '" fill="' + COR_FUNDEB + '" fill-opacity="' + op + '"/>';
+    out += '<rect data-fundeb="540" x="'+xBar.toFixed(1)+'" y="'+yTopP2+'" width="'+barW.toFixed(1)+
+     '" height="'+hP2+'" fill="'+COR_FUNDEB+'" fill-opacity="'+op+'"><title>'+r.ano+' · '+nomeFundebLivres+' · '+valorFaixa(p2)+'</title></rect>';
    }
    if (hP1 > 0 && hP2 > 0){
     out += '<line x1="' + xBar.toFixed(1) + '" x2="' + (xBar + barW).toFixed(1) + '" y1="' + yTopP1.toFixed(1) + '" y2="' + yTopP1.toFixed(1) + '" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="0.9"/>';
    }
    out += '</g>';
 
-   const tot = p1 + p2;
-   const totLbl = tot >= 1000 ? (nf(tot / 1000, 2) + ' bi') : (nf(tot, 0) + ' mi');
-   const mostrarVal = nAnos <= 10 || anosTopoVal.has(r.ano) || j === 0 || j === nAnos - 1;
+   const tot = totaisEmp[j];
+   if (partes[j].some(p=>p.valor<0 && p.chave!=='arredondamento') && r.pilha1Livre!=null && r.pilha2Fundeb!=null){
+    const y=yPos(tot);
+    const linha=' x1="'+(xBar-3)+'" x2="'+(xBar+barW+3)+'" y1="'+y+'" y2="'+y+'"';
+    out+='<line'+linha+' stroke="#FFFFFF" stroke-width="3.5"/>'+
+     '<line data-rl-liquido="'+r.ano+'"'+linha+' stroke="#0F2942" stroke-width="1.8"><title>Receita total · '+valorFaixa(tot)+'</title></line>';
+   }
+   const totLbl = rotuloReceitaAnual(tot);
+   const mostrarVal = destacarReceitaAnual(r.ano,j,nAnos) || r.pilha1Livre==null || r.pilha2Fundeb==null;
+   if (r.pilha1Livre==null && r.pilha2Fundeb==null) {
+    out += '<text x="' + cx.toFixed(1) + '" y="' + (yBase - 5).toFixed(1) + '" text-anchor="middle" font-size="12" fill="#647985">—</text>';
+   }
    if (mostrarVal && tot > 0){
-    const isDest = r.ano === 2025 || j === nAnos - 1;
-    out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(padT - 6, yTopP2 - 6).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (isDest ? '#0C1530' : '#2B1D12') + '">' + totLbl + '</text>';
+    const isDest = r.ano === ultimoReal || j === nAnos - 1;
+    out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(padT - 6, yTopP2 - 6).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (isDest ? '#0F2942' : '#243947') + '">' + totLbl + (r.pilha1Livre==null || r.pilha2Fundeb==null ? '*' : '') + '</text>';
    }
 
-   const mostrarAno = nAnos <= 10 || anosRotuloX.has(r.ano) || j === 0 || j === nAnos - 1;
-   if (mostrarAno){
-    const isDest = r.ano === 2025 || j === nAnos - 1;
-    out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (r.projetado ? '#00603F' : '#5E4B3C') + '">' + r.ano + '</text>';
-   }
+   out += '<text data-hf-axis="x" x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="10" font-weight="400" fill="' + (r.projetado ? '#1F5E47' : '#5E6E82') + '">' + r.ano + '</text>';
   });
 
-  // Linha de Pessoal e Encargos (fórmula RCL x Pessoal: realizado 2019–2025 sólido + projetado 2026–2050 tracejado)
-  if (mostrarFolha){
-   for (const ehTrechoProj of [false, true]){
-    let dFolha = '', ligado = false;
-    serie.forEach((r, j) => {
-     const entra = ehTrechoProj ? (r.ano >= ANO_FIM) : (r.ano <= ANO_FIM);
-     const vf = folhaInfo.porAno.get(r.ano);
-     if (!entra || !Number.isFinite(vf)){ ligado = false; return; }
-     const cx = padL + stepX * (j + 0.5);
-     dFolha += (ligado ? 'L' : 'M') + cx.toFixed(1) + ' ' + yPos(vf).toFixed(1) + ' ';
-     ligado = true;
-    });
-    if (dFolha){
-     const dash = ehTrechoProj ? ' stroke-dasharray="6 4"' : '';
-     out += '<path d="' + dFolha + '" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-opacity="0.88" stroke-linejoin="round" stroke-linecap="round"/>';
-     out += '<path data-rl-folha-line="' + (ehTrechoProj ? 'proj' : 'real') + '" d="' + dFolha + '" fill="none" stroke="' + COR_FOLHA + '" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"' + dash + '/>';
-    }
-   }
-   serie.forEach((r, j) => {
-    const vf = folhaInfo.porAno.get(r.ano);
-    if (!Number.isFinite(vf)) return;
-    const ehAncora26 = r.ano === 2026 && Boolean(folhaInfo.proj2026Meta);
-    if (ehAncora26 || anosTopoVal.has(r.ano) || j === 0 || j === nAnos - 1){
-     const cx = padL + stepX * (j + 0.5);
-     out += '<circle cx="' + cx.toFixed(1) + '" cy="' + yPos(vf).toFixed(1) + '" r="' + (ehAncora26 ? '3.8' : '3.2') + '" fill="' + (ehAncora26 ? '#008A5B' : '#FFFFFF') + '" stroke="' + (ehAncora26 ? '#FFFFFF' : COR_FOLHA) + '" stroke-width="2"/>';
-    }
-   });
-   out += '<circle data-rl-folha-dot r="5.2" fill="' + COR_FOLHA + '" stroke="#FFFFFF" stroke-width="2.2" visibility="hidden"/>';
-  }
-
-  out += '<rect data-rl-hit x="' + padL + '" y="' + padT + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" style="cursor:crosshair"/>';
-  out += '</svg><div class="fp-tooltip" role="tooltip" hidden></div>';
+  out += '<rect data-rl-hit="" x="' + padL + '" y="' + padT + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" style="cursor:crosshair"/>';
+  out += '</svg><div class="fp-tooltip" role="tooltip" data-rl-balao hidden></div>';
   host.innerHTML = out;
 
   if (el('fpRlEmpNota')){
    const cotaHistPct = Number.isFinite(model?.cotaHist) ? pct(model.cotaHist, 1) : '—';
-   let notaEmp = 'Regras do FUNDEB e Outras Deduções (2026–2040 · CF art. 212-A, II, Lei 14.113/2020, EC 132/2023 e LC 227/2026): retenção de 20% sobre FPM regular (22,5/25,5 da conta, excluídos os 3% adicionais de jul/set/dez), ITR, IPVA, IPI-Exportação, Cota-Parte ICMS (2026–2032), Cota-Parte do IBS Estadual (2027–2040) e sobre a parcela vinculada ao ICMS histórico (' + cotaHistPct + ') do Fundo de Transição e do Seguro Receita (2029–2040). As Outras Deduções das 5 receitas próprias (IPTU, ITBI, IRRF, ISS e Taxas) são projetadas pela alíquota efetiva média histórica (2023–2025) de cada conta (as deduções de ISS acompanham sua redução e zeram em 2033). Recursos Livres (2026–2040) = Soma das receitas brutas projetadas (13 contas + 4 parcelas do IBS) − Outras Deduções − Deduções FUNDEB.';
-   if (mostrarFolha){
-    const cagrTxt = Number.isFinite(folhaInfo.cagrReal)
-     ? ((folhaInfo.cagrReal >= 0 ? '+' : '−') + pct(Math.abs(folhaInfo.cagrReal), 2) + ' a.a.')
-     : '—';
-    const anoBaseFolha = folhaInfo.anoBaseDtp ?? 2015;
-    notaEmp += ' Linha Pessoal e Encargos (mesma fórmula de RCL x Pessoal · ' + folhaInfo.estagio + '): realizado ' + folhaInfo.anoIni + '–' + folhaInfo.anoFim + ', 2026 via ' + folhaInfo.metodo26 + ' e projeção 2027–2040 pela taxa real composta ' + anoBaseFolha + '–2026 de ' + cagrTxt + '.';
-   } else if (folhaMarcada && (!folhaInfo || !folhaInfo.temDados)){
-    notaEmp += ' Pessoal e Encargos (fórmula RCL x Pessoal): sem dados de Despesa Total com Pessoal disponíveis para este município.';
-   }
+   let notaEmp = (serie.some(r=>r.pilha1Livre==null || r.pilha2Fundeb==null) ? '* Barra parcial por falta de receita livre ou do Fundeb. ' : '') + 'Do total bruto projetado, o painel desconta o custeio do CGIBS, as deduções do Fundeb e as demais deduções. A partir de 2027, o custeio incide sobre o IBS municipal e a cota estadual. A partir de 2029, inclui também a transição e o seguro-receita. ' +
+    'O modelo calcula o Fundeb sobre as parcelas de IBS após o custeio. Considera a cota estadual e a fração histórica do ICMS (' + cotaHistPct + ') da transição e do seguro. Aplica 20% também ao FPM regular (22,5/25,5), ITR, IPVA, IPI-Exportação e ICMS até sua extinção. ' +
+    'Para IPTU, ITBI, IRRF, ISS e taxas, estima as demais deduções pela proporção histórica de cada conta. A retenção já reduz a receita livre. A parcela do Fundeb corresponde à receita líquida da fonte 540, incluindo seus rendimentos. A projeção multiplica a retenção estimada pela razão entre essa receita e a retenção de 2025.';
+   notaEmp += ' Nos anos encerrados, a MSC informa o total das fontes 500 a 504. O painel desconta 20% do ICMS, IPVA, ITR e IPI-Exportação sobre os valores brutos da DCA. Em 2024 e 2025, o FPM líquido desconta apenas o FUNDEB da cota mensal e mantém as cotas extras integrais, sem desconto de PASEP. Quando a DCA agrupa as cotas, a retenção da cota mensal evita descontar o FUNDEB das extras. Se faltar uma retenção válida, o painel calcula 20% sobre a cota mensal ou, sem abertura, sobre 22,5/25,5 do total. Outras Receitas Próprias reúne a receita agropecuária, a contribuição de melhoria e a diferença positiva para o total livre. Outras Transferências reúne os repasses da União pela LC 176, o IPI-Exportação e o ITR. Se a soma das contas superar o total, o ajuste aparece abaixo de zero e o traço indica a receita total após o ajuste. Nas projeções, a diferença reflete a relação entre os totais da MSC e da DCA de 2025. A fonte 540 aparece separadamente no topo.';
    el('fpRlEmpNota').textContent = notaEmp;
   }
 
   const svg = host.querySelector('svg');
   const tip = host.querySelector('.fp-tooltip');
   const band = svg?.querySelector('[data-rl-band]');
-  const folhaDot = svg?.querySelector('[data-rl-folha-dot]');
   if (!svg || !tip) return;
 
   const clientParaXY = ev => {
@@ -3554,14 +4582,15 @@ function criarRecursosLivresEquilibrio(){
    if (j < 0 || j >= serie.length){
     tip.hidden = true;
     band?.setAttribute('visibility', 'hidden');
-    folhaDot?.setAttribute('visibility', 'hidden');
     svg.querySelectorAll('[data-rl-col]').forEach(g => g.classList.remove('fp-rl-bar-hover'));
     return;
    }
    const r = serie[j];
-   const totP = Math.max(0, r.pilha1Livre) + Math.max(0, r.pilha2Fundeb);
-   const pctP1 = totP > 0 ? (r.pilha1Livre / totP) : null;
-   const pctP2 = totP > 0 ? (r.pilha2Fundeb / totP) : null;
+   const totP = totaisEmp[j];
+   const completo = Number.isFinite(r.pilha1Livre) && Number.isFinite(r.pilha2Fundeb);
+   const anterior=serieCompleta.find(a=>a.ano===r.ano-1);
+   const totalAnterior=anterior?.receitaTotal ?? (Number.isFinite(anterior?.pilha1Livre) && Number.isFinite(anterior?.pilha2Fundeb)
+    ? anterior.pilha1Livre+anterior.pilha2Fundeb : null);
    const cx = padL + stepX * (j + 0.5);
 
    if (band){
@@ -3570,98 +4599,48 @@ function criarRecursosLivresEquilibrio(){
    }
    svg.querySelectorAll('[data-rl-col]').forEach(g => g.classList.toggle('fp-rl-bar-hover', Number(g.dataset.rlCol) === j));
 
-   const vFolha = mostrarFolha ? folhaInfo.porAno.get(r.ano) : null;
-   const temFolhaAno = Number.isFinite(vFolha);
-   const pctFolha = (temFolhaAno && totP > 0) ? (vFolha / totP) : null;
-   const pertoDaLinha = temFolhaAno && Math.abs(pt.y - yPos(vFolha)) <= 18;
-
-   if (folhaDot){
-    if (temFolhaAno){
-     folhaDot.setAttribute('cx', cx.toFixed(1));
-     folhaDot.setAttribute('cy', yPos(vFolha).toFixed(1));
-     folhaDot.setAttribute('r', pertoDaLinha ? '6.2' : '5.0');
-     folhaDot.setAttribute('visibility', 'visible');
-    } else {
-     folhaDot.setAttribute('visibility', 'hidden');
-    }
+   // A ordem da lista independe da ordem de desenho. A 540 é uma das
+   // receitas da barra e participa do mesmo total que as contas livres.
+   const contas=[...faixasLivres[j]];
+   if (r.pilha2Fundeb>0){
+    contas.push({
+     chave:'540',cor:COR_FUNDEB,valor:r.pilha2Fundeb,
+     nome:nomeFundebLivres,
+     base:yPos(Math.max(0,r.pilha1Livre)-negativos[j]),topo:yPos(positivos[j])
+    });
    }
-
+   const selecionada=Math.abs(pt.x-cx)<=barW/2 && contas.find(p=>pt.y>=p.topo && pt.y<=p.base);
+   contas.sort((a,b)=>b.valor-a.valor);
    const sit = r.projetado ? 'Projeção' : 'Realizado';
-   let extraHtml = '';
-   if (!r.projetado){
-    extraHtml =
-     '<div><span><i style="background:#5E4B3C"></i>Total Bruto (13 contas)</span><b>R$ ' + nf(r.receitaBruta) + ' mi</b></div>' +
-     '<div style="color:#FCECE8"><span><i style="background:' + COR_DEDUCAO + '"></i>Outras Deduções (5 contas)</span><b>− R$ ' + nf(r.outrasDeducoes) + ' mi</b></div>';
-   } else if (r.fundebDetalhe){
-    const fd = r.fundebDetalhe;
-    const fIcmsIbs = fd.icms + fd.ibsEst + fd.transicaoSeguro;
-    extraHtml =
-     '<div><span><i style="background:#5E4B3C"></i>Total Bruto Projetado</span><b>R$ ' + nf(r.receitaBruta) + ' mi</b></div>' +
-     (r.outrasDeducoes > 0.005
-      ? '<div style="color:#FCECE8"><span><i style="background:' + COR_DEDUCAO + '"></i>Outras Deduções (5 contas · proj.)</span><b>− R$ ' + nf(r.outrasDeducoes) + ' mi</b></div>'
-      : '') +
-     '<div style="color:#E3D5BE;font-size:.74rem"><span>FUNDEB FPM/ITR/IPVA/IPI-Exp</span><b>R$ ' + nf(fd.tradicionais) + ' mi</b></div>' +
-     '<div style="color:#E3D5BE;font-size:.74rem"><span>FUNDEB ICMS/IBS Est./Transição</span><b>R$ ' + nf(fIcmsIbs) + ' mi</b></div>';
-   }
-
-   const corPctFolha = pctFolha == null ? '#E3D5BE' : (pctFolha > 0.90 ? '#FCECE8' : (pctFolha > 0.70 ? '#E6C280' : '#E2F5EE'));
-   const metaF26 = (temFolhaAno && r.ano === 2026 && folhaInfo?.proj2026Meta) ? folhaInfo.proj2026Meta : null;
-   const metaF26Html = metaF26
-    ? ('<div style="color:#E2F5EE;font-size:.72rem"><span>Base DTP 2026</span><b>' + escapeHTML(metaF26.fonte || 'RREO + MSC') + '</b></div>' +
-       (metaF26.calibrado_rpps
-        ? '<div style="color:#E3D5BE;font-size:.71rem"><span>Calibração Exec./3.1 (2025)</span><b>' + nf(metaF26.fator_calibracao_2025 * 100, 1) + '%</b></div>'
-        : ''))
-    : '';
-   const folhaTopoHtml = temFolhaAno
-    ? ('<div style="color:#FFFFFF"><span><i style="background:#FFFFFF;border:2px solid #E2F5EE"></i>Pessoal e Encargos (DTP)</span><b>R$ ' + nf(vFolha) + ' mi</b></div>' +
-       '<div class="fp-rl-tip-sep-b" style="color:' + corPctFolha + '"><span>% de Rec. Livres + FUNDEB</span><b>' + (pctFolha != null ? pct(pctFolha, 1) : '—') + '</b></div>' + metaF26Html)
-    : '';
-   const folhaBaseHtml = temFolhaAno
-    ? ('<div class="fp-rl-tip-sep" style="color:#FFFFFF"><span><i style="background:#FFFFFF;border:2px solid #E2F5EE"></i>Pessoal e Encargos (DTP)</span><b>R$ ' + nf(vFolha) + ' mi</b></div>' +
-       '<div style="color:' + corPctFolha + '"><span>% de Rec. Livres + FUNDEB</span><b>' + (pctFolha != null ? pct(pctFolha, 1) : '—') + '</b></div>' + metaF26Html)
-    : '';
-
-   const receitasHtml =
-    '<div><span><i style="background:' + COR_LIQUIDO + '"></i>Recursos Livres' + (pctP1 != null ? ' (' + pct(pctP1, 1) + ')' : '') + '</span><b>R$ ' + nf(r.pilha1Livre) + ' mi</b></div>' +
-    '<div><span><i style="background:' + COR_FUNDEB + '"></i>Deduções FUNDEB' + (pctP2 != null ? ' (' + pct(pctP2, 1) + ')' : '') + '</span><b>R$ ' + nf(r.pilha2Fundeb) + ' mi</b></div>';
-
-   tip.innerHTML =
-    '<strong>' + r.ano + ' (' + sit + ') · ' + escapeHTML(unid) + '</strong>' +
-    (pertoDaLinha ? (folhaTopoHtml + receitasHtml + extraHtml) : (receitasHtml + folhaBaseHtml + extraHtml));
-
-   tip.hidden = false;
-   const box = host.getBoundingClientRect();
-   const relX = ev.clientX - box.left;
-   const left = relX + 18 + tip.offsetWidth <= box.width ? relX + 18 : Math.max(6, relX - 18 - tip.offsetWidth);
-   tip.style.left = left.toFixed(0) + 'px';
+   // Cada variação compara a mesma receita com o exercício anterior,
+   // inclusive em 2024, quando a base de 2023 está fora do eixo.
+   const linhaResumo=(nome,valor,base,total=false)=>{
+    const taxa=taxaAnualLivres(base,valor);
+    const variacao=taxa==null ? '—' : (taxa>0?'+':taxa<0?'−':'')+nf(Math.abs(taxa),1)+'%';
+    const disponivel=Number.isFinite(valor);
+    const montante=disponivel ? valorFaixa(valor) : '—';
+    return '<div class="fp-rl-resumo-receita'+(total?' fp-rl-tip-sep-b':'')+'"><span>'+nome+'</span><b>'+montante+'</b>'+
+     (disponivel?' <span class="fp-rl-variacao">('+variacao+')</span>':'')+'</div>';
+   };
+   const resumo=linhaResumo('Recursos livres',r.pilha1Livre,anterior?.pilha1Livre)+
+    linhaResumo('Fundeb 540',r.pilha2Fundeb,anterior?.pilha2Fundeb)+
+    linhaResumo('TOTAL',completo?totP:null,totalAnterior,true);
+   const composicao=contas.map(p=>{
+    const participacao=completo && totP>0 ? ' ('+pct(p.valor/totP,1)+')' : '';
+    return '<div data-rl-conta="'+escapeHTML(p.chave)+'" class="fp-rl-parte-livre'+(p===selecionada?' is-active':'')+
+     '"><span><i style="background:'+p.cor+'"></i>'+escapeHTML(p.nome)+participacao+'</span><b>'+valorFaixa(p.valor)+'</b></div>';
+   }).join('');
+   const aviso=completo ? '' : r.pilha1Livre==null && r.pilha2Fundeb==null
+    ? '<div>Receitas indisponíveis para o período</div>'
+    : '<div>Barra parcial · '+(r.pilha1Livre==null?'receita livre indisponível':'receita 540 indisponível')+'</div>';
+   tip.innerHTML='<strong>'+r.ano+' ('+sit+') · '+escapeHTML(unid)+'</strong>'+resumo+composicao+aviso;
+   posicionarBalaoRecursos(host,svg,tip,ev);
   };
-  svg.onpointerleave = () => {
+  svg.onpointerleave = svg.onpointercancel = () => {
    tip.hidden = true;
    band?.setAttribute('visibility', 'hidden');
-   folhaDot?.setAttribute('visibility', 'hidden');
    svg.querySelectorAll('[data-rl-col]').forEach(g => g.classList.remove('fp-rl-bar-hover'));
   };
-
-  const anRlEl = el('fpAnaliseRecursosLivres');
-  if (anRlEl){
-   const r25 = serie.find(r => r.ano === ANO_FIM) || serie.find(r => !r.projetado) || serie[0];
-   const r40 = serie.find(r => r.ano === ANO_EMP_FIM) || serie.at(-1);
-   const tot25 = r25 ? (Math.max(0, r25.pilha1Livre) + Math.max(0, r25.pilha2Fundeb)) : 0;
-   const shareLivre25 = tot25 > 0 ? (r25.pilha1Livre / tot25) : null;
-   const varLivre = (r25 && r40 && r25.ano !== r40.ano && r25.pilha1Livre > 0)
-    ? ((r40.pilha1Livre / r25.pilha1Livre) - 1) : null;
-   const varTxt = varLivre != null
-    ? (', com variação ' + (modoValor === 'real' ? 'real' : 'nominal') + ' de <span class="' + (varLivre >= 0 ? 'fp-an-gain' : 'fp-an-warn') + '">' + (varLivre >= 0 ? '+' : '−') + pct(Math.abs(varLivre), 1) + '</span> entre ' + r25.ano + ' e ' + r40.ano + ' (alcançando <span class="fp-an-hi">R$ ' + nf(r40.pilha1Livre, 1) + ' mi</span>)')
-    : '';
-   const dtp25 = folhaInfo?.temDados ? folhaInfo.porAno.get(r25?.ano) : null;
-   const dtp40 = folhaInfo?.temDados ? folhaInfo.porAno.get(r40?.ano) : null;
-   const folhaTxt = (Number.isFinite(dtp25) && r25?.pilha1Livre > 0 && Number.isFinite(dtp40) && r40?.pilha1Livre > 0)
-    ? (' Quando confrontada com a despesa de pessoal do Executivo (DTP), a folha compromete o equivalente a <span class="fp-an-hi">' + pct(dtp25 / r25.pilha1Livre, 1) + '</span> dos recursos livres em ' + r25.ano + ' e <span class="' + ((dtp40 / r40.pilha1Livre) > 0.85 ? 'fp-an-warn' : 'fp-an-gain') + '">' + pct(dtp40 / r40.pilha1Livre, 1) + '</span> em ' + r40.ano + '.')
-    : ' Marque a opção <strong>Pessoal e Encargos</strong> na legenda ou ajuste as taxas no simulador abaixo para avaliar a margem operacional frente à folha.';
-   anRlEl.innerHTML =
-    '<p>Os <strong>Recursos de livre destinação</strong> correspondem à parcela das receitas próprias e transferências constitucionais que permanece efetivamente disponível para custeio geral, folha de pagamento e investimentos do município, após o desconto das retenções automáticas do <strong>FUNDEB</strong> e das demais deduções legais da receita corrente.</p>' +
-    '<p>Em ' + (r25?.ano || ANO_FIM) + ', ' + escapeHTML(municipio.nome) + ' apurou <span class="fp-an-hi">R$ ' + nf(r25?.pilha1Livre || 0, 1) + ' mi</span> em recursos livres líquidos' + (shareLivre25 != null ? ' (' + pct(shareLivre25, 1) + ' do total após outras deduções)' : '') + varTxt + '.' + folhaTxt + '</p>';
-  }
  }
 
  // Gráfico de colunas empilhadas exclusivo das deduções que compõem o FUNDEB (2019–2040)
@@ -3683,7 +4662,7 @@ function criarRecursosLivresEquilibrio(){
 
   if (legEl){
    legEl.innerHTML = seriesUso.map(s =>
-    '<span class="fp-rl-leg-pill"><i style="background:' + s.cor + '"></i>' + escapeHTML(s.label) + '</span>'
+    '<span class="fp-rl-leg-pill"><i class="' + (s.linha ? 'fp-rl-leg-line' : '') + '" style="background:' + s.cor + '"></i>' + escapeHTML(s.label) + '</span>'
    ).join('');
   }
 
@@ -3731,32 +4710,32 @@ function criarRecursosLivresEquilibrio(){
 
   if (temProj){
    const xDiv = padL + stepX * (idx2025 + 1);
-   out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F9F4EB"/>';
-   out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#E3D5BE" stroke-dasharray="4 3"/>';
-   out += '<text x="' + (padL + 6) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#5E4B3C">Realizado</text>';
-   out += '<text x="' + (xDiv + 6).toFixed(1) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#008A5B">Projeção (2026–2040)</text>';
+   out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F1F5F9"/>';
+   out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#DCE4EB" stroke-dasharray="4 3"/>';
+   out += '<text x="' + (padL + 6) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#5E6E82">Realizado</text>';
+   out += '<text x="' + (xDiv + 6).toFixed(1) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#2D7A5E">Projeção (2026–2040)</text>';
   }
 
   for (const [mAno, mLbl] of [[2027, '2027 · IBS'], [2033, '2033 · Fim ISS/ICMS']]){
    const jm = serie.findIndex(r => r.ano === mAno);
    if (jm > 0 && jm < nAnos){
     const xm = padL + stepX * (jm + 0.5);
-    out += '<line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="22" y2="' + (padT + plotH) + '" stroke="#E3D5BE" stroke-dasharray="2 3"/>';
-    out += '<text x="' + xm.toFixed(1) + '" y="14" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5E4B3C">' + mLbl + '</text>';
+    out += '<line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="22" y2="' + (padT + plotH) + '" stroke="#DCE4EB" stroke-dasharray="2 3"/>';
+    out += '<text x="' + xm.toFixed(1) + '" y="14" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5E6E82">' + mLbl + '</text>';
    }
   }
 
   for (let v = 0; v <= maxY + passo * 0.001; v += passo){
    const yy = yPos(v);
    const isZero = Math.abs(v) < 1e-6;
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#E3D5BE" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#DCE4EB" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
    const lblY = ehPct
     ? (Math.round(v) + '%')
     : (isZero ? '0' : (v >= 10000 ? (nf(v / 1000, 1) + ' bi') : nf(v, v >= 100 ? 0 : 1)));
-   out += '<text x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="12" fill="#5E4B3C">' + lblY + '</text>';
+   out += '<text data-hf-axis="y" x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="400" fill="#5E6E82">' + lblY + '</text>';
   }
 
-  out += '<rect data-rl-band x="0" y="' + padT + '" width="' + Math.max(14, stepX - 3).toFixed(1) + '" height="' + plotH + '" rx="5" fill="#E2F5EE" fill-opacity="0.72" visibility="hidden"/>';
+  out += '<rect data-rl-band x="0" y="' + padT + '" width="' + Math.max(14, stepX - 3).toFixed(1) + '" height="' + plotH + '" rx="5" fill="#EDF6F2" fill-opacity="0.72" visibility="hidden"/>';
 
   serie.forEach((r, j) => {
    const tot = totaisAno[j];
@@ -3792,14 +4771,13 @@ function criarRecursosLivresEquilibrio(){
     const mostrarVal = nAnos <= 10 || anosTopoVal.has(r.ano) || j === 0 || j === nAnos - 1;
     if (mostrarVal){
      const isDest = r.ano === 2025 || j === nAnos - 1;
-     out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(padT - 6, yPos(tot) - 6).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (isDest ? '#0C1530' : '#2B1D12') + '">' + totLbl + '</text>';
+     out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(padT - 6, yPos(tot) - 6).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (isDest ? '#0F2942' : '#243947') + '">' + totLbl + '</text>';
     }
    }
 
    const mostrarAno = nAnos <= 10 || anosRotuloX.has(r.ano) || j === 0 || j === nAnos - 1;
    if (mostrarAno){
-    const isDest = r.ano === 2025 || j === nAnos - 1;
-    out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (r.projetado ? '#00603F' : '#5E4B3C') + '">' + r.ano + '</text>';
+    out += '<text data-hf-axis="x" x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="10" font-weight="400" fill="' + (r.projetado ? '#1F5E47' : '#5E6E82') + '">' + r.ano + '</text>';
    }
   });
 
@@ -3809,11 +4787,13 @@ function criarRecursosLivresEquilibrio(){
 
   if (el('fpRlFundebNota')){
    const cotaHistPct = Number.isFinite(model?.cotaHist) ? pct(model.cotaHist, 1) : '—';
+   const selo26Fb = rotuloFonteReceitas2026(receitas2026Atual);
    el('fpRlFundebNota').textContent =
     'Decomposição das deduções do FUNDEB (CF art. 212-A, II, Lei 14.113/2020, EC 132/2023 e LC 227/2026): ' +
     'em 2019–2025 exibem-se os valores efetivamente deduzidos na DCA/SICONFI por receita (ICMS, FPM, IPVA, IPI-Exportação e ITR). ' +
-    'Em 2026–2040, aplica-se retenção de 20% sobre FPM regular (22,5/25,5 da conta, excluídos os 3% adicionais de jul/set/dez), ITR, IPVA, IPI-Exportação, ' +
-    'Cota-Parte do ICMS (até 2032), Cota-Parte do IBS Estadual após CGIBS (2027–2040) e sobre a fração vinculada ao ICMS histórico (' + cotaHistPct + ') do Fundo de Transição e do Seguro-Receita (2029–2040). ' +
+    (selo26Fb ? 'Em 2026, as 8 principais receitas (incluindo ICMS, FPM, IPVA e ITR) são ancoradas em ' + selo26Fb + ' com sazonalidade padrão por tributo. ' : '') +
+    'Em 2026–2040, aplica-se retenção de 20% sobre FPM ordinário (sem as cotas adicionais), ITR, IPVA, IPI-Exportação, ' +
+    'Cota-Parte do ICMS (até 2032), Cota-Parte do IBS Estadual após CGIBS (2027–2040) e sobre a fração vinculada ao ICMS histórico (' + cotaHistPct + ') do Fundo de Transição e do Seguro-Receita (2029–2040), ambos após o custeio do CGIBS. ' +
     'Alterações feitas no Simulador de crescimento real logo abaixo recalculam este gráfico em tempo real.';
   }
 
@@ -3870,10 +4850,10 @@ function criarRecursosLivresEquilibrio(){
        const sh = tot > 0 ? pct(it.val / tot, 1) : '—';
        return '<div><span><i style="background:' + it.cor + '"></i>' + escapeHTML(it.label) + ' (' + sh + ')</span><b>R$ ' + nf(it.val, 2) + ' mi</b></div>';
       }).join('')
-    : '<div style="color:#E3D5BE">Sem deduções registradas neste ano.</div>';
+    : '<div style="color:#DCE4EB">Sem deduções registradas neste ano.</div>';
 
    const yoyHtml = yoy != null
-    ? '<div style="color:' + (yoy >= 0 ? '#E2F5EE' : '#FCECE8') + ';font-size:.75rem"><span>Variação vs. ' + serie[j - 1].ano + '</span><b>' + (yoy >= 0 ? '+' : '−') + pct(Math.abs(yoy), 1) + '</b></div>'
+    ? '<div style="color:' + (yoy >= 0 ? '#EDF6F2' : '#FBF1F1') + ';font-size:var(--hf-fs-nota)"><span>Variação vs. ' + serie[j - 1].ano + '</span><b>' + (yoy >= 0 ? '+' : '−') + pct(Math.abs(yoy), 1) + '</b></div>'
     : '';
 
    tip.innerHTML =
@@ -3990,7 +4970,7 @@ function criarRecursosLivresEquilibrio(){
 
   if (nota){
    const tipoTaxa = ultimoModoValor === 'real' ? 'real (corrigida pelo IPCA para dez/2026)' : 'nominal (a preços correntes)';
-   nota.textContent = 'CAGR 19–25 exibida em base ' + tipoTaxa + '. A coluna "Taxa Proj. 2026+ (Real a.a.)" mostra a CAGR real efetiva de 2025 a 2050 sob o modelo calibrado de tendência amortecida (shrinkage + travas + convergência com meia-vida H): IPTU, Taxas, IPVA (0,6×19–25) e ITBI/ITR (base média 23–25) convergem ao crescimento populacional e de renda real; IRRF converge a mín(Folha DTP, Pop+0,9·Renda); FPM aplica faixas populacionais TCU (LC 62/89 + LC 198/23) + 0,85·Rec.Nac; IPI-Exportação aplica redutor de −50% em 2027 (EC 132/2023) + 0,60·Rec.Nac; LC 176/2020 zera em 2038; Contrib. Melhoria (média 21–25) e Rec. Agropecuária (média 23–25) evitam extrapolação exponencial; ISS e ICMS seguem a aba Projeção (2026–2032).';
+   nota.textContent = 'Esta tabela mostra o modelo de referência até 2050. As premissas municipais de 2027 a 2040 são aplicadas no simulador. CAGR 19–25 exibida em base ' + tipoTaxa + '. A coluna "Taxa Proj. 2026+ (Real a.a.)" mostra a CAGR real efetiva de 2025 a 2050 sob o modelo calibrado de tendência amortecida (shrinkage + travas + convergência com meia-vida H): IPTU, Taxas, IPVA (0,6×19–25) e ITBI/ITR (base média 23–25) convergem ao crescimento populacional e de renda real; IRRF converge a mín(Folha DTP, Pop+0,9·Renda); FPM segue a projeção anual do Supabase quando disponível; IPI-Exportação aplica redutor de −50% em 2027 (EC 132/2023) + 0,60·Rec.Nac; LC 176/2020 zera em 2038; Contrib. Melhoria (média 21–25) e Rec. Agropecuária (média 23–25) evitam extrapolação exponencial; ISS e ICMS seguem a aba Projeção (2026–2032).';
   }
  }
 
@@ -4010,43 +4990,53 @@ function criarRecursosLivresEquilibrio(){
    rows = [];
   }
 
-  const porAno = new Map();
+  // Seleciona cada indicador pelo fechamento. Linhas antigas sem bimestre
+  // só suprem lacunas e a ordem das linhas recebidas não escolhe o valor.
+  const campos = new Map([
+   ['MDE_PCT_APLICADO', 'mdePct'], ['MDE_VALOR_APURADO', 'mdeValNom'],
+   ['ASPS_PCT_APLICADO', 'aspsPct'], ['ASPS_VALOR_APURADO', 'aspsValNom'],
+   ['3.2', 'aspsPctSiops']
+  ]);
+  const candidatos = new Map();
   for (const r of (Array.isArray(rows) ? rows : [])){
    const ano = Number(r.ano);
-   if (!Number.isFinite(ano)) continue;
-   const bim = r.bimestre != null ? Number(r.bimestre) : 6;
-   if (Number.isFinite(bim) && bim !== 6) continue;
-   if (!porAno.has(ano)){
-    porAno.set(ano, {
-     mdePct: null,
-     mdeValNom: null,
-     aspsPct: null,
-     aspsPctSiops: null,
-     aspsValNom: null
-    });
-   }
-   const entry = porAno.get(ano);
-   const codInd = String(r.codigo_indicador || '').trim();
-   const pctVal = (r.valor_percentual != null && Number.isFinite(Number(r.valor_percentual))) ? Number(r.valor_percentual) : null;
-   const realVal = (r.valor_reais != null && Number.isFinite(Number(r.valor_reais))) ? Number(r.valor_reais) : null;
-
-   if (codInd === 'MDE_PCT_APLICADO' && pctVal !== null){
-    entry.mdePct = pctVal;
-   } else if (codInd === 'MDE_VALOR_APURADO' && realVal !== null){
-    entry.mdeValNom = realVal / 1e6;
-   } else if (codInd === 'ASPS_PCT_APLICADO' && pctVal !== null){
-    entry.aspsPct = pctVal;
-   } else if (codInd === 'ASPS_VALOR_APURADO' && realVal !== null){
-    entry.aspsValNom = realVal / 1e6;
-   } else if (codInd === '3.2' && String(r.fonte || '').toUpperCase() === 'SIOPS' && pctVal !== null){
-    entry.aspsPctSiops = pctVal;
+   if (!Number.isInteger(ano) || ano < 2019 || ano > 2025) continue;
+   const bim = String(r.bimestre ?? '').trim();
+   if (bim && Number(bim) !== 6) continue;
+   const campo = campos.get(String(r.codigo_indicador ?? '').trim());
+   if (!campo) continue;
+   const fonte = String(r.fonte ?? '').trim().toUpperCase();
+   const fonteValida = campo === 'aspsPctSiops' ? fonte === 'SIOPS' : !fonte || /SICONFI|RREO/.test(fonte);
+   if (!fonteValida) continue;
+   const monetario = campo === 'mdeValNom' || campo === 'aspsValNom';
+   const bruto = monetario ? r.valor_reais : r.valor_percentual;
+   if (bruto == null || String(bruto).trim() === '' || !Number.isFinite(Number(bruto))) continue;
+   const prioridade = (bim ? 2 : 0) + (fonte ? 1 : 0);
+   const valor = monetario ? Number(bruto) / 1e6 : Number(bruto);
+   if (!candidatos.has(ano)) candidatos.set(ano, new Map());
+   const porCampo = candidatos.get(ano), anterior = porCampo.get(campo);
+   if (!anterior || prioridade > anterior.prioridade){
+    porCampo.set(campo, { prioridade, valor });
+   } else if (prioridade === anterior.prioridade && valor !== anterior.valor){
+    anterior.valor = null;
    }
   }
 
-  for (const [, entry] of porAno.entries()){
+  const porAno = new Map();
+  for (const [ano, porCampo] of candidatos){
+   const entry = { mdePct:null, mdeValNom:null, aspsPct:null, aspsPctSiops:null, aspsValNom:null };
+   for (const [campo, candidato] of porCampo){
+    if (candidato.valor === null){
+     console.warn('[Equilíbrio Fiscal · MDE/ASPS] Valores conflitantes para o indicador', cod7, ano, campo);
+    }
+    entry[campo] = candidato.valor;
+   }
+   entry.aspsPctFonte = entry.aspsPct === null ? null : 'RREO';
    if (entry.aspsPct === null && entry.aspsPctSiops !== null){
     entry.aspsPct = entry.aspsPctSiops;
+    entry.aspsPctFonte = 'SIOPS';
    }
+   porAno.set(ano, entry);
   }
 
   if (porAno.size > 0) cacheIndicadoresMdeAsps.set(cod7, porAno);
@@ -4127,12 +5117,12 @@ function criarRecursosLivresEquilibrio(){
   for (let v = 0; v <= maxY + passo * 0.001; v += passo){
    const yy = yPos(v);
    const isZero = Math.abs(v) < 1e-6;
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + (isZero ? '#E3D5BE' : '#E3D5BE') + '" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + (isZero ? '#DCE4EB' : '#DCE4EB') + '" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
    const lblY = isZero ? '0' : (v >= 10000 ? (nf(v / 1000, 1) + ' bi') : nf(v, v >= 100 ? 0 : 1));
-   out += '<text x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="12" fill="#5E4B3C">' + lblY + '</text>';
+   out += '<text data-hf-axis="y" x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="400" fill="#5E6E82">' + lblY + '</text>';
   }
 
-  out += '<rect data-lrf-band x="0" y="' + padT + '" width="' + Math.max(20, stepX - 6).toFixed(1) + '" height="' + plotH + '" rx="6" fill="#E2F5EE" fill-opacity="0.65" visibility="hidden"/>';
+  out += '<rect data-lrf-band x="0" y="' + padT + '" width="' + Math.max(20, stepX - 6).toFixed(1) + '" height="' + plotH + '" rx="6" fill="#EDF6F2" fill-opacity="0.65" visibility="hidden"/>';
 
   dados.forEach((d, j) => {
    const cx = padL + stepX * (j + 0.5);
@@ -4149,26 +5139,26 @@ function criarRecursosLivresEquilibrio(){
      out += '<rect x="' + xBar.toFixed(1) + '" y="' + yTopProp.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + hProp.toFixed(1) + '" fill="' + COR_LIQUIDO + '"/>';
     }
     if (hTransf > 0){
-     out += '<rect x="' + xBar.toFixed(1) + '" y="' + yTopTot.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + hTransf.toFixed(1) + '" fill="#C48B58"/>';
+     out += '<rect x="' + xBar.toFixed(1) + '" y="' + yTopTot.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + hTransf.toFixed(1) + '" fill="#8C5029"/>';
     }
     if (hProp > 0 && hTransf > 0){
      out += '<line x1="' + xBar.toFixed(1) + '" x2="' + (xBar + barW).toFixed(1) + '" y1="' + yTopProp.toFixed(1) + '" y2="' + yTopProp.toFixed(1) + '" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="1"/>';
     }
     out += '</g>';
-    out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(13, yTopTot - 6).toFixed(1) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0C1530">' + fmtCurto(d.total) + '</text>';
+    out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(13, yTopTot - 6).toFixed(1) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0F2942">' + fmtCurto(d.total) + '</text>';
    }
 
-   out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="' + (j === dados.length - 1 ? '700' : '600') + '" fill="#5E4B3C">' + d.ano + '</text>';
+   out += '<text data-hf-axis="x" x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="10" font-weight="400" fill="#5E6E82">' + d.ano + '</text>';
   });
 
   if (temPct){
    for (let p = 0; p <= maxPctY + passoPct * 0.001; p += passoPct){
     const yp = yPctPos(p);
-    out += '<text x="' + (W - padR + 7) + '" y="' + (yp + 4).toFixed(1) + '" text-anchor="start" font-size="11" fill="#0C1530">' + nf(p, 0) + '%</text>';
+    out += '<text data-hf-axis="y" x="' + (W - padR + 7) + '" y="' + (yp + 4).toFixed(1) + '" text-anchor="start" font-size="10" font-weight="400" fill="#0F2942">' + nf(p, 0) + '%</text>';
    }
    const yMin = yPctPos(minConstPct);
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yMin.toFixed(1) + '" y2="' + yMin.toFixed(1) + '" stroke="#D94624" stroke-width="1.4" stroke-dasharray="4 3" stroke-opacity="0.9"/>';
-   out += '<text x="' + (W - padR - 4) + '" y="' + Math.max(padT + 10, yMin - 4).toFixed(1) + '" text-anchor="end" font-size="9.5" font-weight="700" fill="#D94624">Mín. ' + nf(minConstPct, 0) + '%</text>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yMin.toFixed(1) + '" y2="' + yMin.toFixed(1) + '" stroke="#942A2A" stroke-width="1.4" stroke-dasharray="4 3" stroke-opacity="0.9"/>';
+   out += '<text x="' + (W - padR - 4) + '" y="' + Math.max(padT + 10, yMin - 4).toFixed(1) + '" text-anchor="end" font-size="9.5" font-weight="700" fill="#942A2A">Mín. ' + nf(minConstPct, 0) + '%</text>';
 
    const pts = [];
    dados.forEach((d, j) => {
@@ -4179,13 +5169,13 @@ function criarRecursosLivresEquilibrio(){
    });
    if (pts.length > 1){
     const dPath = pts.map((pt, idx) => (idx === 0 ? 'M' : 'L') + pt.x.toFixed(1) + ' ' + pt.y.toFixed(1)).join(' ');
-    out += '<path d="' + dPath + '" fill="none" stroke="#0C1530" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+    out += '<path d="' + dPath + '" fill="none" stroke="#0F2942" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
    }
    pts.forEach(pt => {
     const abaixoMin = pt.pct < minConstPct;
-    const fillCor = abaixoMin ? '#D94624' : '#0C1530';
+    const fillCor = abaixoMin ? '#942A2A' : '#0F2942';
     out += '<circle cx="' + pt.x.toFixed(1) + '" cy="' + pt.y.toFixed(1) + '" r="3.6" fill="' + fillCor + '" stroke="#FFFFFF" stroke-width="1.3"/>';
-    out += '<text x="' + pt.x.toFixed(1) + '" y="' + Math.max(padT + 9, pt.y - 6).toFixed(1) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="' + (abaixoMin ? '#D94624' : '#0C1530') + '">' + nf(pt.pct, 1) + '%</text>';
+    out += '<text x="' + pt.x.toFixed(1) + '" y="' + Math.max(padT + 9, pt.y - 6).toFixed(1) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="' + (abaixoMin ? '#942A2A' : '#0F2942') + '">' + nf(pt.pct, 1) + '%</text>';
    });
   }
 
@@ -4235,21 +5225,21 @@ function criarRecursosLivresEquilibrio(){
      .slice(0, 5);
 
     const maioresHtml = maiores.length
-     ? '<div class="fp-rl-tip-sep" style="color:#5E4B3C;font-size:.71rem"><span>Principais receitas no ano</span><b>R$ mi</b></div>' +
-       maiores.map(m => '<div style="color:#E3D5BE;font-size:.74rem"><span>' + escapeHTML(m.curta) + '</span><b>' + nf(m.val) + '</b></div>').join('')
+     ? '<div class="fp-rl-tip-sep" style="color:#5E6E82;font-size:var(--hf-fs-nota)"><span>Principais receitas no ano</span><b>R$ mi</b></div>' +
+       maiores.map(m => '<div style="color:#DCE4EB;font-size:var(--hf-fs-nota)"><span>' + escapeHTML(m.curta) + '</span><b>' + nf(m.val) + '</b></div>').join('')
      : '';
 
     const yoyHtml = yoy != null
-     ? '<div><span>Variação vs. ' + prev.ano + '</span><b style="color:' + (yoy >= 0 ? '#E2F5EE' : '#FCECE8') + '">' + (yoy >= 0 ? '+' : '−') + pct(Math.abs(yoy), 1) + '</b></div>'
+     ? '<div><span>Variação vs. ' + prev.ano + '</span><b style="color:' + (yoy >= 0 ? '#EDF6F2' : '#FBF1F1') + '">' + (yoy >= 0 ? '+' : '−') + pct(Math.abs(yoy), 1) + '</b></div>'
      : '';
 
     const dedHtml = d.deducoes > 0.005
-     ? '<div style="color:#FCECE8;font-size:.74rem"><span>Outras deduções já abatidas</span><b>− R$ ' + nf(d.deducoes) + ' mi</b></div>'
+     ? '<div style="color:#FBF1F1;font-size:var(--hf-fs-nota)"><span>Outras deduções já abatidas</span><b>− R$ ' + nf(d.deducoes) + ' mi</b></div>'
      : '';
 
     const pctTxtTip = (d.pctAplicado != null && Number.isFinite(d.pctAplicado)) ? (nf(d.pctAplicado, 2) + '%') : '—';
     const acimaMin = (d.pctAplicado != null && Number.isFinite(d.pctAplicado)) ? (d.pctAplicado >= minConstPct) : null;
-    const pctCorTip = acimaMin === null ? '#E3D5BE' : (acimaMin ? '#E2F5EE' : '#FCECE8');
+    const pctCorTip = acimaMin === null ? '#DCE4EB' : (acimaMin ? '#EDF6F2' : '#FBF1F1');
     const valApurHtml = (d.valAplicado != null && Number.isFinite(d.valAplicado))
      ? '<div><span>Despesa Apurada (RREO A14)</span><b>R$ ' + nf(d.valAplicado) + ' mi</b></div>'
      : '';
@@ -4259,9 +5249,9 @@ function criarRecursosLivresEquilibrio(){
      '<div><span><i style="background:#FFFFFF"></i>Total Líquido (' + cfg.contas.length + ' contas)</span><b>R$ ' + nf(d.total) + ' mi</b></div>' +
      yoyHtml +
      '<div><span><i style="background:' + COR_LIQUIDO + '"></i>Impostos Próprios (' + pct(pProp, 1) + ')</span><b>R$ ' + nf(d.proprios) + ' mi</b></div>' +
-     '<div><span><i style="background:#C48B58"></i>Transferências (' + pct(pTransf, 1) + ')</span><b>R$ ' + nf(d.transf) + ' mi</b></div>' +
+     '<div><span><i style="background:#8C5029"></i>Transferências (' + pct(pTransf, 1) + ')</span><b>R$ ' + nf(d.transf) + ' mi</b></div>' +
      dedHtml +
-     '<div class="fp-rl-tip-sep" style="color:#E2F5EE"><span>' + escapeHTML(cfg.minLabel) + '</span><b>R$ ' + nf(minVal) + ' mi</b></div>' +
+     '<div class="fp-rl-tip-sep" style="color:#EDF6F2"><span>' + escapeHTML(cfg.minLabel) + '</span><b>R$ ' + nf(minVal) + ' mi</b></div>' +
      (d.pctAplicado != null ? '<div style="color:' + pctCorTip + '"><span>% Aplicado Oficial (Mín. ' + nf(minConstPct, 0) + '%)</span><b>' + pctTxtTip + (acimaMin ? ' ✓' : ' !') + '</b></div>' : '') +
      valApurHtml +
      maioresHtml;
@@ -4333,6 +5323,60 @@ function criarRecursosLivresEquilibrio(){
   }
  }
 
+ // Na Educação o FPM inclui as cotas extras. Na Saúde entra só a cota mensal.
+ // A série anual do Supabase já inclui os coeficientes e o cenário de crescimento.
+ const RECEITA_LRF = {
+  '11125000': NORM_IPTU, '11125300': NORM_ITBI, '11130300': NORM_IRRF,
+  '17115100': NORM_FPM, '17115110': NORM_FPM,
+  '17215100': NORM_IPVA, '17215200': NORM_IPI_EXP, '17115200': NORM_ITR
+ };
+
+ // Trajetória de Editar premissas sobre a base de cada área. Na falta de
+ // referência, permanecem as séries calibradas, inclusive as exclusivas da LRF.
+ function aplicarTaxasLrf(chave, serie, anoFim){
+  const ref = simTaxasPadrao.get(chave);
+  const base2026 = serie.get(2026);
+  if (!(ref?.base2026 > 0 && base2026 > 0)) return;
+  const taxa = taxaFutura(chave, ref.cagr);
+  if (!Number.isFinite(taxa)) return;
+  for (let ano = 2027; ano <= anoFim; ano++){
+   serie.set(ano, base2026 * fatorFuturoReceita(chave,ref.cagr,taxa,ano,simOverrides.has(chave)));
+  }
+ }
+
+ // Reutilizar a trajetória real da Projeção, inclusive IPM e transição.
+ // Quando houver âncora 2026 (MSC/RREO), parte do valor de 2026 e acompanha a curva 2027–2032.
+ function projetarTributoLrf(serie,chave,baseReal,fracao,ler,ehBase,anoFim,cenario,ancora2026=null){
+  const ref26=ler(2026,chave);
+  const referencia=ler(2025,chave)||ref26;
+  const temAncora=Number.isFinite(ancora2026) && ancora2026>0;
+  for(let ano=2026;ano<=anoFim;ano++){
+   let valor=0;
+   if(ano<=2032){
+    if(temAncora){
+     if(ano===2026) valor=ancora2026;
+     else if(ref26>0) valor=ancora2026*(ler(ano,chave)/ref26);
+     else {
+      const taxa=ehBase?0:(Number.isFinite(cenario[chave])?cenario[chave]/100:0);
+      const ipm=chave==='icms' && ano>=2027 && typeof dadosIpmIcms2027==='function'
+       ? dadosIpmIcms2027(municipio,cenario.tipoBase)?.fator2027??1 : 1;
+      valor=ancora2026*(1+taxa)**(ano-2026)*ipm*transicao(ano).legado;
+     }
+    }
+    else if(ehBase) valor=ler(ano,chave)*fracao;
+    else if(referencia>0) valor=baseReal*(ler(ano,chave)/referencia);
+    else if(baseReal>0){
+     // Há apenas a base da área. Aplicar o crescimento ao valor integral.
+     const taxa=Number.isFinite(cenario[chave])?cenario[chave]/100:0;
+     const ipm=chave==='icms' && ano>=2027 && typeof dadosIpmIcms2027==='function'
+      ? dadosIpmIcms2027(municipio,cenario.tipoBase)?.fator2027??1 : 1;
+     valor=baseReal*(1+taxa)**(ano-2026)*ipm*transicao(ano).legado;
+    }
+   }
+   serie.set(ano,Math.max(0,valor));
+  }
+ }
+
  // Constrói a série projetada (2026–2040, em R$ mi dez/2026) das contas MDE (FPM unificado) + 4 parcelas do IBS (CF art. 212 · EC 132/2023)
  function construirProjecaoEducacao2026_2040(serieNominal){
   const ehBase = !ehCenarioProjetado();
@@ -4367,19 +5411,6 @@ function criarRecursosLivresEquilibrio(){
   });
   const porAnoReal = new Map(serieRealMde.map(r => [r.ano, r]));
 
-  const MAPA_INFO_BRUTA = {
-   '11125000': NORM_IPTU,
-   '11125300': NORM_ITBI,
-   '11130300': NORM_IRRF,
-   '17115100': NORM_FPM,
-   '17215100': NORM_IPVA,
-   '17215200': NORM_IPI_EXP,
-   '17115200': NORM_ITR
-  };
-
-  const span15 = ANO_EDU_FIM - ANO_FIM;
-  const taxasMap = new Map();
-  const seriesPadraoPorNorm = new Map();
   const seriesAtivasPorNorm = new Map();
 
   // Proporção histórica ISSQN vs. Adicional ISS (FCP) para distribuir o ISS do Cenário Base
@@ -4387,87 +5418,54 @@ function criarRecursosLivresEquilibrio(){
   const v25Fcp = porAnoReal.get(2025)?.detalheMde?.['11145120'] ?? porAnoReal.get(2024)?.detalheMde?.['11145120'] ?? 0;
   const somaIssHist = v25Iss + v25Fcp;
 
+  const fpm=ultimaInfoProjReal.get(NORM_FPM)?.fpm;
   for (const ct of CONTAS_EDU_GRAF){
+   if (ct.norm===NORM_FPM && fpm){
+    seriesAtivasPorNorm.set(ct.norm,fpm.total);
+    continue;
+   }
    const v25 = porAnoReal.get(2025)?.detalheMde?.[ct.norm] ?? 0;
    const v24 = porAnoReal.get(2024)?.detalheMde?.[ct.norm] ?? 0;
    const baseReal = v25 > 0 ? v25 : (v24 > 0 ? v24 : 0);
 
-   const seriePad = new Map();
    const serieAtv = new Map();
-   let taxaPadrao40 = 0;
-   let origemTaxa = 'Sem base';
+
+   const brutaNormEdu = RECEITA_LRF[ct.norm];
+   const c26Edu = brutaNormEdu ? obterContaReceita2026(brutaNormEdu) : null;
+   const v26LrfEdu = c26Edu ? (ct.grupo === 'proprio' ? c26Edu.liqMi : c26Edu.brutaMi) : null;
 
    if (ct.norm === '11145110' || ct.norm === '11145120'){
-    // ISSQN e Adicional ISS (FCP): seguem a trajetória de ISS da aba Projeção (redução 2029–2032 e extinção em 2033)
-    const iss25 = lerRealModel(2025, 'iss');
     const shareSub = somaIssHist > 0 ? (ct.norm === '11145110' ? (v25Iss / somaIssHist) : (v25Fcp / somaIssHist)) : (ct.norm === '11145110' ? 1 : 0);
-    for (let ano = 2026; ano <= ANO_EDU_FIM; ano++){
-     let v = 0;
-     if (ano <= 2032){
-      const issAno = lerRealModel(ano, 'iss');
-      if (ehBase){
-       v = issAno * shareSub;
-      } else if (baseReal > 0){
-       if (iss25 > 0){
-        v = baseReal * (issAno / iss25);
-       } else {
-        const g2728 = (Number.isFinite(cenInflProj.iss) ? cenInflProj.iss : 4) / 100;
-        const g29plus = taxaRealNacional(ano, cenInflProj) / 100;
-        const mult = ano <= 2028 ? Math.pow(1 + g2728, ano - 2025) : (Math.pow(1 + g2728, 3) * Math.pow(1 + g29plus, ano - 2028));
-        const fatTrans = ano <= 2028 ? 1 : (1 - 0.10 * (ano - 2028));
-        v = baseReal * mult * Math.max(0, fatTrans);
-       }
-      }
-     }
-     seriePad.set(ano, Math.max(0, v));
-     serieAtv.set(ano, Math.max(0, v));
-    }
-    origemTaxa = ehBase ? 'Cenário Base · ISS (zera 2033)' : 'Aba Projeção · ISS (zera 2033)';
+    const c26IssEdu = obterContaReceita2026(NORM_ISS);
+    const ancIssEdu = c26IssEdu ? c26IssEdu.liqMi * shareSub : null;
+    projetarTributoLrf(serieAtv,'iss',baseReal,shareSub,lerRealModel,ehBase,ANO_EDU_FIM,cenInflProj,ancIssEdu);
    } else if (ct.norm === '17215000'){
-    // Cota-Parte ICMS: segue a trajetória de ICMS da aba Projeção (redução 2029–2032 e extinção em 2033)
-    const icms25 = lerRealModel(2025, 'icms');
-    for (let ano = 2026; ano <= ANO_EDU_FIM; ano++){
-     let v = 0;
-     if (ano <= 2032){
-      const icmsAno = lerRealModel(ano, 'icms');
-      if (ehBase){
-       v = icmsAno;
-      } else if (baseReal > 0){
-       if (icms25 > 0){
-        v = baseReal * (icmsAno / icms25);
-       } else {
-        const g2728 = (Number.isFinite(cenInflProj.icms) ? cenInflProj.icms : 2.5) / 100;
-        const g29plus = taxaRealNacional(ano, cenInflProj) / 100;
-        const mult = ano <= 2028 ? Math.pow(1 + g2728, ano - 2025) : (Math.pow(1 + g2728, 3) * Math.pow(1 + g29plus, ano - 2028));
-        const fatTrans = ano <= 2028 ? 1 : (1 - 0.10 * (ano - 2028));
-        v = baseReal * mult * Math.max(0, fatTrans);
-       }
-      }
-     }
-     seriePad.set(ano, Math.max(0, v));
-     serieAtv.set(ano, Math.max(0, v));
-    }
-    origemTaxa = ehBase ? 'Cenário Base · ICMS (zera 2033)' : 'Aba Projeção · ICMS (zera 2033)';
-   } else if (baseReal > 0){
+    const c26IcmsEdu = obterContaReceita2026(NORM_ICMS);
+    projetarTributoLrf(serieAtv,'icms',baseReal,1,lerRealModel,ehBase,ANO_EDU_FIM,cenInflProj,c26IcmsEdu ? c26IcmsEdu.brutaMi : null);
+   } else if (baseReal > 0 || (v26LrfEdu != null && v26LrfEdu > 0)){
     if (ehBase){
-     // Cenário Base: congela todas as receitas permanentes a partir de 2026 (0% inflação, 0% crescimento real)
+     // Cenário Base: congela todas as receitas permanentes a partir de 2026 (usando a âncora 2026 quando disponível)
+     const baseCong = (v26LrfEdu != null && v26LrfEdu > 0) ? v26LrfEdu : baseReal;
      for (let ano = 2026; ano <= ANO_EDU_FIM; ano++){
-      seriePad.set(ano, baseReal);
-      serieAtv.set(ano, baseReal);
+      serieAtv.set(ano, baseCong);
      }
-     taxaPadrao40 = 0;
-     origemTaxa = 'Cenário Base (congelado · 0% real)';
     } else {
      // Cenário Projetado: contas permanentes (IPTU, ITBI, IRRF, FPM, IPVA, IPI-Exp, ITR, IOF-Ouro, Transf. Estados/União)
-     const brutaNorm = MAPA_INFO_BRUTA[ct.norm];
+     const brutaNorm = brutaNormEdu;
      const infoBruta = brutaNorm ? ultimaInfoProjReal.get(brutaNorm) : null;
-     if (infoBruta && infoBruta.baseReal > 0 && infoBruta.serieRealPorAno){
+     if (v26LrfEdu != null && v26LrfEdu > 0){
+      serieAtv.set(2026, v26LrfEdu);
+      const b26Info = infoBruta?.serieRealPorAno?.get(2026);
+      for (let ano = 2027; ano <= ANO_EDU_FIM; ano++){
+       const vb = infoBruta?.serieRealPorAno?.get(ano);
+       serieAtv.set(ano, (b26Info > 0 && Number.isFinite(vb)) ? Math.max(0, v26LrfEdu * (vb / b26Info)) : v26LrfEdu);
+      }
+     } else if (infoBruta && infoBruta.baseReal > 0 && infoBruta.serieRealPorAno){
       const escala = baseReal / infoBruta.baseReal;
       for (let ano = 2026; ano <= ANO_EDU_FIM; ano++){
        const vb = infoBruta.serieRealPorAno.get(ano) ?? 0;
-       seriePad.set(ano, Math.max(0, vb * escala));
+       serieAtv.set(ano, Math.max(0, vb * escala));
       }
-      origemTaxa = infoBruta.rotuloCurto || 'Modelo calibrado';
      } else {
       const met = calcularMetricasCagr(serieRealMde, r => r.detalheMde[ct.norm] || 0, 2019, 2025);
       const gObs = Number.isFinite(met.cagr) ? met.cagr : 0.025;
@@ -4479,41 +5477,18 @@ function criarRecursosLivresEquilibrio(){
        const gLp = Math.max(0, 0.50 * m.gNac);
        const gt = gLp + (gIni - gLp) * Math.pow(0.5, dt / 5);
        val = Math.max(0, val * (1 + gt));
-       seriePad.set(ano, val);
-      }
-      origemTaxa = 'Conv. 19–25 (H=5a)';
-     }
-
-     const v40Pad = seriePad.get(ANO_EDU_FIM) ?? 0;
-     taxaPadrao40 = (baseReal > 0 && v40Pad > 0) ? (Math.pow(v40Pad / baseReal, 1 / span15) - 1) : 0;
-     taxaPadrao40 = Math.round(taxaPadrao40 * 1000) / 1000;
-
-     if (eduSimOverrides.has(ct.norm)){
-      const gSim = eduSimOverrides.get(ct.norm);
-      const fatorAnual = (1 + taxaPadrao40 > 0.01) ? ((1 + gSim) / (1 + taxaPadrao40)) : null;
-      for (let ano = 2026; ano <= ANO_EDU_FIM; ano++){
-       const vp = seriePad.get(ano) ?? 0;
-       if (fatorAnual != null){
-        serieAtv.set(ano, Math.max(0, vp * Math.pow(fatorAnual, ano - ANO_FIM)));
-       } else {
-        serieAtv.set(ano, Math.max(0, baseReal * Math.pow(1 + gSim, ano - ANO_FIM)));
-       }
-      }
-     } else {
-      for (let ano = 2026; ano <= ANO_EDU_FIM; ano++){
-       serieAtv.set(ano, seriePad.get(ano) ?? 0);
+       serieAtv.set(ano, val);
       }
      }
+
+     aplicarTaxasLrf(brutaNorm, serieAtv, ANO_EDU_FIM);
     }
    } else {
     for (let ano = 2026; ano <= ANO_EDU_FIM; ano++){
-     seriePad.set(ano, 0);
      serieAtv.set(ano, 0);
     }
    }
 
-   taxasMap.set(ct.norm, { taxaPadrao: taxaPadrao40, baseReal, origemTaxa });
-   seriesPadraoPorNorm.set(ct.norm, seriePad);
    seriesAtivasPorNorm.set(ct.norm, serieAtv);
   }
 
@@ -4523,65 +5498,10 @@ function criarRecursosLivresEquilibrio(){
    for (let ano = 2026; ano <= ANO_EDU_FIM; ano++){
     sIbs.set(ano, ano < 2027 ? 0 : lerRealModel(ano, ctIbs.projCampo));
    }
-   seriesPadraoPorNorm.set(ctIbs.norm, sIbs);
    seriesAtivasPorNorm.set(ctIbs.norm, sIbs);
   }
 
-  eduSimTaxasPadrao = taxasMap;
-  return { taxasMap, seriesPadraoPorNorm, seriesAtivasPorNorm, cenInflProj, ehBase };
- }
-
- function montarLinhaSimEducacao(norm){
-  const ct = CONTAS_EDU_GRAF.find(c => c.norm === norm);
-  if (!ct) return '';
-  const pad = eduSimTaxasPadrao.get(norm) || { taxaPadrao: 0, baseReal: 0, origemTaxa: 'Sem base' };
-  const semBase = !(pad.baseReal > 0.0005);
-  const mod = !semBase && eduSimOverrides.has(norm);
-  const taxaAtiva = mod ? eduSimOverrides.get(norm) : pad.taxaPadrao;
-  const baseTxt = semBase ? 'sem base' : ('R$ ' + nf(pad.baseReal, pad.baseReal >= 100 ? 0 : 1) + ' mi');
-  const nomeCurto = ct.curta
-   .replace('Cota-Parte ', '')
-   .replace('Transf. Estados (1.7.2.9.53)', 'Transf. Est. (53)')
-   .replace('Transf. União (1.7.1.9.61)', 'Transf. União (61)');
-  const tipTitle = ct.cod + ' · ' + ct.curta + ' · Base 2025: ' + baseTxt + ' · Padrão 2026–2040: ' + formatarTaxaInput(pad.taxaPadrao) + '% a.a. (' + pad.origemTaxa + ')';
-  return '<div class="fp-rl-sim-row' + (mod ? ' is-modified' : '') + (semBase ? ' is-disabled' : '') + '" data-edu-sim-card="' + norm + '" title="' + escapeHTML(tipTitle) + '">' +
-   '<div class="fp-rl-sim-name-col">' +
-    '<i class="fp-rl-sim-dot" style="background:' + ct.cor + '" aria-hidden="true"></i>' +
-    '<span class="fp-rl-sim-lbl">' + escapeHTML(nomeCurto) + '</span>' +
-    '<span class="fp-rl-sim-base">' + escapeHTML(baseTxt) + '</span>' +
-   '</div>' +
-   '<div class="fp-rl-sim-stepper">' +
-    '<button type="button" class="fp-rl-sim-step" data-edu-step="-0.5" data-edu-key="' + norm + '"' + (semBase ? ' disabled' : '') + ' aria-label="Reduzir crescimento real de ' + escapeHTML(ct.curta) + ' em 0,5 p.p.">−</button>' +
-    '<span class="fp-rl-sim-val-wrap">' +
-     '<input type="text" inputmode="decimal" class="fp-rl-sim-input" data-edu-key="' + norm + '" value="' + escapeHTML(semBase ? '0,0' : formatarTaxaInput(taxaAtiva)) + '"' + (semBase ? ' disabled' : '') + ' aria-label="Crescimento real anual 2026–2040 de ' + escapeHTML(ct.curta) + ' em %">' +
-     '<span class="fp-rl-sim-pct" aria-hidden="true">%</span>' +
-    '</span>' +
-    '<button type="button" class="fp-rl-sim-step" data-edu-step="0.5" data-edu-key="' + norm + '"' + (semBase ? ' disabled' : '') + ' aria-label="Aumentar crescimento real de ' + escapeHTML(ct.curta) + ' em 0,5 p.p.">+</button>' +
-   '</div>' +
-  '</div>';
- }
-
- function fecharModalSimEducacao(){
-  const modal = el('fpRlEduSimModal');
-  if (modal) modal.classList.remove('open');
-  const link = el('fpRlEduSimOpenLink');
-  if (link) link.setAttribute('aria-expanded', 'false');
- }
-
- function abrirModalSimEducacao(){
-  const modal = el('fpRlEduSimModal');
-  if (!modal || !ehCenarioProjetado()) return;
-  modal.classList.add('open');
-  const link = el('fpRlEduSimOpenLink');
-  if (link) link.setAttribute('aria-expanded', 'true');
-  const card = el('fpRlEduSimulador');
-  if (card && card.classList.contains('is-dragged')){
-   const r = card.getBoundingClientRect();
-   const maxL = Math.max(8, window.innerWidth - r.width - 8);
-   const maxT = Math.max(8, window.innerHeight - 52);
-   card.style.left = Math.max(8, Math.min(maxL, r.left)) + 'px';
-   card.style.top = Math.max(8, Math.min(maxT, r.top)) + 'px';
-  }
+  return { seriesAtivasPorNorm, cenInflProj };
  }
 
  function fecharModalTabelaEducacao(){
@@ -4607,74 +5527,57 @@ function criarRecursosLivresEquilibrio(){
   }
  }
 
- function renderizarSimuladorEducacaoUI(d25, d33, d40, total2040Padrao){
-  const triggerWrap = el('fpRlEduSimTriggerWrap');
-  const grid = el('fpRlEduSimGrid');
-  if (!grid) return;
-  if (!ultimaSerieNominal.length || !d40?.tem || !ehCenarioProjetado()){
-   if (triggerWrap) triggerWrap.hidden = true;
-   fecharModalSimEducacao();
-   return;
-  }
-  if (triggerWrap) triggerWrap.hidden = false;
-
-  const col1 = EDU_SIM_TODAS.slice(0, 5);
-  const col2 = EDU_SIM_TODAS.slice(5, 10);
-
-  grid.innerHTML =
-   '<div class="fp-rl-sim-col">' +
-    col1.map(montarLinhaSimEducacao).join('') +
-   '</div>' +
-   '<div class="fp-rl-sim-col">' +
-    col2.map(montarLinhaSimEducacao).join('') +
-   '</div>';
-
-  const temAlt = eduSimOverrides.size > 0;
-  if (el('fpRlEduSimReset')) el('fpRlEduSimReset').hidden = !temAlt;
-
-  let textoResumo = '';
-  let ehNeg = false;
-  if (temAlt){
-   const diffBase = (d40?.total || 0) - (total2040Padrao || 0);
-   const pctBase = total2040Padrao > 0 ? (diffBase / total2040Padrao) : null;
-   const diffMin = diffBase * 0.25;
-   if (Math.abs(diffBase) >= 0.05){
-    const sinal = diffBase > 0 ? '+' : '−';
-    const pctTxt = pctBase != null ? (' (' + (diffBase > 0 ? '+' : '−') + pct(Math.abs(pctBase), 1) + ')') : '';
-    textoResumo = 'Base 2040: ' + sinal + 'R$ ' + nf(Math.abs(diffBase), 1) + ' mi' + pctTxt + ' · Mín. 25%: ' + sinal + 'R$ ' + nf(Math.abs(diffMin), 1) + ' mi';
-    ehNeg = diffBase < 0;
-   }
-  }
-
-  for (const resEl of [el('fpRlEduSimResumo'), el('fpRlEduSimResumoInline')]){
-   if (!resEl) continue;
-   if (!textoResumo){
-    resEl.hidden = true;
-    resEl.textContent = '';
-   } else {
-    resEl.textContent = textoResumo;
-    resEl.classList.toggle('is-neg', ehNeg);
-    resEl.hidden = false;
-   }
-  }
- }
-
  function recalcularPorSimuladorEducacao(){
   if (!ultimaSerie.length) return;
   renderizarGraficoEducacaoLrf('fpRlGraficoEducacao', ultimaSerie, ultimoModoValor, ultimoIndEscaladoMap);
  }
 
- function aplicarTaxaSimuladorEducacao(norm, novaTaxaDec){
-  if (!ehCenarioProjetado() || !Number.isFinite(novaTaxaDec)) return;
-  const pad = eduSimTaxasPadrao.get(norm);
-  if (!pad || !(pad.baseReal > 0.0005)) return;
-  const padArred = Math.round(pad.taxaPadrao * 1000) / 1000;
-  if (Math.abs(novaTaxaDec - pad.taxaPadrao) < 0.00055 || Math.abs(novaTaxaDec - padArred) < 0.0001){
-   eduSimOverrides.delete(norm);
-  } else {
-   eduSimOverrides.set(norm, novaTaxaDec);
+
+ // A base da DCA pode diferir da base usada pelo município no RREO.
+ // O valor e o percentual são indicadores independentes do Anexo 14.
+ function legendaDespesaLrf(dados){
+  const historico = dados.filter(d => !d.projetado);
+  const n = historico.filter(d => Number.isFinite(d.valAplicado)).length;
+  if (!n) return '<span class="fp-rl-leg-pill">Despesa do RREO 14 indisponível</span>';
+  const ausentes = n < historico.length
+   ? '<span class="fp-rl-leg-pill">Sem ponto nos anos sem valor apurado</span>' : '';
+  return '<span class="fp-rl-leg-pill"><i class="fp-rl-leg-line" style="background:#0F2942"></i>Despesa apurada (RREO 14)</span>' + ausentes;
+ }
+
+ function linhaDespesaLrf(dados, minConstPct, padL, stepX, yPos){
+  const pontos = [], caminho = [];
+  let anterior = null;
+  dados.forEach((d, j) => {
+   if (d.projetado || !Number.isFinite(d.valAplicado)) return;
+   const x = (padL + stepX * (j + 0.5)).toFixed(1);
+   const y = yPos(d.valAplicado).toFixed(1);
+   const abaixo = Number.isFinite(d.pctAplicado) && d.pctAplicado < minConstPct;
+   caminho.push((d.ano === anterior + 1 ? 'L' : 'M') + x + ' ' + y);
+   pontos.push('<circle data-lrf-despesa="' + d.ano + '" cx="' + x + '" cy="' + y + '" r="3.4" fill="' + (abaixo ? '#942A2A' : '#0F2942') + '" stroke="#FFFFFF" stroke-width="1.4"/>');
+   anterior = d.ano;
+  });
+  if (!pontos.length) return '';
+  const linha = caminho.join(' ');
+  return '<g pointer-events="none" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
+   '<path d="' + linha + '" stroke="#FFFFFF" stroke-width="3.8" stroke-opacity="0.88"/>' +
+   '<path d="' + linha + '" stroke="#0F2942" stroke-width="2"/>' + pontos.join('') + '</g>';
+ }
+
+ function temDicaLrf(d){
+  return d && (d.tem || Number.isFinite(d.valAplicado) || Number.isFinite(d.pctAplicado));
+ }
+
+ function dicaDespesaLrf(d, minimo){
+  if (d.projetado) return '';
+  let html = '';
+  if (Number.isFinite(d.pctAplicado)){
+   const atinge = d.pctAplicado >= minimo;
+   const fonte = d.pctSiops ? 'SIOPS' : 'RREO 14';
+   html += '<div style="color:' + (atinge ? '#EDF6F2' : '#FBF1F1') + '"><span>% aplicado (' + fonte + ')</span><b>' +
+    nf(d.pctAplicado, 2) + '%' + (atinge ? ' ✓' : ' !') + '</b></div>';
   }
-  recalcularPorSimuladorEducacao();
+  const despesa = Number.isFinite(d.valAplicado) ? 'R$ ' + nf(d.valAplicado) + ' mi' : 'Indisponível';
+  return html + '<div><span>Despesa Apurada (RREO A14)</span><b>' + despesa + '</b></div>';
  }
 
  function renderizarGraficoEducacaoLrf(containerId, serie, modoValor, indMap){
@@ -4686,12 +5589,13 @@ function criarRecursosLivresEquilibrio(){
   if (!host) return;
 
   const ehBase = !ehCenarioProjetado();
-  const unid = (ehBase || modoValor === 'real') ? 'R$ mi · dez/2026' : 'R$ mi · nominal';
+  const unid = modoValor === 'real' ? 'R$ mi · dez/2026' : 'R$ mi · nominal';
   if (el('fpRlEduSub')){
-   el('fpRlEduSub').textContent = 'Com a nova dinâmica dos impostos sobre consumo, é importante ajustar o comportamento de todas as receitas municipais.';
+   const selo26 = rotuloFonteReceitas2026(receitas2026Atual);
+   el('fpRlEduSub').textContent = 'As barras mostram a base de impostos para Educação. A linha mostra a despesa apurada em MDE no Anexo 14 do RREO (' + unid + (selo26 ? ' · Base 2026: ' + selo26 : '') + ').';
   }
 
-  const { seriesPadraoPorNorm, seriesAtivasPorNorm, cenInflProj } = construirProjecaoEducacao2026_2040(ultimaSerieNominal);
+  const { seriesAtivasPorNorm, cenInflProj } = construirProjecaoEducacao2026_2040(ultimaSerieNominal);
   const ANOS_HIST = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
   const porAno = new Map((serie || []).map(r => [r.ano, r]));
   const mapaInd = indMap instanceof Map ? indMap : new Map();
@@ -4719,15 +5623,12 @@ function criarRecursosLivresEquilibrio(){
   });
 
   // Constrói os exercícios projetados de 2026 a 2040 (em Cenário Base: 0% inflação e 0% crescimento real)
-  let total2040Padrao = 0;
   for (let ano = 2026; ano <= ANO_EDU_FIM; ano++){
    const infl26 = (ehBase || modoValor === 'real') ? 1 : inflacaoAcumulada(anoPrecos, ano, cenInflProj);
    const detAno = {};
-   let propAno = 0, transfAno = 0, ibsAno = 0, totPadAno = 0;
+   let propAno = 0, transfAno = 0, ibsAno = 0;
 
    for (const ct of CONTAS_EDU_GRAF){
-    const vPad = (seriesPadraoPorNorm.get(ct.norm)?.get(ano) ?? 0) * infl26;
-    totPadAno += vPad;
     const vAtv = Math.max(0, (seriesAtivasPorNorm.get(ct.norm)?.get(ano) ?? 0) * infl26);
     detAno[ct.norm] = vAtv;
     if (ct.grupo === 'proprio') propAno += vAtv;
@@ -4735,11 +5636,9 @@ function criarRecursosLivresEquilibrio(){
    }
    for (const ctIbs of CONTAS_MDE_IBS){
     const vIbs = Math.max(0, (seriesAtivasPorNorm.get(ctIbs.norm)?.get(ano) ?? 0) * infl26);
-    totPadAno += vIbs;
     detAno[ctIbs.norm] = vIbs;
     ibsAno += vIbs;
    }
-   if (ano === ANO_EDU_FIM) total2040Padrao = totPadAno;
 
    const totAno = propAno + transfAno + ibsAno;
    dados.push({
@@ -4763,9 +5662,7 @@ function criarRecursosLivresEquilibrio(){
    if (tbody) tbody.innerHTML = '';
    if (tfoot) tfoot.innerHTML = '';
    if (anEl) anEl.innerHTML = '<p>Sem registros suficientes das contas de impostos no SICONFI (2019–2025) para gerar a leitura analítica deste município.</p>';
-   if (el('fpRlEduSimTriggerWrap')) el('fpRlEduSimTriggerWrap').hidden = true;
    if (el('fpRlEduTblOpenLink')) el('fpRlEduTblOpenLink').hidden = true;
-   fecharModalSimEducacao();
    fecharModalTabelaEducacao();
    return;
   }
@@ -4788,14 +5685,11 @@ function criarRecursosLivresEquilibrio(){
    const pillsContas = contasAtivas.map(ct =>
     '<span class="fp-rl-leg-pill"><i style="background:' + ct.cor + '"></i>' + escapeHTML(ct.curta) + '</span>'
    ).join('');
-   const pillMin25 = '<span class="fp-rl-leg-pill"><i class="fp-rl-leg-line" style="background:#D94624;height:3px;border-radius:2px"></i>Mínimo constitucional MDE (25% de cada barra)</span>';
-   const pillAplic25 = temPct
-    ? '<span class="fp-rl-leg-pill"><i class="fp-rl-leg-line" style="background:#0C1530;height:2.5px;border-radius:2px"></i>% aplicado oficial (2019–2025 · RREO)</span>'
-    : '';
-   legEl.innerHTML = pillsContas + pillMin25 + pillAplic25;
+   const pillMin25 = '<span class="fp-rl-leg-pill"><i class="fp-rl-leg-line" style="background:#942A2A;height:3px;border-radius:2px"></i>Mínimo constitucional MDE (25% de cada barra)</span>';
+   legEl.innerHTML = pillsContas + pillMin25 + legendaDespesaLrf(dados);
   }
 
-  const maxVal = Math.max(0.01, ...dados.map(d => d.total));
+  const maxVal = Math.max(0.01, ...dados.map(d => Math.max(d.total, d.valAplicado ?? 0)));
   const bruto = maxVal / 4;
   const ordem = Math.pow(10, Math.floor(Math.log10(bruto || 1)));
   const passo = ([1, 2, 2.5, 5, 10].find(m => m * ordem >= bruto) ?? 10) * ordem;
@@ -4826,30 +5720,30 @@ function criarRecursosLivresEquilibrio(){
 
   if (temProj){
    const xDiv = padL + stepX * (idx2025 + 1);
-   out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F9F4EB"/>';
-   out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#E3D5BE" stroke-dasharray="4 3"/>';
-   out += '<text x="' + (padL + 6) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#5E4B3C">Realizado</text>';
-   out += '<text x="' + (xDiv + 6).toFixed(1) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#008A5B">' + (ehBase ? 'Cenário Base (2026–2040)' : 'Projeção (2026–2040)') + '</text>';
+   out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F1F5F9"/>';
+   out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#DCE4EB" stroke-dasharray="4 3"/>';
+   out += '<text x="' + (padL + 6) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#5E6E82">Realizado</text>';
+   out += '<text x="' + (xDiv + 6).toFixed(1) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#2D7A5E">' + (ehBase ? 'Cenário Base (2026–2040)' : 'Projeção (2026–2040)') + '</text>';
   }
 
   for (const [mAno, mLbl] of [[2027, '2027 · IBS'], [2033, '2033 · Fim ISS/ICMS']]){
    const jm = dados.findIndex(r => r.ano === mAno);
    if (jm > 0 && jm < nAnos){
     const xm = padL + stepX * (jm + 0.5);
-    out += '<line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="22" y2="' + (padT + plotH) + '" stroke="#E3D5BE" stroke-dasharray="2 3"/>';
-    out += '<text x="' + xm.toFixed(1) + '" y="14" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5E4B3C">' + mLbl + '</text>';
+    out += '<line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="22" y2="' + (padT + plotH) + '" stroke="#DCE4EB" stroke-dasharray="2 3"/>';
+    out += '<text x="' + xm.toFixed(1) + '" y="14" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5E6E82">' + mLbl + '</text>';
    }
   }
 
   for (let v = 0; v <= maxY + passo * 0.001; v += passo){
    const yy = yPos(v);
    const isZero = Math.abs(v) < 1e-6;
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#E3D5BE" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#DCE4EB" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
    const lblY = isZero ? '0' : (v >= 10000 ? (nf(v / 1000, 1) + ' bi') : nf(v, v >= 100 ? 0 : 1));
-   out += '<text x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="12" fill="#5E4B3C">' + lblY + '</text>';
+   out += '<text data-hf-axis="y" x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="400" fill="#5E6E82">' + lblY + '</text>';
   }
 
-  out += '<rect data-lrf-band x="0" y="' + padT + '" width="' + Math.max(14, stepX - 3).toFixed(1) + '" height="' + plotH + '" rx="5" fill="#E2F5EE" fill-opacity="0.72" visibility="hidden"/>';
+  out += '<rect data-lrf-band x="0" y="' + padT + '" width="' + Math.max(14, stepX - 3).toFixed(1) + '" height="' + plotH + '" rx="5" fill="#EDF6F2" fill-opacity="0.72" visibility="hidden"/>';
 
   dados.forEach((d, j) => {
    const cx = padL + stepX * (j + 0.5);
@@ -4881,16 +5775,14 @@ function criarRecursosLivresEquilibrio(){
     if (mostrarVal){
      const isDest = d.ano === 2025 || j === nAnos - 1;
      const yTopTot = yPos(d.total);
-     out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(padT - 6, yTopTot - 6).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (isDest ? '#0C1530' : '#2B1D12') + '">' + fmtCurto(d.total) + '</text>';
+     out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(padT - 6, yTopTot - 6).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (isDest ? '#0F2942' : '#243947') + '">' + fmtCurto(d.total) + '</text>';
     }
    }
 
    const mostrarAno = nAnos <= 10 || anosRotuloX.has(d.ano) || j === 0 || j === nAnos - 1;
    if (mostrarAno){
-    const isDest = d.ano === 2025 || j === nAnos - 1;
     const yAnoLbl = padT + plotH + 17;
-    const fsAno = d.projetado ? '11.5' : '10.6';
-    out += '<text x="' + cx.toFixed(1) + '" y="' + yAnoLbl.toFixed(1) + '" text-anchor="middle" font-size="' + fsAno + '" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (d.projetado ? '#00603F' : '#5E4B3C') + '">' + d.ano + '</text>';
+    out += '<text data-hf-axis="x" x="' + cx.toFixed(1) + '" y="' + yAnoLbl.toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="400" fill="' + (d.projetado ? '#1F5E47' : '#5E6E82') + '">' + d.ano + '</text>';
    }
   });
 
@@ -4905,36 +5797,18 @@ function criarRecursosLivresEquilibrio(){
    const yMin = yPos(d.total * 0.25);
    out += '<g data-lrf-min25="' + j + '" pointer-events="none">';
    out += '<line x1="' + x1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y1="' + yMin.toFixed(1) + '" y2="' + yMin.toFixed(1) + '" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" stroke-opacity="0.92"/>';
-   out += '<line x1="' + x1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y1="' + yMin.toFixed(1) + '" y2="' + yMin.toFixed(1) + '" stroke="#D94624" stroke-width="2.2" stroke-linecap="round"/>';
+   out += '<line x1="' + x1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y1="' + yMin.toFixed(1) + '" y2="' + yMin.toFixed(1) + '" stroke="#942A2A" stroke-width="2.2" stroke-linecap="round"/>';
    out += '</g>';
    ultimoMarcador = { x2, yMin };
   });
   if (ultimoMarcador){
-   out += '<text x="' + (ultimoMarcador.x2 + 5).toFixed(1) + '" y="' + (ultimoMarcador.yMin + 3.5).toFixed(1) + '" text-anchor="start" font-size="9.8" font-weight="700" fill="#D94624">Mín. 25%</text>';
+   out += '<text x="' + (ultimoMarcador.x2 + 5).toFixed(1) + '" y="' + (ultimoMarcador.yMin + 3.5).toFixed(1) + '" text-anchor="start" font-size="9.8" font-weight="700" fill="#942A2A">Mín. 25%</text>';
   }
 
-  // Percentual oficial aplicado em Educação (MDE · 2019–2025): linha proporcional nas barras + faixa de valores abaixo do eixo X
+  out += linhaDespesaLrf(dados, minConstPct, padL, stepX, yPos);
   if (temPct){
-   const ptsAplic = [];
-   dados.forEach((d, j) => {
-    if (!d.projetado && d.tem && d.total > 0 && d.pctAplicado != null && Number.isFinite(d.pctAplicado)){
-     const cx = padL + stepX * (j + 0.5);
-     const valAplic = Math.min(maxY * 0.98, d.total * (d.pctAplicado / 100));
-     ptsAplic.push({ x: cx, y: yPos(valAplic), pct: d.pctAplicado });
-    }
-   });
-   if (ptsAplic.length > 1){
-    const dPathAplic = ptsAplic.map((pt, idx) => (idx === 0 ? 'M' : 'L') + pt.x.toFixed(1) + ' ' + pt.y.toFixed(1)).join(' ');
-    out += '<path d="' + dPathAplic + '" fill="none" stroke="#FFFFFF" stroke-width="3.8" stroke-opacity="0.88" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>';
-    out += '<path d="' + dPathAplic + '" fill="none" stroke="#0C1530" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>';
-   }
-   ptsAplic.forEach(pt => {
-    const abaixo = pt.pct < minConstPct;
-    out += '<circle cx="' + pt.x.toFixed(1) + '" cy="' + pt.y.toFixed(1) + '" r="3.4" fill="' + (abaixo ? '#D94624' : '#0C1530') + '" stroke="#FFFFFF" stroke-width="1.4" pointer-events="none"/>';
-   });
-
    const yPctRow = padT + plotH + 39;
-   out += '<text x="' + (padL - 9) + '" y="' + (yPctRow + 3).toFixed(1) + '" text-anchor="end" font-size="9.5" font-weight="700" fill="#0C1530">% Aplic.</text>';
+   out += '<text x="' + (padL - 9) + '" y="' + (yPctRow + 3).toFixed(1) + '" text-anchor="end" font-size="9.5" font-weight="700" fill="#0F2942">% Aplic.</text>';
    dados.forEach((d, j) => {
     if (d.projetado) return;
     const cx = padL + stepX * (j + 0.5);
@@ -4942,8 +5816,8 @@ function criarRecursosLivresEquilibrio(){
      const abaixo = d.pctAplicado < minConstPct;
      const pctLbl = d.pctAplicado >= 100 ? (nf(d.pctAplicado, 0) + '%') : (nf(d.pctAplicado, 1) + '%');
      const pillW = Math.min(33, Math.max(28, stepX - 2.4));
-     out += '<rect x="' + (cx - pillW / 2).toFixed(1) + '" y="' + (yPctRow - 7.5).toFixed(1) + '" width="' + pillW.toFixed(1) + '" height="15" rx="4" fill="' + (abaixo ? '#FCECE8' : '#E2F5EE') + '" stroke="' + (abaixo ? '#F3B3A3' : '#9ADAC3') + '" stroke-width="0.8"/>';
-     out += '<text x="' + cx.toFixed(1) + '" y="' + (yPctRow + 3).toFixed(1) + '" text-anchor="middle" font-size="8.4" font-weight="700" fill="' + (abaixo ? '#B83214' : '#00603F') + '">' + pctLbl + '</text>';
+     out += '<rect x="' + (cx - pillW / 2).toFixed(1) + '" y="' + (yPctRow - 7.5).toFixed(1) + '" width="' + pillW.toFixed(1) + '" height="15" rx="4" fill="' + (abaixo ? '#FBF1F1' : '#EDF6F2') + '" stroke="' + (abaixo ? '#F3B3A3' : '#9ADAC3') + '" stroke-width="0.8"/>';
+     out += '<text x="' + cx.toFixed(1) + '" y="' + (yPctRow + 3).toFixed(1) + '" text-anchor="middle" font-size="8.4" font-weight="700" fill="' + (abaixo ? '#7F2222' : '#1F5E47') + '">' + pctLbl + '</text>';
     } else {
      out += '<text x="' + cx.toFixed(1) + '" y="' + (yPctRow + 3).toFixed(1) + '" text-anchor="middle" font-size="9" fill="#94A3B8">—</text>';
     }
@@ -4975,7 +5849,7 @@ function criarRecursosLivresEquilibrio(){
 
    svg.onpointermove = ev => {
     const j = Math.floor((clientParaX(ev) - padL) / stepX);
-    if (j < 0 || j >= dados.length || !dados[j].tem){
+    if (!temDicaLrf(dados[j])){
      tip.hidden = true;
      band?.setAttribute('visibility', 'hidden');
      svg.querySelectorAll('[data-lrf-col]').forEach(g => g.classList.remove('fp-rl-bar-hover'));
@@ -4983,7 +5857,7 @@ function criarRecursosLivresEquilibrio(){
     }
     const d = dados[j];
     const prev = j > 0 && dados[j - 1].tem ? dados[j - 1] : null;
-    const yoy = (prev && prev.total > 0) ? (d.total / prev.total - 1) : null;
+    const yoy = (d.tem && prev && prev.total > 0) ? (d.total / prev.total - 1) : null;
     const minVal = d.total * 0.25;
 
     if (band){
@@ -4998,37 +5872,30 @@ function criarRecursosLivresEquilibrio(){
      .sort((a, b) => b.val - a.val);
 
     const contasHtml = itensContas.length
-     ? '<div class="fp-rl-tip-sep" style="color:#E3D5BE;font-size:.71rem"><span>Composição das receitas (' + itensContas.length + ' ativas)</span><b>R$ mi</b></div>' +
+     ? '<div class="fp-rl-tip-sep" style="color:#DCE4EB;font-size:var(--hf-fs-nota)"><span>Composição das receitas (' + itensContas.length + ' ativas)</span><b>R$ mi</b></div>' +
        itensContas.map(m => {
         const sh = d.total > 0 ? pct(m.val / d.total, 1) : '—';
-        return '<div style="font-size:.73rem"><span><i style="background:' + m.cor + '"></i>' + escapeHTML(m.curta) + ' (' + sh + ')</span><b>' + nf(m.val, 2) + '</b></div>';
+        return '<div style="font-size:var(--hf-fs-nota)"><span><i style="background:' + m.cor + '"></i>' + escapeHTML(m.curta) + ' (' + sh + ')</span><b>' + nf(m.val, 2) + '</b></div>';
        }).join('')
      : '';
 
     const yoyHtml = yoy != null
-     ? '<div><span>Variação vs. ' + prev.ano + '</span><b style="color:' + (yoy >= 0 ? '#E2F5EE' : '#FCECE8') + '">' + (yoy >= 0 ? '+' : '−') + pct(Math.abs(yoy), 1) + '</b></div>'
+     ? '<div><span>Variação vs. ' + prev.ano + '</span><b style="color:' + (yoy >= 0 ? '#EDF6F2' : '#FBF1F1') + '">' + (yoy >= 0 ? '+' : '−') + pct(Math.abs(yoy), 1) + '</b></div>'
      : '';
 
     const dedHtml = !d.projetado && d.deducoes > 0.005
-     ? '<div style="color:#FCECE8;font-size:.73rem"><span>Outras deduções já abatidas</span><b>− R$ ' + nf(d.deducoes) + ' mi</b></div>'
+     ? '<div style="color:#FBF1F1;font-size:var(--hf-fs-nota)"><span>Outras deduções já abatidas</span><b>− R$ ' + nf(d.deducoes) + ' mi</b></div>'
      : '';
 
-    const pctTxtTip = (d.pctAplicado != null && Number.isFinite(d.pctAplicado)) ? (nf(d.pctAplicado, 2) + '%') : '—';
-    const acimaMin = (d.pctAplicado != null && Number.isFinite(d.pctAplicado)) ? (d.pctAplicado >= minConstPct) : null;
-    const pctCorTip = acimaMin === null ? '#E3D5BE' : (acimaMin ? '#E2F5EE' : '#FCECE8');
-    const valApurHtml = (d.valAplicado != null && Number.isFinite(d.valAplicado))
-     ? '<div><span>Despesa Apurada (RREO A14)</span><b>R$ ' + nf(d.valAplicado) + ' mi</b></div>'
-     : '';
     const sit = d.projetado ? (ehBase ? 'Cenário Base' : 'Projeção') : 'Realizado';
 
     tip.innerHTML =
      '<strong>' + d.ano + ' (' + sit + ') · Base Educação LRF (' + escapeHTML(unid) + ')</strong>' +
-     '<div><span><i style="background:#FFFFFF"></i>Total Base MDE (CF art. 212)</span><b>R$ ' + nf(d.total) + ' mi</b></div>' +
+     '<div><span><i style="background:#FFFFFF"></i>Total Base MDE (CF art. 212)</span><b>' + (d.tem ? 'R$ ' + nf(d.total) + ' mi' : 'Indisponível') + '</b></div>' +
      yoyHtml +
      dedHtml +
-     '<div class="fp-rl-tip-sep" style="color:#E2F5EE"><span>Mínimo Educação (25% · CF art. 212)</span><b>R$ ' + nf(minVal) + ' mi</b></div>' +
-     (d.pctAplicado != null ? '<div style="color:' + pctCorTip + '"><span>% Aplicado Oficial (Mín. 25%)</span><b>' + pctTxtTip + (acimaMin ? ' ✓' : ' !') + '</b></div>' : '') +
-     valApurHtml +
+     (d.tem ? '<div class="fp-rl-tip-sep" style="color:#EDF6F2"><span>Mínimo Educação (25% · CF art. 212)</span><b>R$ ' + nf(minVal) + ' mi</b></div>' : '') +
+     dicaDespesaLrf(d, minConstPct) +
      contasHtml;
 
     tip.hidden = false;
@@ -5119,8 +5986,6 @@ function criarRecursosLivresEquilibrio(){
     '<p>Em ' + (ultHist?.ano || 2025) + ', a base de impostos para Manutenção e Desenvolvimento do Ensino (MDE) somou <span class="fp-an-hi">R$ ' + nf(ultHist?.total || 0) + ' mi</span> nas receitas líquidas de outras deduções (sem dedução do FUNDEB)' + varHistTxt + '.' + cumprTxt + '</p>' +
     '<p>Hoje as arrecadações de ISS e ICMS somadas representam <span class="fp-an-hi">' + xTxt + '</span> do total considerado para o cálculo das despesas com educação. A previsão é que a participação das receitas de IBS represente <span class="' + clsY + '">' + yTxt + '</span> em 2033, e <span class="' + clsZ + '">' + zTxt + '</span> em 2040, representando uma alteração na disponibilidade de recursos para o orçamento da educação e das demais áreas do Município.</p>';
   }
-
-  renderizarSimuladorEducacaoUI(d25, d33, d40, total2040Padrao);
  }
 
  // Constrói a série projetada (2026–2040, em R$ mi dez/2026) das 13 contas ASPS (FPM Cota Mensal, sem Cotas Extras 1%) + 4 parcelas do IBS (CF art. 198 · LC 141/2012 · EC 132/2023)
@@ -5152,102 +6017,58 @@ function criarRecursosLivresEquilibrio(){
   });
   const porAnoReal = new Map(serieRealSaude.map(r => [r.ano, r]));
 
-  const MAPA_INFO_BRUTA = {
-   '11125000': NORM_IPTU,
-   '11125300': NORM_ITBI,
-   '11130300': NORM_IRRF,
-   '17115110': NORM_FPM,
-   '17215100': NORM_IPVA,
-   '17215200': NORM_IPI_EXP,
-   '17115200': NORM_ITR
-  };
-
-  const span15 = ANO_SAUDE_FIM - ANO_FIM;
-  const taxasMap = new Map();
-  const seriesPadraoPorNorm = new Map();
   const seriesAtivasPorNorm = new Map();
 
   const v25Iss = porAnoReal.get(2025)?.detalheSaude?.['11145110'] ?? porAnoReal.get(2024)?.detalheSaude?.['11145110'] ?? 0;
   const v25Fcp = porAnoReal.get(2025)?.detalheSaude?.['11145120'] ?? porAnoReal.get(2024)?.detalheSaude?.['11145120'] ?? 0;
   const somaIssHist = v25Iss + v25Fcp;
 
+  const fpm=ultimaInfoProjReal.get(NORM_FPM)?.fpm;
   for (const ct of CONTAS_SAUDE_GRAF){
+   if (ct.norm==='17115110' && fpm){
+    seriesAtivasPorNorm.set(ct.norm,fpm.ordinario);
+    continue;
+   }
    const v25 = porAnoReal.get(2025)?.detalheSaude?.[ct.norm] ?? 0;
    const v24 = porAnoReal.get(2024)?.detalheSaude?.[ct.norm] ?? 0;
    const baseReal = v25 > 0 ? v25 : (v24 > 0 ? v24 : 0);
 
-   const seriePad = new Map();
    const serieAtv = new Map();
-   let taxaPadrao40 = 0;
-   let origemTaxa = 'Sem base';
+
+   const brutaNormSaude = RECEITA_LRF[ct.norm];
+   const c26Saude = brutaNormSaude ? obterContaReceita2026(brutaNormSaude) : null;
+   const v26LrfSaude = c26Saude ? (ct.grupo === 'proprio' ? c26Saude.liqMi : c26Saude.brutaMi) : null;
 
    if (ct.norm === '11145110' || ct.norm === '11145120'){
-    const iss25 = lerRealModel(2025, 'iss');
     const shareSub = somaIssHist > 0 ? (ct.norm === '11145110' ? (v25Iss / somaIssHist) : (v25Fcp / somaIssHist)) : (ct.norm === '11145110' ? 1 : 0);
-    for (let ano = 2026; ano <= ANO_SAUDE_FIM; ano++){
-     let v = 0;
-     if (ano <= 2032){
-      const issAno = lerRealModel(ano, 'iss');
-      if (ehBase){
-       v = issAno * shareSub;
-      } else if (baseReal > 0){
-       if (iss25 > 0){
-        v = baseReal * (issAno / iss25);
-       } else {
-        const g2728 = (Number.isFinite(cenInflProj.iss) ? cenInflProj.iss : 4) / 100;
-        const g29plus = taxaRealNacional(ano, cenInflProj) / 100;
-        const mult = ano <= 2028 ? Math.pow(1 + g2728, ano - 2025) : (Math.pow(1 + g2728, 3) * Math.pow(1 + g29plus, ano - 2028));
-        const fatTrans = ano <= 2028 ? 1 : (1 - 0.10 * (ano - 2028));
-        v = baseReal * mult * Math.max(0, fatTrans);
-       }
-      }
-     }
-     seriePad.set(ano, Math.max(0, v));
-     serieAtv.set(ano, Math.max(0, v));
-    }
-    origemTaxa = ehBase ? 'Cenário Base · ISS (zera 2033)' : 'Aba Projeção · ISS (zera 2033)';
+    const c26IssSaude = obterContaReceita2026(NORM_ISS);
+    const ancIssSaude = c26IssSaude ? c26IssSaude.liqMi * shareSub : null;
+    projetarTributoLrf(serieAtv,'iss',baseReal,shareSub,lerRealModel,ehBase,ANO_SAUDE_FIM,cenInflProj,ancIssSaude);
    } else if (ct.norm === '17215000'){
-    const icms25 = lerRealModel(2025, 'icms');
-    for (let ano = 2026; ano <= ANO_SAUDE_FIM; ano++){
-     let v = 0;
-     if (ano <= 2032){
-      const icmsAno = lerRealModel(ano, 'icms');
-      if (ehBase){
-       v = icmsAno;
-      } else if (baseReal > 0){
-       if (icms25 > 0){
-        v = baseReal * (icmsAno / icms25);
-       } else {
-        const g2728 = (Number.isFinite(cenInflProj.icms) ? cenInflProj.icms : 2.5) / 100;
-        const g29plus = taxaRealNacional(ano, cenInflProj) / 100;
-        const mult = ano <= 2028 ? Math.pow(1 + g2728, ano - 2025) : (Math.pow(1 + g2728, 3) * Math.pow(1 + g29plus, ano - 2028));
-        const fatTrans = ano <= 2028 ? 1 : (1 - 0.10 * (ano - 2028));
-        v = baseReal * mult * Math.max(0, fatTrans);
-       }
-      }
-     }
-     seriePad.set(ano, Math.max(0, v));
-     serieAtv.set(ano, Math.max(0, v));
-    }
-    origemTaxa = ehBase ? 'Cenário Base · ICMS (zera 2033)' : 'Aba Projeção · ICMS (zera 2033)';
-   } else if (baseReal > 0){
+    const c26IcmsSaude = obterContaReceita2026(NORM_ICMS);
+    projetarTributoLrf(serieAtv,'icms',baseReal,1,lerRealModel,ehBase,ANO_SAUDE_FIM,cenInflProj,c26IcmsSaude ? c26IcmsSaude.brutaMi : null);
+   } else if (baseReal > 0 || (v26LrfSaude != null && v26LrfSaude > 0)){
     if (ehBase){
+     const baseCong = (v26LrfSaude != null && v26LrfSaude > 0) ? v26LrfSaude : baseReal;
      for (let ano = 2026; ano <= ANO_SAUDE_FIM; ano++){
-      seriePad.set(ano, baseReal);
-      serieAtv.set(ano, baseReal);
+      serieAtv.set(ano, baseCong);
      }
-     taxaPadrao40 = 0;
-     origemTaxa = 'Cenário Base (congelado · 0% real)';
     } else {
-     const brutaNorm = MAPA_INFO_BRUTA[ct.norm];
+     const brutaNorm = brutaNormSaude;
      const infoBruta = brutaNorm ? ultimaInfoProjReal.get(brutaNorm) : null;
-     if (infoBruta && infoBruta.baseReal > 0 && infoBruta.serieRealPorAno){
+     if (v26LrfSaude != null && v26LrfSaude > 0){
+      serieAtv.set(2026, v26LrfSaude);
+      const b26Info = infoBruta?.serieRealPorAno?.get(2026);
+      for (let ano = 2027; ano <= ANO_SAUDE_FIM; ano++){
+       const vb = infoBruta?.serieRealPorAno?.get(ano);
+       serieAtv.set(ano, (b26Info > 0 && Number.isFinite(vb)) ? Math.max(0, v26LrfSaude * (vb / b26Info)) : v26LrfSaude);
+      }
+     } else if (infoBruta && infoBruta.baseReal > 0 && infoBruta.serieRealPorAno){
       const escala = baseReal / infoBruta.baseReal;
       for (let ano = 2026; ano <= ANO_SAUDE_FIM; ano++){
        const vb = infoBruta.serieRealPorAno.get(ano) ?? 0;
-       seriePad.set(ano, Math.max(0, vb * escala));
+       serieAtv.set(ano, Math.max(0, vb * escala));
       }
-      origemTaxa = infoBruta.rotuloCurto || 'Modelo calibrado';
      } else {
       const met = calcularMetricasCagr(serieRealSaude, r => r.detalheSaude[ct.norm] || 0, 2019, 2025);
       const gObs = Number.isFinite(met.cagr) ? met.cagr : 0.025;
@@ -5259,41 +6080,18 @@ function criarRecursosLivresEquilibrio(){
        const gLp = Math.max(0, 0.50 * m.gNac);
        const gt = gLp + (gIni - gLp) * Math.pow(0.5, dt / 5);
        val = Math.max(0, val * (1 + gt));
-       seriePad.set(ano, val);
-      }
-      origemTaxa = 'Conv. 19–25 (H=5a)';
-     }
-
-     const v40Pad = seriePad.get(ANO_SAUDE_FIM) ?? 0;
-     taxaPadrao40 = (baseReal > 0 && v40Pad > 0) ? (Math.pow(v40Pad / baseReal, 1 / span15) - 1) : 0;
-     taxaPadrao40 = Math.round(taxaPadrao40 * 1000) / 1000;
-
-     if (saudeSimOverrides.has(ct.norm)){
-      const gSim = saudeSimOverrides.get(ct.norm);
-      const fatorAnual = (1 + taxaPadrao40 > 0.01) ? ((1 + gSim) / (1 + taxaPadrao40)) : null;
-      for (let ano = 2026; ano <= ANO_SAUDE_FIM; ano++){
-       const vp = seriePad.get(ano) ?? 0;
-       if (fatorAnual != null){
-        serieAtv.set(ano, Math.max(0, vp * Math.pow(fatorAnual, ano - ANO_FIM)));
-       } else {
-        serieAtv.set(ano, Math.max(0, baseReal * Math.pow(1 + gSim, ano - ANO_FIM)));
-       }
-      }
-     } else {
-      for (let ano = 2026; ano <= ANO_SAUDE_FIM; ano++){
-       serieAtv.set(ano, seriePad.get(ano) ?? 0);
+       serieAtv.set(ano, val);
       }
      }
+
+     aplicarTaxasLrf(brutaNorm, serieAtv, ANO_SAUDE_FIM);
     }
    } else {
     for (let ano = 2026; ano <= ANO_SAUDE_FIM; ano++){
-     seriePad.set(ano, 0);
      serieAtv.set(ano, 0);
     }
    }
 
-   taxasMap.set(ct.norm, { taxaPadrao: taxaPadrao40, baseReal, origemTaxa });
-   seriesPadraoPorNorm.set(ct.norm, seriePad);
    seriesAtivasPorNorm.set(ct.norm, serieAtv);
   }
 
@@ -5303,65 +6101,10 @@ function criarRecursosLivresEquilibrio(){
    for (let ano = 2026; ano <= ANO_SAUDE_FIM; ano++){
     sIbs.set(ano, ano < 2027 ? 0 : lerRealModel(ano, ctIbs.projCampo));
    }
-   seriesPadraoPorNorm.set(ctIbs.norm, sIbs);
    seriesAtivasPorNorm.set(ctIbs.norm, sIbs);
   }
 
-  saudeSimTaxasPadrao = taxasMap;
-  return { taxasMap, seriesPadraoPorNorm, seriesAtivasPorNorm, cenInflProj, ehBase };
- }
-
- function montarLinhaSimSaude(norm){
-  const ct = CONTAS_SAUDE_GRAF.find(c => c.norm === norm);
-  if (!ct) return '';
-  const pad = saudeSimTaxasPadrao.get(norm) || { taxaPadrao: 0, baseReal: 0, origemTaxa: 'Sem base' };
-  const semBase = !(pad.baseReal > 0.0005);
-  const mod = !semBase && saudeSimOverrides.has(norm);
-  const taxaAtiva = mod ? saudeSimOverrides.get(norm) : pad.taxaPadrao;
-  const baseTxt = semBase ? 'sem base' : ('R$ ' + nf(pad.baseReal, pad.baseReal >= 100 ? 0 : 1) + ' mi');
-  const nomeCurto = ct.curta
-   .replace('Cota-Parte ', '')
-   .replace('Transf. Estados (1.7.2.9.53)', 'Transf. Est. (53)')
-   .replace('Transf. União (1.7.1.9.61)', 'Transf. União (61)');
-  const tipTitle = ct.cod + ' · ' + ct.curta + ' · Base 2025: ' + baseTxt + ' · Padrão 2026–2040: ' + formatarTaxaInput(pad.taxaPadrao) + '% a.a. (' + pad.origemTaxa + ')';
-  return '<div class="fp-rl-sim-row' + (mod ? ' is-modified' : '') + (semBase ? ' is-disabled' : '') + '" data-saude-sim-card="' + norm + '" title="' + escapeHTML(tipTitle) + '">' +
-   '<div class="fp-rl-sim-name-col">' +
-    '<i class="fp-rl-sim-dot" style="background:' + ct.cor + '" aria-hidden="true"></i>' +
-    '<span class="fp-rl-sim-lbl">' + escapeHTML(nomeCurto) + '</span>' +
-    '<span class="fp-rl-sim-base">' + escapeHTML(baseTxt) + '</span>' +
-   '</div>' +
-   '<div class="fp-rl-sim-stepper">' +
-    '<button type="button" class="fp-rl-sim-step" data-saude-step="-0.5" data-saude-key="' + norm + '"' + (semBase ? ' disabled' : '') + ' aria-label="Reduzir crescimento real de ' + escapeHTML(ct.curta) + ' em 0,5 p.p.">−</button>' +
-    '<span class="fp-rl-sim-val-wrap">' +
-     '<input type="text" inputmode="decimal" class="fp-rl-sim-input" data-saude-key="' + norm + '" value="' + escapeHTML(semBase ? '0,0' : formatarTaxaInput(taxaAtiva)) + '"' + (semBase ? ' disabled' : '') + ' aria-label="Crescimento real anual 2026–2040 de ' + escapeHTML(ct.curta) + ' em %">' +
-     '<span class="fp-rl-sim-pct" aria-hidden="true">%</span>' +
-    '</span>' +
-    '<button type="button" class="fp-rl-sim-step" data-saude-step="0.5" data-saude-key="' + norm + '"' + (semBase ? ' disabled' : '') + ' aria-label="Aumentar crescimento real de ' + escapeHTML(ct.curta) + ' em 0,5 p.p.">+</button>' +
-   '</div>' +
-  '</div>';
- }
-
- function fecharModalSimSaude(){
-  const modal = el('fpRlSaudeSimModal');
-  if (modal) modal.classList.remove('open');
-  const link = el('fpRlSaudeSimOpenLink');
-  if (link) link.setAttribute('aria-expanded', 'false');
- }
-
- function abrirModalSimSaude(){
-  const modal = el('fpRlSaudeSimModal');
-  if (!modal || !ehCenarioProjetado()) return;
-  modal.classList.add('open');
-  const link = el('fpRlSaudeSimOpenLink');
-  if (link) link.setAttribute('aria-expanded', 'true');
-  const card = el('fpRlSaudeSimulador');
-  if (card && card.classList.contains('is-dragged')){
-   const r = card.getBoundingClientRect();
-   const maxL = Math.max(8, window.innerWidth - r.width - 8);
-   const maxT = Math.max(8, window.innerHeight - 52);
-   card.style.left = Math.max(8, Math.min(maxL, r.left)) + 'px';
-   card.style.top = Math.max(8, Math.min(maxT, r.top)) + 'px';
-  }
+  return { seriesAtivasPorNorm, cenInflProj };
  }
 
  function fecharModalTabelaSaude(){
@@ -5387,75 +6130,11 @@ function criarRecursosLivresEquilibrio(){
   }
  }
 
- function renderizarSimuladorSaudeUI(d25, d33, d40, total2040Padrao){
-  const triggerWrap = el('fpRlSaudeSimTriggerWrap');
-  const grid = el('fpRlSaudeSimGrid');
-  if (!grid) return;
-  if (!ultimaSerieNominal.length || !d40?.tem || !ehCenarioProjetado()){
-   if (triggerWrap) triggerWrap.hidden = true;
-   fecharModalSimSaude();
-   return;
-  }
-  if (triggerWrap) triggerWrap.hidden = false;
-
-  const col1 = SAUDE_SIM_TODAS.slice(0, 5);
-  const col2 = SAUDE_SIM_TODAS.slice(5, 10);
-
-  grid.innerHTML =
-   '<div class="fp-rl-sim-col">' +
-    col1.map(montarLinhaSimSaude).join('') +
-   '</div>' +
-   '<div class="fp-rl-sim-col">' +
-    col2.map(montarLinhaSimSaude).join('') +
-   '</div>';
-
-  const temAlt = saudeSimOverrides.size > 0;
-  if (el('fpRlSaudeSimReset')) el('fpRlSaudeSimReset').hidden = !temAlt;
-
-  let textoResumo = '';
-  let ehNeg = false;
-  if (temAlt){
-   const diffBase = (d40?.total || 0) - (total2040Padrao || 0);
-   const pctBase = total2040Padrao > 0 ? (diffBase / total2040Padrao) : null;
-   const diffMin = diffBase * 0.15;
-   if (Math.abs(diffBase) >= 0.05){
-    const sinal = diffBase > 0 ? '+' : '−';
-    const pctTxt = pctBase != null ? (' (' + (diffBase > 0 ? '+' : '−') + pct(Math.abs(pctBase), 1) + ')') : '';
-    textoResumo = 'Base 2040: ' + sinal + 'R$ ' + nf(Math.abs(diffBase), 1) + ' mi' + pctTxt + ' · Mín. 15%: ' + sinal + 'R$ ' + nf(Math.abs(diffMin), 1) + ' mi';
-    ehNeg = diffBase < 0;
-   }
-  }
-
-  for (const resEl of [el('fpRlSaudeSimResumo'), el('fpRlSaudeSimResumoInline')]){
-   if (!resEl) continue;
-   if (!textoResumo){
-    resEl.hidden = true;
-    resEl.textContent = '';
-   } else {
-    resEl.textContent = textoResumo;
-    resEl.classList.toggle('is-neg', ehNeg);
-    resEl.hidden = false;
-   }
-  }
- }
-
  function recalcularPorSimuladorSaude(){
   if (!ultimaSerie.length) return;
   renderizarGraficoSaudeLrf('fpRlGraficoSaude', ultimaSerie, ultimoModoValor, ultimoIndEscaladoMap);
  }
 
- function aplicarTaxaSimuladorSaude(norm, novaTaxaDec){
-  if (!ehCenarioProjetado() || !Number.isFinite(novaTaxaDec)) return;
-  const pad = saudeSimTaxasPadrao.get(norm);
-  if (!pad || !(pad.baseReal > 0.0005)) return;
-  const padArred = Math.round(pad.taxaPadrao * 1000) / 1000;
-  if (Math.abs(novaTaxaDec - pad.taxaPadrao) < 0.00055 || Math.abs(novaTaxaDec - padArred) < 0.0001){
-   saudeSimOverrides.delete(norm);
-  } else {
-   saudeSimOverrides.set(norm, novaTaxaDec);
-  }
-  recalcularPorSimuladorSaude();
- }
 
  function renderizarGraficoSaudeLrf(containerId, serie, modoValor, indMap){
   const host = el(containerId);
@@ -5466,12 +6145,13 @@ function criarRecursosLivresEquilibrio(){
   if (!host) return;
 
   const ehBase = !ehCenarioProjetado();
-  const unid = (ehBase || modoValor === 'real') ? 'R$ mi · dez/2026' : 'R$ mi · nominal';
+  const unid = modoValor === 'real' ? 'R$ mi · dez/2026' : 'R$ mi · nominal';
   if (el('fpRlSaudeSub')){
-   el('fpRlSaudeSub').textContent = 'Com a nova dinâmica dos impostos sobre consumo, é importante ajustar o comportamento de todas as receitas municipais.';
+   const selo26 = rotuloFonteReceitas2026(receitas2026Atual);
+   el('fpRlSaudeSub').textContent = 'As barras mostram a base de impostos para Saúde. A linha mostra a despesa apurada em ASPS no Anexo 14 do RREO (' + unid + (selo26 ? ' · Base 2026: ' + selo26 : '') + ').';
   }
 
-  const { seriesPadraoPorNorm, seriesAtivasPorNorm, cenInflProj } = construirProjecaoSaude2026_2040(ultimaSerieNominal);
+  const { seriesAtivasPorNorm, cenInflProj } = construirProjecaoSaude2026_2040(ultimaSerieNominal);
   const ANOS_HIST = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
   const porAno = new Map((serie || []).map(r => [r.ano, r]));
   const mapaInd = indMap instanceof Map ? indMap : new Map();
@@ -5481,7 +6161,8 @@ function criarRecursosLivresEquilibrio(){
    const ind = mapaInd.get(ano) || null;
    const pctAplicado = ind ? ind.aspsPct : null;
    const valAplicado = ind ? ind.aspsVal : null;
-   if (!r) return { ano, projetado: false, proprios: 0, transf: 0, ibs: 0, total: 0, deducoes: 0, detalhe: {}, pctAplicado, valAplicado, tem: false };
+   const pctSiops = ind?.aspsPctFonte === 'SIOPS';
+   if (!r) return { ano, projetado: false, proprios: 0, transf: 0, ibs: 0, total: 0, deducoes: 0, detalhe: {}, pctAplicado, valAplicado, pctSiops, tem: false };
    const detalhe = {};
    let proprios = 0, transf = 0;
    for (const ct of CONTAS_SAUDE_GRAF){
@@ -5493,19 +6174,16 @@ function criarRecursosLivresEquilibrio(){
    for (const ctIbs of CONTAS_MDE_IBS) detalhe[ctIbs.norm] = 0;
    const total = proprios + transf;
    const deducoes = Math.max(0, r.saudeDeducoes || 0);
-   return { ano, projetado: false, proprios, transf, ibs: 0, total, deducoes, detalhe, pctAplicado, valAplicado, tem: total > 0 };
+   return { ano, projetado: false, proprios, transf, ibs: 0, total, deducoes, detalhe, pctAplicado, valAplicado, pctSiops, tem: total > 0 };
   });
 
   // Constrói os exercícios projetados de 2026 a 2040 (em Cenário Base: 0% inflação e 0% crescimento real)
-  let total2040Padrao = 0;
   for (let ano = 2026; ano <= ANO_SAUDE_FIM; ano++){
    const infl26 = (ehBase || modoValor === 'real') ? 1 : inflacaoAcumulada(anoPrecos, ano, cenInflProj);
    const detAno = {};
-   let propAno = 0, transfAno = 0, ibsAno = 0, totPadAno = 0;
+   let propAno = 0, transfAno = 0, ibsAno = 0;
 
    for (const ct of CONTAS_SAUDE_GRAF){
-    const vPad = (seriesPadraoPorNorm.get(ct.norm)?.get(ano) ?? 0) * infl26;
-    totPadAno += vPad;
     const vAtv = Math.max(0, (seriesAtivasPorNorm.get(ct.norm)?.get(ano) ?? 0) * infl26);
     detAno[ct.norm] = vAtv;
     if (ct.grupo === 'proprio') propAno += vAtv;
@@ -5513,11 +6191,9 @@ function criarRecursosLivresEquilibrio(){
    }
    for (const ctIbs of CONTAS_MDE_IBS){
     const vIbs = Math.max(0, (seriesAtivasPorNorm.get(ctIbs.norm)?.get(ano) ?? 0) * infl26);
-    totPadAno += vIbs;
     detAno[ctIbs.norm] = vIbs;
     ibsAno += vIbs;
    }
-   if (ano === ANO_SAUDE_FIM) total2040Padrao = totPadAno;
 
    const totAno = propAno + transfAno + ibsAno;
    dados.push({
@@ -5541,9 +6217,7 @@ function criarRecursosLivresEquilibrio(){
    if (tbody) tbody.innerHTML = '';
    if (tfoot) tfoot.innerHTML = '';
    if (anEl) anEl.innerHTML = '<p>Sem registros suficientes das contas de impostos no SICONFI (2019–2025) para gerar a leitura analítica deste município.</p>';
-   if (el('fpRlSaudeSimTriggerWrap')) el('fpRlSaudeSimTriggerWrap').hidden = true;
    if (el('fpRlSaudeTblOpenLink')) el('fpRlSaudeTblOpenLink').hidden = true;
-   fecharModalSimSaude();
    fecharModalTabelaSaude();
    return;
   }
@@ -5565,14 +6239,13 @@ function criarRecursosLivresEquilibrio(){
    const pillsContas = contasAtivas.map(ct =>
     '<span class="fp-rl-leg-pill"><i style="background:' + ct.cor + '"></i>' + escapeHTML(ct.curta) + '</span>'
    ).join('');
-   const pillMin15 = '<span class="fp-rl-leg-pill"><i class="fp-rl-leg-line" style="background:#D94624;height:3px;border-radius:2px"></i>Mínimo constitucional ASPS (15% de cada barra)</span>';
-   const pillAplic15 = temPct
-    ? '<span class="fp-rl-leg-pill"><i class="fp-rl-leg-line" style="background:#0C1530;height:2.5px;border-radius:2px"></i>% aplicado oficial (2019–2025 · RREO/SIOPS)</span>'
-    : '';
-   legEl.innerHTML = pillsContas + pillMin15 + pillAplic15;
+   const pillMin15 = '<span class="fp-rl-leg-pill"><i class="fp-rl-leg-line" style="background:#942A2A;height:3px;border-radius:2px"></i>Mínimo constitucional ASPS (15% de cada barra)</span>';
+   const siops = dados.filter(d => d.pctSiops).map(d => d.ano);
+   const fontePct = siops.length ? '<span class="fp-rl-leg-pill">% do SIOPS em ' + siops.join(', ') + '</span>' : '';
+   legEl.innerHTML = pillsContas + pillMin15 + legendaDespesaLrf(dados) + fontePct;
   }
 
-  const maxVal = Math.max(0.01, ...dados.map(d => d.total));
+  const maxVal = Math.max(0.01, ...dados.map(d => Math.max(d.total, d.valAplicado ?? 0)));
   const bruto = maxVal / 4;
   const ordem = Math.pow(10, Math.floor(Math.log10(bruto || 1)));
   const passo = ([1, 2, 2.5, 5, 10].find(m => m * ordem >= bruto) ?? 10) * ordem;
@@ -5603,30 +6276,30 @@ function criarRecursosLivresEquilibrio(){
 
   if (temProj){
    const xDiv = padL + stepX * (idx2025 + 1);
-   out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F9F4EB"/>';
-   out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#E3D5BE" stroke-dasharray="4 3"/>';
-   out += '<text x="' + (padL + 6) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#5E4B3C">Realizado</text>';
-   out += '<text x="' + (xDiv + 6).toFixed(1) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#008A5B">' + (ehBase ? 'Cenário Base (2026–2040)' : 'Projeção (2026–2040)') + '</text>';
+   out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F1F5F9"/>';
+   out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#DCE4EB" stroke-dasharray="4 3"/>';
+   out += '<text x="' + (padL + 6) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#5E6E82">Realizado</text>';
+   out += '<text x="' + (xDiv + 6).toFixed(1) + '" y="' + (padT + 13) + '" font-size="10" font-weight="700" fill="#2D7A5E">' + (ehBase ? 'Cenário Base (2026–2040)' : 'Projeção (2026–2040)') + '</text>';
   }
 
   for (const [mAno, mLbl] of [[2027, '2027 · IBS'], [2033, '2033 · Fim ISS/ICMS']]){
    const jm = dados.findIndex(r => r.ano === mAno);
    if (jm > 0 && jm < nAnos){
     const xm = padL + stepX * (jm + 0.5);
-    out += '<line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="22" y2="' + (padT + plotH) + '" stroke="#E3D5BE" stroke-dasharray="2 3"/>';
-    out += '<text x="' + xm.toFixed(1) + '" y="14" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5E4B3C">' + mLbl + '</text>';
+    out += '<line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="22" y2="' + (padT + plotH) + '" stroke="#DCE4EB" stroke-dasharray="2 3"/>';
+    out += '<text x="' + xm.toFixed(1) + '" y="14" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5E6E82">' + mLbl + '</text>';
    }
   }
 
   for (let v = 0; v <= maxY + passo * 0.001; v += passo){
    const yy = yPos(v);
    const isZero = Math.abs(v) < 1e-6;
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#E3D5BE" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#DCE4EB" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
    const lblY = isZero ? '0' : (v >= 10000 ? (nf(v / 1000, 1) + ' bi') : nf(v, v >= 100 ? 0 : 1));
-   out += '<text x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="12" fill="#5E4B3C">' + lblY + '</text>';
+   out += '<text data-hf-axis="y" x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="400" fill="#5E6E82">' + lblY + '</text>';
   }
 
-  out += '<rect data-lrf-band x="0" y="' + padT + '" width="' + Math.max(14, stepX - 3).toFixed(1) + '" height="' + plotH + '" rx="5" fill="#E2F5EE" fill-opacity="0.72" visibility="hidden"/>';
+  out += '<rect data-lrf-band x="0" y="' + padT + '" width="' + Math.max(14, stepX - 3).toFixed(1) + '" height="' + plotH + '" rx="5" fill="#EDF6F2" fill-opacity="0.72" visibility="hidden"/>';
 
   dados.forEach((d, j) => {
    const cx = padL + stepX * (j + 0.5);
@@ -5658,16 +6331,14 @@ function criarRecursosLivresEquilibrio(){
     if (mostrarVal){
      const isDest = d.ano === 2025 || j === nAnos - 1;
      const yTopTot = yPos(d.total);
-     out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(padT - 6, yTopTot - 6).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (isDest ? '#0C1530' : '#2B1D12') + '">' + fmtCurto(d.total) + '</text>';
+     out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(padT - 6, yTopTot - 6).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (isDest ? '#0F2942' : '#243947') + '">' + fmtCurto(d.total) + '</text>';
     }
    }
 
    const mostrarAno = nAnos <= 10 || anosRotuloX.has(d.ano) || j === 0 || j === nAnos - 1;
    if (mostrarAno){
-    const isDest = d.ano === 2025 || j === nAnos - 1;
     const yAnoLbl = padT + plotH + 17;
-    const fsAno = d.projetado ? '11.5' : '10.6';
-    out += '<text x="' + cx.toFixed(1) + '" y="' + yAnoLbl.toFixed(1) + '" text-anchor="middle" font-size="' + fsAno + '" font-weight="' + (isDest ? '700' : '600') + '" fill="' + (d.projetado ? '#00603F' : '#5E4B3C') + '">' + d.ano + '</text>';
+    out += '<text data-hf-axis="x" x="' + cx.toFixed(1) + '" y="' + yAnoLbl.toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="400" fill="' + (d.projetado ? '#1F5E47' : '#5E6E82') + '">' + d.ano + '</text>';
    }
   });
 
@@ -5682,36 +6353,18 @@ function criarRecursosLivresEquilibrio(){
    const yMin = yPos(d.total * 0.15);
    out += '<g data-lrf-min15="' + j + '" pointer-events="none">';
    out += '<line x1="' + x1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y1="' + yMin.toFixed(1) + '" y2="' + yMin.toFixed(1) + '" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" stroke-opacity="0.92"/>';
-   out += '<line x1="' + x1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y1="' + yMin.toFixed(1) + '" y2="' + yMin.toFixed(1) + '" stroke="#D94624" stroke-width="2.2" stroke-linecap="round"/>';
+   out += '<line x1="' + x1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y1="' + yMin.toFixed(1) + '" y2="' + yMin.toFixed(1) + '" stroke="#942A2A" stroke-width="2.2" stroke-linecap="round"/>';
    out += '</g>';
    ultimoMarcador = { x2, yMin };
   });
   if (ultimoMarcador){
-   out += '<text x="' + (ultimoMarcador.x2 + 5).toFixed(1) + '" y="' + (ultimoMarcador.yMin + 3.5).toFixed(1) + '" text-anchor="start" font-size="9.8" font-weight="700" fill="#D94624">Mín. 15%</text>';
+   out += '<text x="' + (ultimoMarcador.x2 + 5).toFixed(1) + '" y="' + (ultimoMarcador.yMin + 3.5).toFixed(1) + '" text-anchor="start" font-size="9.8" font-weight="700" fill="#942A2A">Mín. 15%</text>';
   }
 
-  // Percentual oficial aplicado em Saúde (ASPS · 2019–2025): linha proporcional nas barras + faixa de valores abaixo do eixo X
+  out += linhaDespesaLrf(dados, minConstPct, padL, stepX, yPos);
   if (temPct){
-   const ptsAplic = [];
-   dados.forEach((d, j) => {
-    if (!d.projetado && d.tem && d.total > 0 && d.pctAplicado != null && Number.isFinite(d.pctAplicado)){
-     const cx = padL + stepX * (j + 0.5);
-     const valAplic = Math.min(maxY * 0.98, d.total * (d.pctAplicado / 100));
-     ptsAplic.push({ x: cx, y: yPos(valAplic), pct: d.pctAplicado });
-    }
-   });
-   if (ptsAplic.length > 1){
-    const dPathAplic = ptsAplic.map((pt, idx) => (idx === 0 ? 'M' : 'L') + pt.x.toFixed(1) + ' ' + pt.y.toFixed(1)).join(' ');
-    out += '<path d="' + dPathAplic + '" fill="none" stroke="#FFFFFF" stroke-width="3.8" stroke-opacity="0.88" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>';
-    out += '<path d="' + dPathAplic + '" fill="none" stroke="#0C1530" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>';
-   }
-   ptsAplic.forEach(pt => {
-    const abaixo = pt.pct < minConstPct;
-    out += '<circle cx="' + pt.x.toFixed(1) + '" cy="' + pt.y.toFixed(1) + '" r="3.4" fill="' + (abaixo ? '#D94624' : '#0C1530') + '" stroke="#FFFFFF" stroke-width="1.4" pointer-events="none"/>';
-   });
-
    const yPctRow = padT + plotH + 39;
-   out += '<text x="' + (padL - 9) + '" y="' + (yPctRow + 3).toFixed(1) + '" text-anchor="end" font-size="9.5" font-weight="700" fill="#0C1530">% Aplic.</text>';
+   out += '<text x="' + (padL - 9) + '" y="' + (yPctRow + 3).toFixed(1) + '" text-anchor="end" font-size="9.5" font-weight="700" fill="#0F2942">% Aplic.</text>';
    dados.forEach((d, j) => {
     if (d.projetado) return;
     const cx = padL + stepX * (j + 0.5);
@@ -5719,8 +6372,8 @@ function criarRecursosLivresEquilibrio(){
      const abaixo = d.pctAplicado < minConstPct;
      const pctLbl = d.pctAplicado >= 100 ? (nf(d.pctAplicado, 0) + '%') : (nf(d.pctAplicado, 1) + '%');
      const pillW = Math.min(33, Math.max(28, stepX - 2.4));
-     out += '<rect x="' + (cx - pillW / 2).toFixed(1) + '" y="' + (yPctRow - 7.5).toFixed(1) + '" width="' + pillW.toFixed(1) + '" height="15" rx="4" fill="' + (abaixo ? '#FCECE8' : '#E2F5EE') + '" stroke="' + (abaixo ? '#F3B3A3' : '#9ADAC3') + '" stroke-width="0.8"/>';
-     out += '<text x="' + cx.toFixed(1) + '" y="' + (yPctRow + 3).toFixed(1) + '" text-anchor="middle" font-size="8.4" font-weight="700" fill="' + (abaixo ? '#B83214' : '#00603F') + '">' + pctLbl + '</text>';
+     out += '<rect x="' + (cx - pillW / 2).toFixed(1) + '" y="' + (yPctRow - 7.5).toFixed(1) + '" width="' + pillW.toFixed(1) + '" height="15" rx="4" fill="' + (abaixo ? '#FBF1F1' : '#EDF6F2') + '" stroke="' + (abaixo ? '#F3B3A3' : '#9ADAC3') + '" stroke-width="0.8"/>';
+     out += '<text x="' + cx.toFixed(1) + '" y="' + (yPctRow + 3).toFixed(1) + '" text-anchor="middle" font-size="8.4" font-weight="700" fill="' + (abaixo ? '#7F2222' : '#1F5E47') + '">' + pctLbl + '</text>';
     } else {
      out += '<text x="' + cx.toFixed(1) + '" y="' + (yPctRow + 3).toFixed(1) + '" text-anchor="middle" font-size="9" fill="#94A3B8">—</text>';
     }
@@ -5752,7 +6405,7 @@ function criarRecursosLivresEquilibrio(){
 
    svg.onpointermove = ev => {
     const j = Math.floor((clientParaX(ev) - padL) / stepX);
-    if (j < 0 || j >= dados.length || !dados[j].tem){
+    if (!temDicaLrf(dados[j])){
      tip.hidden = true;
      band?.setAttribute('visibility', 'hidden');
      svg.querySelectorAll('[data-lrf-col]').forEach(g => g.classList.remove('fp-rl-bar-hover'));
@@ -5760,7 +6413,7 @@ function criarRecursosLivresEquilibrio(){
     }
     const d = dados[j];
     const prev = j > 0 && dados[j - 1].tem ? dados[j - 1] : null;
-    const yoy = (prev && prev.total > 0) ? (d.total / prev.total - 1) : null;
+    const yoy = (d.tem && prev && prev.total > 0) ? (d.total / prev.total - 1) : null;
     const minVal = d.total * 0.15;
 
     if (band){
@@ -5775,37 +6428,30 @@ function criarRecursosLivresEquilibrio(){
      .sort((a, b) => b.val - a.val);
 
     const contasHtml = itensContas.length
-     ? '<div class="fp-rl-tip-sep" style="color:#E3D5BE;font-size:.71rem"><span>Composição das receitas (' + itensContas.length + ' ativas)</span><b>R$ mi</b></div>' +
+     ? '<div class="fp-rl-tip-sep" style="color:#DCE4EB;font-size:var(--hf-fs-nota)"><span>Composição das receitas (' + itensContas.length + ' ativas)</span><b>R$ mi</b></div>' +
        itensContas.map(m => {
         const sh = d.total > 0 ? pct(m.val / d.total, 1) : '—';
-        return '<div style="font-size:.73rem"><span><i style="background:' + m.cor + '"></i>' + escapeHTML(m.curta) + ' (' + sh + ')</span><b>' + nf(m.val, 2) + '</b></div>';
+        return '<div style="font-size:var(--hf-fs-nota)"><span><i style="background:' + m.cor + '"></i>' + escapeHTML(m.curta) + ' (' + sh + ')</span><b>' + nf(m.val, 2) + '</b></div>';
        }).join('')
      : '';
 
     const yoyHtml = yoy != null
-     ? '<div><span>Variação vs. ' + prev.ano + '</span><b style="color:' + (yoy >= 0 ? '#E2F5EE' : '#FCECE8') + '">' + (yoy >= 0 ? '+' : '−') + pct(Math.abs(yoy), 1) + '</b></div>'
+     ? '<div><span>Variação vs. ' + prev.ano + '</span><b style="color:' + (yoy >= 0 ? '#EDF6F2' : '#FBF1F1') + '">' + (yoy >= 0 ? '+' : '−') + pct(Math.abs(yoy), 1) + '</b></div>'
      : '';
 
     const dedHtml = !d.projetado && d.deducoes > 0.005
-     ? '<div style="color:#FCECE8;font-size:.73rem"><span>Outras deduções já abatidas</span><b>− R$ ' + nf(d.deducoes) + ' mi</b></div>'
+     ? '<div style="color:#FBF1F1;font-size:var(--hf-fs-nota)"><span>Outras deduções já abatidas</span><b>− R$ ' + nf(d.deducoes) + ' mi</b></div>'
      : '';
 
-    const pctTxtTip = (d.pctAplicado != null && Number.isFinite(d.pctAplicado)) ? (nf(d.pctAplicado, 2) + '%') : '—';
-    const acimaMin = (d.pctAplicado != null && Number.isFinite(d.pctAplicado)) ? (d.pctAplicado >= minConstPct) : null;
-    const pctCorTip = acimaMin === null ? '#E3D5BE' : (acimaMin ? '#E2F5EE' : '#FCECE8');
-    const valApurHtml = (d.valAplicado != null && Number.isFinite(d.valAplicado))
-     ? '<div><span>Despesa Apurada (RREO A14)</span><b>R$ ' + nf(d.valAplicado) + ' mi</b></div>'
-     : '';
     const sit = d.projetado ? (ehBase ? 'Cenário Base' : 'Projeção') : 'Realizado';
 
     tip.innerHTML =
      '<strong>' + d.ano + ' (' + sit + ') · Base Saúde LRF (' + escapeHTML(unid) + ')</strong>' +
-     '<div><span><i style="background:#FFFFFF"></i>Total Base ASPS (LC 141/2012)</span><b>R$ ' + nf(d.total) + ' mi</b></div>' +
+     '<div><span><i style="background:#FFFFFF"></i>Total Base ASPS (LC 141/2012)</span><b>' + (d.tem ? 'R$ ' + nf(d.total) + ' mi' : 'Indisponível') + '</b></div>' +
      yoyHtml +
      dedHtml +
-     '<div class="fp-rl-tip-sep" style="color:#E2F5EE"><span>Mínimo Saúde (15% · LC 141/2012)</span><b>R$ ' + nf(minVal) + ' mi</b></div>' +
-     (d.pctAplicado != null ? '<div style="color:' + pctCorTip + '"><span>% Aplicado Oficial (Mín. 15%)</span><b>' + pctTxtTip + (acimaMin ? ' ✓' : ' !') + '</b></div>' : '') +
-     valApurHtml +
+     (d.tem ? '<div class="fp-rl-tip-sep" style="color:#EDF6F2"><span>Mínimo Saúde (15% · LC 141/2012)</span><b>R$ ' + nf(minVal) + ' mi</b></div>' : '') +
+     dicaDespesaLrf(d, minConstPct) +
      contasHtml;
 
     tip.hidden = false;
@@ -5878,7 +6524,7 @@ function criarRecursosLivresEquilibrio(){
     : (', variação ' + (modoValor === 'real' ? 'real' : 'nominal') + ' de <span class="' + (varHist >= 0 ? 'fp-an-gain' : 'fp-an-warn') + '">' + (varHist >= 0 ? '+' : '−') + pct(Math.abs(varHist), 1) + '</span> desde ' + prim.ano);
    const ultComPct = [...histValidos].reverse().find(d => d.pctAplicado != null && Number.isFinite(d.pctAplicado));
    const cumprTxt = ultComPct
-    ? (' No Relatório Resumido de Execução Orçamentária (RREO - Anexo 14), a aplicação oficial em ' + ultComPct.ano + ' foi de <span class="' + (ultComPct.pctAplicado >= minConstPct ? 'fp-an-gain' : 'fp-an-warn') + '">' + nf(ultComPct.pctAplicado, 2) + '%</span>' + (ultComPct.valAplicado != null ? ' (R$ ' + nf(ultComPct.valAplicado) + ' mi)' : '') + (ultComPct.pctAplicado >= minConstPct ? ', cumprindo o piso de 15%.' : ', abaixo do piso de 15%.'))
+    ? (' Em ' + ultComPct.ano + ', o ' + (ultComPct.pctSiops ? 'SIOPS' : 'Anexo 14 do RREO') + ' informou aplicação de <span class="' + (ultComPct.pctAplicado >= minConstPct ? 'fp-an-gain' : 'fp-an-warn') + '">' + nf(ultComPct.pctAplicado, 2) + '%</span>' + (ultComPct.pctAplicado >= minConstPct ? ', cumprindo o piso de 15%.' : ', abaixo do piso de 15%.') + (ultComPct.valAplicado != null ? ' A despesa apurada no RREO foi de R$ ' + nf(ultComPct.valAplicado) + ' mi.' : ''))
     : '';
    const issIcmsHoje = ultHist
     ? Math.max(0, (ultHist.detalhe?.['11145110'] || 0) + (ultHist.detalhe?.['11145120'] || 0) + (ultHist.detalhe?.['17215000'] || 0))
@@ -5896,83 +6542,105 @@ function criarRecursosLivresEquilibrio(){
     '<p>Em ' + (ultHist?.ano || 2025) + ', a base de impostos para Ações e Serviços Públicos de Saúde (ASPS) somou <span class="fp-an-hi">R$ ' + nf(ultHist?.total || 0) + ' mi</span>' + varHistTxt + '.' + cumprTxt + '</p>' +
     '<p>Hoje as arrecadações de ISS e ICMS somadas representam <span class="fp-an-hi">' + xTxt + '</span> do total considerado para o cálculo das despesas com saúde. A previsão é que a participação das receitas de IBS represente <span class="' + clsY + '">' + yTxt + '</span> em 2033, e <span class="' + clsZ + '">' + zTxt + '</span> em 2040, representando uma alteração na disponibilidade de recursos para o orçamento da saúde e das demais áreas do Município.</p>';
   }
-
-  renderizarSimuladorSaudeUI(d25, d33, d40, total2040Padrao);
  }
 
- // Gráfico: Evolução da Receita 1.3.2.1.01.0.0 (Remuneração de Depósitos Bancários · 2019–2025)
- function renderizarGraficoRendimentosDepositos(containerId, serie, modoValor){
+ // Remuneração de depósitos. A MSC tem abertura por fonte. A DCA só fornece o total.
+ function renderizarGraficoRendimentosDepositos(containerId, serie, modoValor, realCen){
   const host = el(containerId);
   const anEl = el('fpAnaliseRendimentos');
   if (!host) return;
 
-  const unid = modoValor === 'real' ? 'R$ mi · dez/2026' : 'R$ mi · nominal';
-  if (el('fpRlRendSub')){
-   el('fpRlRendSub').textContent = 'Evolução anual dos rendimentos financeiros · SICONFI/DCA (2019–2025 · ' + unid + ')';
-  }
+  const baseMSC = window.HFRendimentosDepositos?.[municipio.codigo];
+  const unid = modoValor === 'real' ? 'R$ mi de dez/2026' : 'R$ mi nominais';
+  const sub = el('fpRlRendSub');
+  if (sub) sub.textContent = baseMSC
+   ? 'MSC/Siconfi · ' + unid + ' · 2026 projetado'
+   : 'DCA/Siconfi · ' + unid + ' · Total sem abertura por fonte';
 
-  const ANOS_REND = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
+  // Mesmas cores do gráfico Disponibilidade de Caixa para livres e vinculados.
+  const grupos = [
+   {nome:'Livres',cor:'#0F2942'}, {nome:'Vinculados',cor:'#116358'},
+   {nome:'Sem fonte informada',cor:'#B9C4CF'}, {nome:'Fonte a verificar',cor:'#8392A5'}
+  ];
   const porAno = new Map((serie || []).map(r => [r.ano, r]));
-  const dados = ANOS_REND.map(ano => {
+  const dados = Array.from({length:baseMSC ? 8 : 7}, (_,j) => {
+   const ano = 2019 + j;
    const r = porAno.get(ano);
-   const val = (r && Number.isFinite(r.rendDepositos)) ? Math.max(0, r.rendDepositos) : null;
-   const rc = (r && Number.isFinite(r.rc) && r.rc > 0) ? r.rc : null;
-   return { ano, val, rc, origem: r?.rendDepositosOrigem || null, tem: val !== null };
+   const rc = r?.rc > 0 ? r.rc : null;
+   if (!baseMSC){
+    const val = r?.rendDepositos;
+    return {ano, rc, val, tem:Number.isFinite(val), partes:[val], origem:r?.rendDepositosOrigem};
+   }
+   const centavos = baseMSC.anos[j];
+   if (!centavos) return {ano, tem:false};
+   const fator = modoValor === 'real' ? fatorMonetario(ano,realCen) : 1;
+   // Somar em centavos antes da conversão. Não ratear lançamentos sem classificação.
+   const val = centavos.reduce((s,v) => s+v,0) * fator / 1e8;
+   return {ano, rc, val, tem:true, partes:centavos.map(v => v * fator / 1e8), projetado:ano===2026};
   });
 
   const validos = dados.filter(d => d.tem);
-  if (!validos.length || !validos.some(d => d.val > 0)){
-   host.innerHTML = '<p class="fp-sf-empty">Sem registros da receita 1.3.2.1.01.0.0 (Remuneração de Depósitos Bancários) entre 2019 e 2025 para este município.</p>';
-   if (anEl){
-    anEl.innerHTML =
-     '<p>Não foram encontrados registros realizados de Remuneração de Depósitos Bancários (1.3.2.1.01.0.0) no SICONFI entre 2019 e 2025 para este município.</p>' +
-     '<p>Em geral, a evolução dessa receita é explicada por dois fatores centrais: <span class="fp-an-hi">Disponibilidade de Caixa</span> (volume de recursos aplicados) e <span class="fp-an-hi">Selic alta</span> (taxa básica de juros que remunera as aplicações financeiras).</p>';
-   }
+  if (!validos.length){
+   host.innerHTML = '<p class="fp-sf-empty">Sem registros de remuneração de depósitos bancários para este município.</p>';
+   if (anEl) anEl.textContent = '';
    return;
   }
 
-  const maxVal = Math.max(0.01, ...validos.map(d => d.val));
-  const bruto = maxVal / 4;
-  const ordem = Math.pow(10, Math.floor(Math.log10(bruto || 1)));
+  // Deduções podem deixar um grupo negativo. O rótulo sempre informa o saldo líquido.
+  const extremo = sinal => Math.max(...validos.map(d => d.partes.reduce((s,v) => s+Math.max(0,sinal*v),0)));
+  const maximo = Math.max(0.01, extremo(1));
+  const bruto = maximo / 4;
+  const ordem = Math.pow(10, Math.floor(Math.log10(bruto)));
   const passo = ([1, 2, 2.5, 5, 10].find(m => m * ordem >= bruto) ?? 10) * ordem;
-  const maxY = Math.max(passo, Math.ceil((maxVal * 1.12) / passo) * passo);
-
-  const W = 540, H = 264, padL = 56, padR = 16, padT = 24, padB = 32;
+  const maxY = Math.ceil(maximo / passo) * passo;
+  const negativo = extremo(-1);
+  const minY = negativo > 0 ? -Math.ceil(negativo / (passo/2)) * (passo/2) : 0;
+  const W = 540, H = 264, padL = 44, padR = 8, padT = 22, padB = 32;
   const plotW = W - padL - padR, plotH = H - padT - padB;
-  const yPos = v => padT + plotH - (v / maxY) * plotH;
+  const yPos = v => padT + (maxY-v) / (maxY-minY) * plotH;
   const stepX = plotW / dados.length;
-  const barW = Math.min(44, Math.max(18, stepX * 0.56));
-  const fmtCurto = v => v >= 1000 ? (nf(v / 1000, 2) + ' bi') : nf(v, v >= 100 ? 0 : (v >= 10 ? 1 : 2));
+  const barW = Math.min(44, stepX * 0.56);
+  const rotulo = v => v>0 && v<0.01 ? '< R$ 0,01 mi' : 'R$ ' + nf(v,2) + ' mi';
+  const reais = v => 'R$ ' + nf(v*1e6,2);
 
-  let out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Evolução anual da receita 1.3.2.1.01.0.0 Remuneração de Depósitos Bancários de 2019 a 2025">';
-  out += '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="transparent"/>';
+  let out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Remuneração de depósitos bancários, ' + (baseMSC ? 'livres e vinculados de 2019 a 2026, último ano projetado' : 'total de 2019 a 2025') + '">';
+  if (baseMSC) out += '<defs><pattern id="fpRendProjecao" patternUnits="userSpaceOnUse" width="6" height="6"><path d="M0 6L6 0" stroke="white" stroke-opacity=".55" stroke-width="1.4"/></pattern></defs>';
 
-  for (let v = 0; v <= maxY + passo * 0.001; v += passo){
+  const marcas = Array.from({length:Math.round(maxY/passo)+1}, (_,i) => i*passo);
+  if (minY<0) marcas.unshift(minY);
+  for (const v of marcas){
    const yy = yPos(v);
-   const isZero = Math.abs(v) < 1e-6;
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + (isZero ? '#E3D5BE' : '#E3D5BE') + '" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
-   const lblY = isZero ? '0' : (v >= 10000 ? (nf(v / 1000, 1) + ' bi') : nf(v, v >= 100 ? 0 : (passo < 1 ? 2 : 1)));
-   out += '<text x="' + (padL - 9) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="12" fill="#5E4B3C">' + lblY + '</text>';
+   const lblY = v === 0 ? '0' : v.toLocaleString('pt-BR',{maximumFractionDigits:4});
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + (v===0 ? '#BCCAD4' : '#DCE4EB') + '" stroke-width="1"/>';
+   out += '<text data-hf-axis="y" x="' + (padL - 7) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="400" fill="#5E6E82">' + lblY + '</text>';
   }
 
-  out += '<rect data-rend-band x="0" y="' + padT + '" width="' + Math.max(20, stepX - 6).toFixed(1) + '" height="' + plotH + '" rx="6" fill="#E2F5EE" fill-opacity="0.65" visibility="hidden"/>';
-
+  out += '<rect data-rend-band="" x="0" y="' + padT + '" width="' + (stepX - 6).toFixed(1) + '" height="' + plotH + '" rx="6" fill="#EDF6F2" fill-opacity="0.65" visibility="hidden"/>';
   dados.forEach((d, j) => {
    const cx = padL + stepX * (j + 0.5);
    const xBar = cx - barW / 2;
-   out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="' + (j === dados.length - 1 ? '700' : '600') + '" fill="#5E4B3C">' + d.ano + '</text>';
-   if (!d.tem) return;
-   const yTop = yPos(d.val);
-   const yBase = yPos(0);
-   const dPath = pathTopoArredondado(xBar, yTop, yBase, barW, 5);
-   if (dPath){
-    out += '<path data-rend-col="' + j + '" d="' + dPath + '" fill="' + COR_LIQUIDO + '"/>';
+   out += '<g data-rend-ano="' + d.ano + '">';
+   out += '<text data-hf-axis="x" x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="10" font-weight="400" fill="#5E6E82">' + d.ano + '</text>';
+   if (!d.tem){
+    out += '<text x="' + cx.toFixed(1) + '" y="' + (yPos(0)-6) + '" text-anchor="middle" fill="#728298">—</text></g>';
+    return;
    }
-   if (d.val > 0){
-    out += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(13, yTop - 6).toFixed(1) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0C1530">' + fmtCurto(d.val) + '</text>';
-   }
+   let pos = 0, neg = 0;
+   const ultimo = d.partes.findLastIndex(v => v>0);
+   d.partes.forEach((valor,i) => {
+    if (!valor) return;
+    const inicio = valor>0 ? pos : neg;
+    const fim = inicio + valor;
+    if (valor>0) pos=fim; else neg=fim;
+    const topo = yPos(Math.max(inicio,fim));
+    const fundo = yPos(Math.min(inicio,fim));
+    const caminho = pathTopoArredondado(xBar,topo,fundo,barW,i===ultimo ? 4 : 0);
+    const cor = baseMSC ? grupos[i].cor : COR_LIQUIDO;
+    out += '<path data-rend-col="' + j + '" data-rend-grupo="' + (baseMSC ? i : 'dca') + '" d="' + caminho + '" fill="' + cor + '"/>';
+    if (d.projetado) out += '<path d="' + caminho + '" fill="url(#fpRendProjecao)"/>';
+   });
+   out += '<text data-rend-total="' + d.ano + '" x="' + cx.toFixed(1) + '" y="' + (yPos(pos)-6).toFixed(1) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0F2942" paint-order="stroke" stroke="#fff" stroke-width="2.5" stroke-linejoin="round">' + escapeHTML(rotulo(d.val)) + '</text></g>';
   });
-
   out += '<rect x="' + padL + '" y="' + padT + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" style="cursor:crosshair"/>';
   out += '</svg><div class="fp-tooltip" role="tooltip" hidden></div>';
   host.innerHTML = out;
@@ -6011,19 +6679,24 @@ function criarRecursosLivresEquilibrio(){
     svg.querySelectorAll('[data-rend-col]').forEach(p => p.classList.toggle('fp-rl-bar-hover', Number(p.dataset.rendCol) === j));
 
     const yoyHtml = yoy != null
-     ? '<div><span>Variação vs. ' + prev.ano + '</span><b style="color:' + (yoy >= 0 ? '#E2F5EE' : '#FCECE8') + '">' + (yoy >= 0 ? '+' : '−') + pct(Math.abs(yoy), 1) + '</b></div>'
+     ? '<div><span>Variação vs. ' + prev.ano + '</span><b style="color:' + (yoy >= 0 ? '#EDF6F2' : '#FBF1F1') + '">' + (yoy >= 0 ? '+' : '−') + pct(Math.abs(yoy), 1) + '</b></div>'
      : '';
     const rcHtml = shareRc != null
      ? '<div><span>% da Receita Corrente</span><b>' + pct(shareRc, 2) + '</b></div>'
      : '';
-    const origHtml = d.origem
-     ? '<div style="color:#5E4B3C;font-size:.72rem;margin-top:3px"><span>Conta SICONFI</span><b>' + escapeHTML(d.origem) + '</b></div>'
+    const partesHtml = baseMSC ? d.partes.map((v,i) =>
+     i>=2 && !v ? '' : '<div><span><i style="background:' + grupos[i].cor + '"></i>' + grupos[i].nome + '</span><b>' + reais(v) + '</b></div>'
+    ).join('') : '';
+    const acumulado = d.projetado
+     ? '<div><span>Realizado até ' + String(baseMSC.mes).padStart(2,'0') + '/2026</span><b>' + reais(baseMSC.acumulado.reduce((s,v)=>s+v,0)/1e8) + '</b></div>'
      : '';
-
+    const origHtml = d.origem
+     ? '<div><span>Conta Siconfi</span><b>' + escapeHTML(d.origem) + '</b></div>'
+     : '';
     tip.innerHTML =
-     '<strong>' + d.ano + ' · Depósitos Bancários (' + escapeHTML(unid) + ')</strong>' +
-     '<div><span><i style="background:' + COR_LIQUIDO + '"></i>Receita 1.3.2.1.01.0.0</span><b>R$ ' + nf(d.val, 2) + ' mi</b></div>' +
-     yoyHtml + rcHtml + origHtml;
+     '<strong>' + d.ano + (d.projetado ? ' · Projeção anual' : ' · Depósitos bancários') + '</strong>' +
+     partesHtml + '<div><span>Total líquido</span><b>' + reais(d.val) + '</b></div>' +
+     acumulado + yoyHtml + rcHtml + origHtml;
 
     tip.hidden = false;
     const box = host.getBoundingClientRect();
@@ -6040,211 +6713,213 @@ function criarRecursosLivresEquilibrio(){
   }
 
   if (anEl){
-   const prim = validos[0];
-   const ult = validos.at(-1);
-   const pico = validos.reduce((m, d) => (d.val > m.val ? d : m), validos[0]);
-   const varAcum = (prim && ult && prim.ano !== ult.ano && prim.val > 0) ? (ult.val / prim.val - 1) : null;
+   const realizados = validos.filter(d => !d.projetado);
+   const prim = realizados[0];
+   const ult = realizados.at(-1);
+   if (!ult){ anEl.textContent=''; return; }
+   const pico = realizados.reduce((m,d) => d.val>m.val ? d : m);
+   const varAcum = prim.ano!==ult.ano && prim.val>0 ? ult.val/prim.val-1 : null;
    const varTxt = varAcum != null
     ? (', variação ' + (modoValor === 'real' ? 'real' : 'nominal') + ' de <span class="' + (varAcum >= 0 ? 'fp-an-gain' : 'fp-an-warn') + '">' + (varAcum >= 0 ? '+' : '−') + pct(Math.abs(varAcum), 1) + '</span> frente a ' + prim.ano)
     : '';
-   const picoTxt = (pico && pico.ano !== ult.ano && pico.val > ult.val * 1.02)
-    ? (' O pico da série ocorreu em ' + pico.ano + ' (R$ ' + nf(pico.val, 2) + ' mi).')
+   const picoTxt = pico.ano !== ult.ano && pico.val > ult.val * 1.02
+    ? ' O pico da série realizada ocorreu em ' + pico.ano + ' (' + escapeHTML(rotulo(pico.val)) + ').' : '';
+   const chave = (i,nome) => '<span class="fp-rend-fonte" style="--cor-rend:' + grupos[i].cor + '">' + nome + '</span>';
+   const composicao = baseMSC
+    ? ' As barras separam os rendimentos de recursos ' + chave(0,'livres') + ' e ' + chave(1,'vinculados') + '.' +
+      (validos.some(d => d.partes.slice(2).some(Boolean)) ? ' Em ' + chave(3,'cinza') + ', valores sem classificação confirmada.' : '') +
+      (validos.length<dados.length ? ' O traço indica ausência de fechamento anual.' : '')
     : '';
    anEl.innerHTML =
-    '<p>Em ' + ult.ano + ', a remuneração de depósitos bancários de ' + escapeHTML(municipio.nome) + ' somou <span class="fp-an-hi">R$ ' + nf(ult.val, 2) + ' mi</span>' + varTxt + '.' + picoTxt + '</p>' +
-    '<p>Esse desempenho decorre de dois fatores combinados: <span class="fp-an-hi">Disponibilidade de Caixa</span> (maior saldo aplicado em contas vinculadas e livres amplia a base remunerada) e <span class="fp-an-hi">Selic alta</span> (o patamar elevado da taxa básica de juros desde 2021–2022 multiplicou o retorno financeiro). Como depende desses dois vetores, a receita tende a recuar caso haja redução do caixa ou ciclo de queda dos juros.</p>';
+    '<p>Em ' + ult.ano + ', a remuneração de depósitos bancários de ' + escapeHTML(municipio.nome) + ' somou <span class="fp-an-hi">' + escapeHTML(rotulo(ult.val)) + '</span>' + varTxt + '.' + picoTxt + composicao + '</p>' +
+    '<p>Esse desempenho decorre de dois fatores combinados:<br>' +
+    '<strong class="fp-an-hi">1 - Disponibilidade de Caixa:</strong> maior saldo aplicado em contas vinculadas e livres amplia a base remunerada e colabora com a saúde fiscal.<br>' +
+    '2 - <strong class="fp-an-hi">Patamar da SELIC:</strong> o nível elevado da taxa básica de juros nos últimos anos colaborou para o grande incremento das receitas financeiras.</p>';
   }
  }
 
- // === Simulador interativo de crescimento real anual (2026–2040) ===
- function construirFolhaSimulada(folhaBase, modoValor, cenInflProj){
-  if (!folhaBase || !folhaBase.temDados || !ehCenarioProjetado()) return folhaBase;
-  if (simDtpOverride == null || !Number.isFinite(simDtpOverride) || !Number.isFinite(folhaBase.dtp26)){
-   return folhaBase;
+ // As linhas de DTP da aba de receitas conservam o escopo do RGF.
+ // O grupo de despesa 3.1 das seis fontes é editado independentemente.
+ // Os três intervalos completos dispensam 2026 parcial e mantêm a mesma
+ // referência em reais ou em valores nominais. Uma lacuna não vira zero.
+ function medianaReceitasReais(recorte,cenarioReal){
+  const variacoes=[];
+  let anterior;
+  for (let ano=2022; ano<=2025; ano++){
+   const r=recorte?.porAno?.[ano];
+   if (r?.mes!==12 || !Number.isFinite(r.livre) || r.livre<=0 ||
+       !Number.isFinite(r.fundo) || r.fundo<0) return null;
+   const total=(r.livre+r.fundo)*fatorMonetario(ano,cenarioReal);
+   if (!Number.isFinite(total) || total<=0) return null;
+   if (anterior!==undefined) variacoes.push(total/anterior-1);
+   anterior=total;
   }
-  const porAno = new Map(folhaBase.porAno);
-  const cenNom = cenInflProj || obterCenarioInflacaoProjetada();
-  for (let ano = 2027; ano <= 2050; ano++){
-   const vReal = Math.max(0, folhaBase.dtp26 * Math.pow(1 + simDtpOverride, ano - 2026));
-   const val = modoValor === 'real' ? vReal : (vReal * inflacaoAcumulada(anoPrecos, ano, cenNom));
-   if (Number.isFinite(val)) porAno.set(ano, val);
+  // Usar os mesmos centésimos de ponto percentual que o usuário pode editar.
+  return Math.round(variacoes.sort((a,b)=>a-b)[1]*10000)/10000;
+ }
+
+ // As metas e os fatores de fechamento são nacionais. Aqui só é preciso
+ // calcular a trajetória do município selecionado. Taxas em frações anuais.
+ function regraReceita(chave,cagr,ano=2027){
+  if (typeof HFParametrosReceitas==='undefined') return null;
+  if (chave===NORM_CMEL) return HFParametrosReceitas.melhoria;
+  if (chave===NORM_IPI_EXP) return HFParametrosReceitas.ipi;
+  const tabela=HFParametrosReceitas.metas[chave];
+  if (!tabela) return null;
+  const ref=tabela[municipio.uf];
+  // IPTU/TO tem soma de 2024 negativa. Sem meta estadual válida, conservar a base.
+  if (!ref) return chave===NORM_IPTU && municipio.uf==='TO' ? 0 : null;
+  const pop=municipio.pop?.[1];
+  const d=Number.isFinite(cagr) ? cagr-ref.g : 0;
+  const desvio=pop>0 ? d/(1+Math.sqrt(50000/pop))/(1+Math.abs(d)/0.05) : 0;
+  const equilibrio=ref.fatores[ano-2027];
+  return ref.g+desvio*equilibrio[desvio>0?0:1];
+ }
+
+ function fatorFuturoReceita(chave,cagr,taxa,ano,editada){
+  if (chave===NORM_IPI_EXP && typeof HFParametrosReceitas!=='undefined'){
+   return 0.05*(1+taxa)**(ano-2027);
   }
-  return {
-   ...folhaBase,
-   porAno,
-   cagrReal: simDtpOverride,
-   simulado: true
-  };
- }
-
- function formatarTaxaInput(dec){
-  if (!Number.isFinite(dec)) return '0,0';
-  const pctVal = Math.round(dec * 1000) / 10;
-  const sinal = pctVal > 0 ? '+' : (pctVal < 0 ? '-' : '');
-  return sinal + Math.abs(pctVal).toFixed(1).replace('.', ',');
- }
-
- function parseTaxaInput(raw){
-  if (raw == null) return NaN;
-  const limpo = String(raw).trim().replace(/%/g, '').replace(/−/g, '-').replace(/\s+/g, '').replace(',', '.');
-  const num = Number(limpo);
-  if (!Number.isFinite(num)) return NaN;
-  const clamped = Math.max(-25, Math.min(35, num));
-  return Math.round(clamped * 10) / 1000;
- }
-
- function montarLinhaSimReceita(norm){
-  const conta = CONTAS_BRUTAS.find(c => c.norm === norm);
-  if (!conta) return '';
-  const pad = simTaxasPadrao.get(norm) || { taxaPadrao: 0, baseReal: 0 };
-  const semBase = !(pad.baseReal > 0);
-  const mod = !semBase && simOverrides.has(norm);
-  const taxaAtiva = mod ? simOverrides.get(norm) : pad.taxaPadrao;
-  const baseTxt = semBase ? 'sem base' : ('R$ ' + nf(pad.baseReal, pad.baseReal >= 100 ? 0 : 1) + ' mi');
-  const nomeCurto = conta.curta === 'IPI-Exportação' ? 'IPI-Exp.' : conta.curta;
-  const tipTitle = conta.curta + ' · Base: ' + baseTxt + ' · Padrão calibrado: ' + formatarTaxaInput(pad.taxaPadrao) + '% a.a.';
-  return '<div class="fp-rl-sim-row' + (mod ? ' is-modified' : '') + (semBase ? ' is-disabled' : '') + '" data-sim-card="' + norm + '" title="' + escapeHTML(tipTitle) + '">' +
-   '<div class="fp-rl-sim-name-col">' +
-    '<i class="fp-rl-sim-dot" aria-hidden="true"></i>' +
-    '<span class="fp-rl-sim-lbl">' + escapeHTML(nomeCurto) + '</span>' +
-    '<span class="fp-rl-sim-base">' + escapeHTML(baseTxt) + '</span>' +
-   '</div>' +
-   '<div class="fp-rl-sim-stepper">' +
-    '<button type="button" class="fp-rl-sim-step" data-sim-step="-0.5" data-sim-key="' + norm + '"' + (semBase ? ' disabled' : '') + ' aria-label="Reduzir crescimento real de ' + escapeHTML(conta.curta) + ' em 0,5 p.p.">−</button>' +
-    '<span class="fp-rl-sim-val-wrap">' +
-     '<input type="text" inputmode="decimal" class="fp-rl-sim-input" data-sim-key="' + norm + '" value="' + escapeHTML(semBase ? '0,0' : formatarTaxaInput(taxaAtiva)) + '"' + (semBase ? ' disabled' : '') + ' aria-label="Crescimento real anual de ' + escapeHTML(conta.curta) + ' em %">' +
-     '<span class="fp-rl-sim-pct" aria-hidden="true">%</span>' +
-    '</span>' +
-    '<button type="button" class="fp-rl-sim-step" data-sim-step="0.5" data-sim-key="' + norm + '"' + (semBase ? ' disabled' : '') + ' aria-label="Aumentar crescimento real de ' + escapeHTML(conta.curta) + ' em 0,5 p.p.">+</button>' +
-   '</div>' +
-  '</div>';
- }
-
- function montarColunaSimDtp(serieEmpAtual, folhaSim){
-  const temDtp = Boolean(ultimaFolhaBase?.temDados && Number.isFinite(ultimaFolhaBase?.dtp26));
-  const mod = temDtp && simDtpOverride != null;
-  const taxaPad = Number.isFinite(simDtpPadrao) ? simDtpPadrao : 0;
-  const taxaAtiva = mod ? simDtpOverride : taxaPad;
-  const row40 = serieEmpAtual.find(r => r.ano === ANO_EMP_FIM) || serieEmpAtual.at(-1);
-  const tot40 = row40 ? (Math.max(0, row40.pilha1Livre) + Math.max(0, row40.pilha2Fundeb)) : 0;
-  const dtp40 = temDtp ? folhaSim?.porAno?.get(ANO_EMP_FIM) : null;
-  const ratio40 = (Number.isFinite(dtp40) && tot40 > 0) ? (dtp40 / tot40) : null;
-  const clsRatio = ratio40 == null ? '' : (ratio40 > 0.85 ? ' is-alert' : (ratio40 <= 0.70 ? ' is-ok' : ''));
-  return '<div class="fp-rl-sim-col fp-rl-sim-col-dtp">' +
-   '<div class="fp-rl-sim-col-head">' +
-    '<span class="fp-rl-sim-kicker">Despesa com Pessoal</span>' +
-    '<span class="fp-rl-sim-col-unit">% real a.a.</span>' +
-   '</div>' +
-   '<div class="fp-rl-sim-row' + (mod ? ' is-modified' : '') + (!temDtp ? ' is-disabled' : '') + '" data-sim-card="dtp">' +
-    '<div class="fp-rl-sim-name-col">' +
-     '<i class="fp-rl-sim-dot" aria-hidden="true"></i>' +
-     '<span class="fp-rl-sim-lbl">Folha (DTP)</span>' +
-    '</div>' +
-    '<div class="fp-rl-sim-stepper">' +
-     '<button type="button" class="fp-rl-sim-step" data-sim-step="-0.5" data-sim-key="dtp"' + (!temDtp ? ' disabled' : '') + ' aria-label="Reduzir crescimento real de Pessoal e Encargos em 0,5 p.p.">−</button>' +
-     '<span class="fp-rl-sim-val-wrap">' +
-      '<input type="text" inputmode="decimal" class="fp-rl-sim-input" data-sim-key="dtp" value="' + escapeHTML(temDtp ? formatarTaxaInput(taxaAtiva) : '0,0') + '"' + (!temDtp ? ' disabled' : '') + ' aria-label="Crescimento real anual de Pessoal e Encargos em %">' +
-      '<span class="fp-rl-sim-pct" aria-hidden="true">%</span>' +
-     '</span>' +
-     '<button type="button" class="fp-rl-sim-step" data-sim-step="0.5" data-sim-key="dtp"' + (!temDtp ? ' disabled' : '') + ' aria-label="Aumentar crescimento real de Pessoal e Encargos em 0,5 p.p.">+</button>' +
-    '</div>' +
-   '</div>' +
-   '<div class="fp-rl-sim-dtp-stats">' +
-    '<div class="fp-rl-sim-stat-line"><span>Padrão histórico (DTP)</span><strong>' + (temDtp ? (formatarTaxaInput(taxaPad) + '% a.a.') : '—') + '</strong></div>' +
-    '<div class="fp-rl-sim-stat-line"><span>Folha / Total em ' + ANO_EMP_FIM + '</span><strong class="' + clsRatio.trim() + '">' + (ratio40 != null ? pct(ratio40, 1) : '—') + '</strong></div>' +
-   '</div>' +
-   '<div class="fp-rl-sim-ref-note">' +
-    '<span>ISS, ICMS e IBS seguem a aba Projeção</span>' +
-    '<button type="button" id="fpRlSimPremissasBtn" class="fp-rl-sim-link">⚙ Premissas</button>' +
-   '</div>' +
-  '</div>';
- }
-
- function renderizarSimuladorUI(serieEmpAtual, serieEmpPadrao, folhaSim){
-  const wrap = el('fpRlSimulador');
-  const grid = el('fpRlSimGrid');
-  const extrasGrid = el('fpRlSimExtrasGrid');
-  if (!wrap || !grid) return;
-  if (!ultimaSerieNominal.length || !ehCenarioProjetado()){
-   wrap.hidden = true;
-   return;
+  if (editada || typeof HFParametrosReceitas==='undefined' || !HFParametrosReceitas.metas[chave]){
+   return (1+taxa)**(ano-2026);
   }
-  wrap.hidden = false;
+  let fator=1;
+  for (let t=2027;t<=ano;t++) fator*=1+(regraReceita(chave,cagr,t)??taxa);
+  return fator;
+ }
 
-  const colProprias = [NORM_IPTU, NORM_ITBI, NORM_IRRF, NORM_TAXAS];
-  const colTransf = [NORM_FPM, NORM_IPVA, NORM_ITR, NORM_IPI_EXP];
 
-  grid.innerHTML =
-   '<div class="fp-rl-sim-col">' +
-    '<div class="fp-rl-sim-col-head"><span class="fp-rl-sim-kicker">Receitas Próprias</span><span class="fp-rl-sim-col-unit">% real a.a.</span></div>' +
-    colProprias.map(montarLinhaSimReceita).join('') +
-   '</div>' +
-   '<div class="fp-rl-sim-col">' +
-    '<div class="fp-rl-sim-col-head"><span class="fp-rl-sim-kicker">Transferências</span><span class="fp-rl-sim-col-unit">% real a.a.</span></div>' +
-    colTransf.map(montarLinhaSimReceita).join('') +
-   '</div>' +
-   montarColunaSimDtp(serieEmpAtual, folhaSim);
+ function taxaPredefinida(chave,cagr){
+  const normalizada=regraReceita(chave,cagr);
+  if (normalizada!==null) return normalizada;
+  if (chave===NORM_FPM && fpmPadrao) return fpmPadrao.taxaNacional;
+  if (CONTAS_MEDIANA.has(chave)) return medianaReceitaLivre ?? 0;
+  return Number.isFinite(cagr) ? Math.max(-1,cagr) : null;
+ }
 
-  if (extrasGrid){
-   extrasGrid.innerHTML = SIM_CONTAS_EXTRAS.map(montarLinhaSimReceita).join('');
-  }
+ function taxaFutura(chave,cagr){
+  return simOverrides.get(chave) ?? taxaPredefinida(chave,cagr);
+ }
 
-  // Atualiza estado dos botões de cenário rápido e botão Restaurar
-  const temAlteracao = simOverrides.size > 0 || simDtpOverride != null;
-  if (el('fpRlSimReset')) el('fpRlSimReset').hidden = !temAlteracao;
-  el('fpRlSimPresets')?.querySelectorAll('button[data-sim-preset]').forEach(btn => {
-   const on = btn.dataset.simPreset === (temAlteracao ? simPresetAtivo : 'padrao');
-   btn.classList.toggle('is-active', on);
-   btn.setAttribute('aria-pressed', String(on));
+ function serieDoSimulador(){
+  const dados=dadosDespesasMunicipais;
+  return dados?.codigo===municipio.codigo && dados.modoValor===ultimoModoValor && !dados.carregando ? dados.serie : null;
+ }
+
+ function camposSimulador(){
+  const receitas = SIM_CONTAS_TODAS.map(chave=>{
+   const conta=CONTAS_BRUTAS.find(c=>c.norm===chave);
+   const dado=simTaxasPadrao.get(chave);
+   const nacional=chave===NORM_FPM && !!fpmPadrao;
+   return {chave,nome:conta.curta,cagr:dado?.cagr,
+    editavel:dado?.base2026>0 && (!nacional || ehCenarioProjetado())};
   });
+  const serie=serieDoSimulador() ?? dadosDespesasMunicipais?.baseTaxas;
+  const nomes=['3.1 Pessoal','3.3 Outras correntes','4.4 Investimentos','Outras Naturezas'];
+  const despesas=SIM_GND.map((chave,i)=>({
+   chave,nome:nomes[i],cagr:serie?.taxasGnd[i],
+   editavel:serie?.baseGnd26?.[i]>0 && Number.isFinite(serie.taxa),
+   referencia:serie?.porGnd ? serie.taxa : null
+  }));
+  return [
+   ['hfPremTaxasProprias',receitas.filter(c=>SIM_PROPRIAS_SET.has(c.chave))],
+   ['hfPremTaxasTransferencias',receitas.filter(c=>!SIM_PROPRIAS_SET.has(c.chave))],
+   ['hfPremTaxasDespesas',despesas]
+  ];
+ }
 
-  // Atualiza badge de impacto líquido em 2040 frente ao padrão calibrado
-  const resEl = el('fpRlSimResumo');
-  if (resEl){
-   if (!temAlteracao){
-    resEl.hidden = true;
-    resEl.textContent = '';
+ const taxaEmTexto = taxa => Number.isFinite(taxa) ? nf(taxa*100,2) : '';
+ function percentualSimulador(texto){
+  // Aceita a digitação com ponto ou vírgula e os milhares formatados por nf.
+  const valor=String(texto).trim().replace(/%$/,'').trim().replace('−','-')
+   .replace(/\.(?=\d{3}(?:\.\d{3})*,)/g,'').replace(',','.');
+  if (!valor) return null;
+  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(valor) ? Number(valor) : NaN;
+ }
+
+ function exibirTaxasPremissas(aviso=''){
+  const grade=el('hfPremTaxasGrid'), status=el('hfPremTaxasStatus');
+  if (!grade || !status) return;
+  grade.classList.toggle('sem-dados-fiscais',Boolean(aviso));
+  status.hidden=!aviso;
+  status.textContent=aviso;
+ }
+
+ function renderizarSimuladorUI(){
+  const grade=el('hfPremTaxasGrid');
+  if (!grade || !podeEditarTaxas()) return;
+  if (!ultimaSerieImpactoFundeb.length) return exibirTaxasPremissas('Sem dados para calcular as taxas deste município.');
+  const colunas=camposSimulador();
+  const valor=c=>c.editavel ? taxaEmTexto(taxaFutura(c.chave,c.cagr) ?? c.referencia) : '';
+  const linha=c=>{
+   const nome=escapeHTML(c.nome);
+   const historico=Number.isFinite(c.cagr) ? taxaEmTexto(c.cagr)+'%' : '—';
+   const id='hfPremTaxa-'+c.chave, texto=valor(c);
+   const desativado=c.editavel?'':' disabled';
+   const seta=sentido=>'<button type="button" data-sim-passo="'+sentido+'" aria-controls="'+id+'"'+desativado+
+    ' aria-label="'+(sentido>0?'Aumentar':'Diminuir')+' a taxa de '+nome+' em 0,1 ponto percentual">'+(sentido>0?'▲':'▼')+'</button>';
+   return '<div class="fp-rl-taxa-linha" data-sim-card="'+c.chave+'">'+
+    '<label for="'+id+'">'+nome+'</label>'+
+    '<span class="fp-rl-taxa-hist" title="Crescimento real anual composto de '+inicioMediaSimulador(c.chave)+' a 2026.">'+historico+'</span>'+
+    '<div class="entrada-cenario'+(c.editavel?'':' is-disabled-box')+'">'+
+     '<input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" role="spinbutton" aria-valuemin="-100" '+
+     'id="'+id+'" data-sim-key="'+c.chave+'" value="'+texto+'" placeholder="—"'+desativado+
+     (texto?' aria-valuenow="'+percentualSimulador(texto)+'"':'')+
+     ' aria-label="'+nome+', taxa real anual de 2027 a 2040 em percentual"><span aria-hidden="true">%</span>'+
+     '<div class="passos">'+seta(1)+seta(-1)+'</div></div></div>';
+  };
+  // Atualizar os campos no lugar para que Tab, edição e trocas de visão
+  // preservem o foco mesmo quando o histórico da MSC chega depois da DCA.
+  for (const [id,itens] of colunas){
+   const coluna=el(id);
+   const assinatura=JSON.stringify([municipio.codigo,itens.map(c=>[c.cagr,c.editavel])]);
+   const inputs=coluna.querySelectorAll('input[data-sim-key]');
+   if (coluna.dataset.base!==assinatura || inputs.length!==itens.length){
+    coluna.dataset.base=assinatura;
+    coluna.innerHTML=itens.map(linha).join('');
    } else {
-    const rAt = serieEmpAtual.find(r => r.ano === ANO_EMP_FIM);
-    const rPd = serieEmpPadrao.find(r => r.ano === ANO_EMP_FIM);
-    const diffLivre = (rAt && rPd) ? (rAt.pilha1Livre - rPd.pilha1Livre) : 0;
-    const pctLivre = (rPd && rPd.pilha1Livre > 0) ? (diffLivre / rPd.pilha1Livre) : null;
-    if (Math.abs(diffLivre) >= 0.05){
-     const sinal = diffLivre > 0 ? '+' : '−';
-     const pctTxt = pctLivre != null ? (' (' + (diffLivre > 0 ? '+' : '−') + pct(Math.abs(pctLivre), 1) + ')') : '';
-     resEl.textContent = 'Recursos Livres em ' + ANO_EMP_FIM + ': ' + sinal + 'R$ ' + nf(Math.abs(diffLivre), 1) + ' mi' + pctTxt;
-     resEl.classList.toggle('is-neg', diffLivre < 0);
-     resEl.hidden = false;
-    } else if (simDtpOverride != null && ultimaFolhaBase?.temDados){
-     const dtpAt = folhaSim?.porAno?.get(ANO_EMP_FIM);
-     const dtpPd = ultimaFolhaBase?.porAno?.get(ANO_EMP_FIM);
-     const diffDtp = (Number.isFinite(dtpAt) && Number.isFinite(dtpPd)) ? (dtpAt - dtpPd) : 0;
-     const sinal = diffDtp > 0 ? '+' : '−';
-     resEl.textContent = 'Pessoal (DTP) em ' + ANO_EMP_FIM + ': ' + sinal + 'R$ ' + nf(Math.abs(diffDtp), 1) + ' mi';
-     resEl.classList.toggle('is-neg', diffDtp > 0);
-     resEl.hidden = false;
-    } else {
-     resEl.hidden = true;
-    }
+    inputs.forEach((inp,i)=>{
+     if (document.activeElement===inp) return;
+     inp.value=valor(itens[i]);
+     if (inp.value) inp.setAttribute('aria-valuenow',percentualSimulador(inp.value));
+     else inp.removeAttribute('aria-valuenow');
+     inp.setCustomValidity('');
+    });
    }
   }
+  grade.querySelectorAll('[data-sim-card]').forEach(row=>row.classList.toggle('is-modified',simOverrides.has(row.dataset.simCard)));
+  const nota=el('hfPremReferencia');
+  if (nota){
+   nota.hidden=false;
+   const notaFpm=!fpmPadrao ? '' : 'FPM ordinário nacional estimado para 2026 em R$ '+nf(BASE_ORDINARIA_FPM_2026/1e9,2)+' bilhões, com base na DCA de 2025. '+(ehCenarioProjetado()
+    ? 'No FPM, a média é municipal. A taxa futura altera o crescimento do fundo nacional. '
+    : 'No cenário Base, o FPM permanece no valor de 2026. ');
+   const especial=municipio.codigo===2927408?' No IPTU de Salvador, a média usa a interpolação de 2024 entre 2023 e 2025.':
+    municipio.codigo===1200385?' O IPTU de 2026 de Plácido de Castro foi reestimado com a variação dos demais municípios do Acre.':
+    municipio.uf==='TO'?' IPTU sem meta estadual por base negativa em 2024. Crescimento padrão de 0%.':'';
+   nota.textContent='A taxa futura mostra o primeiro ano. ISS, IPTU, ITBI, IRRF e IPVA seguem a tendência da UF em 2024–2026, com ajuste anual por porte e desvio. Taxas usam os demais estados da região. Uma edição manual fixa a taxa anual.'+
+    especial+' Melhoria e IPI-Exportação usam a média nacional real de 2019–2026. O IPI cai 95% em 2027 e a taxa exibida vale a partir de 2028. '+
+    notaFpm+'Receita agropecuária, ITR e Outras Naturezas partem de '+
+    (medianaReceitaLivre===null?'0% porque faltam dados das fontes 500 a 504 e 540.':taxaEmTexto(medianaReceitaLivre)+'% ao ano.');
+  }
+  exibirTaxasPremissas();
  }
 
  function montarLinhaSimFundeb(norm, row2025){
   const conta = CONTAS_BRUTAS.find(c => c.norm === norm);
   if (!conta) return '';
   const pad = simTaxasPadrao.get(norm) || { taxaPadrao: 0, baseReal: 0 };
-  const semBase = !(pad.baseReal > 0);
-  const mod = !semBase && simOverrides.has(norm);
-  const taxaAtiva = mod ? simOverrides.get(norm) : pad.taxaPadrao;
+  const semBase = !(pad.base2026 > 0);
+  const taxaAtiva = taxaFutura(norm,pad.cagr) ?? pad.taxaPadrao;
+  const mod = !semBase && taxaAtiva!==pad.taxaPadrao;
   const fKey = FUNDEB_KEY_POR_NORM[norm];
   const ded25 = fKey && row2025?.fundebDetalhe ? row2025.fundebDetalhe[fKey] : null;
   const aliq = typeof aliquotaFundeb === 'number' ? aliquotaFundeb : 0.20;
   const estDed = pad.baseReal * aliq * (norm === NORM_FPM ? (22.5 / 25.5) : 1);
   const valBaseFundeb = (Number.isFinite(ded25) && ded25 > 0) ? ded25 : estDed;
   const baseTxt = semBase ? 'sem base' : ('R$ ' + nf(valBaseFundeb, valBaseFundeb >= 100 ? 0 : 1) + ' mi');
-  const nomeCurto = conta.curta === 'IPI-Exportação' ? 'IPI-Exp.' : conta.curta;
-  const tipTitle = conta.curta + ' · Retenção FUNDEB (base 2025): ' + baseTxt + ' · Padrão calibrado: ' + formatarTaxaInput(pad.taxaPadrao) + '% a.a.';
+  const nomeCurto = norm===NORM_FPM && fpmPadrao ? 'FPM nacional' : conta.curta === 'IPI-Exportação' ? 'IPI-Exp.' : conta.curta;
+  const tipTitle = nomeCurto + ' · Retenção FUNDEB (base 2025): ' + baseTxt + ' · Taxa de referência: ' + taxaEmTexto(pad.taxaPadrao) + '% a.a.';
   return '<div class="fp-rl-sim-row' + (mod ? ' is-modified' : '') + (semBase ? ' is-disabled' : '') + '" data-sim-card="' + norm + '" title="' + escapeHTML(tipTitle) + '">' +
    '<div class="fp-rl-sim-name-col">' +
     '<i class="fp-rl-sim-dot" aria-hidden="true"></i>' +
@@ -6254,7 +6929,7 @@ function criarRecursosLivresEquilibrio(){
    '<div class="fp-rl-sim-stepper">' +
     '<button type="button" class="fp-rl-sim-step" data-sim-step="-0.5" data-sim-key="' + norm + '"' + (semBase ? ' disabled' : '') + ' aria-label="Reduzir crescimento real de ' + escapeHTML(conta.curta) + ' em 0,5 p.p.">−</button>' +
     '<span class="fp-rl-sim-val-wrap">' +
-     '<input type="text" inputmode="decimal" class="fp-rl-sim-input" data-sim-key="' + norm + '" value="' + escapeHTML(semBase ? '0,0' : formatarTaxaInput(taxaAtiva)) + '"' + (semBase ? ' disabled' : '') + ' aria-label="Crescimento real anual de ' + escapeHTML(conta.curta) + ' em %">' +
+     '<input type="text" inputmode="decimal" class="fp-rl-sim-input" data-sim-key="' + norm + '" value="' + escapeHTML(semBase ? '0,00' : taxaEmTexto(taxaAtiva)) + '"' + (semBase ? ' disabled' : '') + ' aria-label="Crescimento real anual de ' + escapeHTML(conta.curta) + ' em %">' +
      '<span class="fp-rl-sim-pct" aria-hidden="true">%</span>' +
     '</span>' +
     '<button type="button" class="fp-rl-sim-step" data-sim-step="0.5" data-sim-key="' + norm + '"' + (semBase ? ' disabled' : '') + ' aria-label="Aumentar crescimento real de ' + escapeHTML(conta.curta) + ' em 0,5 p.p.">+</button>' +
@@ -6269,11 +6944,11 @@ function criarRecursosLivresEquilibrio(){
   const tot40 = r40 ? Math.max(0, r40.pilha2Fundeb || 0) : 0;
   const varTot = (tot25 > 0) ? (tot40 / tot25 - 1) : null;
   const icms25 = r25?.fundebDetalhe ? Math.max(0, r25.fundebDetalhe.icms || 0) : 0;
-  const shareIcms25 = tot25 > 0 ? (icms25 / tot25) : null;
+  const shareIcms25 = r25?.retencaoLivre>0 && r25.fundebDetalhe ? icms25/r25.retencaoLivre : null;
   const ibs40 = r40?.fundebDetalhe
    ? Math.max(0, (r40.fundebDetalhe.ibsEst || 0) + (r40.fundebDetalhe.transicao || 0) + (r40.fundebDetalhe.seguro || 0))
    : 0;
-  const shareIbs40 = tot40 > 0 ? (ibs40 / tot40) : null;
+  const shareIbs40 = r40?.retencaoLivre>0 ? ibs40/r40.retencaoLivre : null;
   const clsVar = varTot == null ? '' : (varTot >= 0 ? ' is-ok' : ' is-alert');
   const varTxt = varTot == null ? '—' : ((varTot >= 0 ? '+' : '−') + pct(Math.abs(varTot), 1));
 
@@ -6285,8 +6960,8 @@ function criarRecursosLivresEquilibrio(){
    '<div class="fp-rl-sim-dtp-stats" style="margin-top:4px;padding-top:4px;border-top:0">' +
     '<div class="fp-rl-sim-stat-line"><span>Total FUNDEB em ' + (r25?.ano || ANO_FIM) + '</span><strong>R$ ' + nf(tot25, 1) + ' mi</strong></div>' +
     '<div class="fp-rl-sim-stat-line"><span>Total FUNDEB em ' + ANO_EMP_FIM + '</span><strong class="' + clsVar.trim() + '">R$ ' + nf(tot40, 1) + ' mi (' + varTxt + ')</strong></div>' +
-    '<div class="fp-rl-sim-stat-line"><span>Peso do ICMS no FUNDEB (' + (r25?.ano || ANO_FIM) + ')</span><strong>' + (shareIcms25 != null ? pct(shareIcms25, 1) : '—') + '</strong></div>' +
-    '<div class="fp-rl-sim-stat-line"><span>Peso IBS + Transição no FUNDEB (' + ANO_EMP_FIM + ')</span><strong>' + (shareIbs40 != null ? pct(shareIbs40, 1) : '—') + '</strong></div>' +
+    '<div class="fp-rl-sim-stat-line"><span>ICMS na retenção (' + (r25?.ano || ANO_FIM) + ')</span><strong>' + (shareIcms25 != null ? pct(shareIcms25, 1) : '—') + '</strong></div>' +
+    '<div class="fp-rl-sim-stat-line"><span>IBS + transição na retenção (' + ANO_EMP_FIM + ')</span><strong>' + (shareIbs40 != null ? pct(shareIbs40, 1) : '—') + '</strong></div>' +
    '</div>' +
    '<div class="fp-rl-sim-ref-note">' +
     '<span>ICMS, IBS Estadual, Fundo de Transição e Seguro seguem a aba Projeção</span>' +
@@ -6313,7 +6988,7 @@ function criarRecursosLivresEquilibrio(){
    '</div>' +
    montarColunaSimFundebReforma(serieEmpAtual);
 
-  const temAltFundeb = SIM_CONTAS_FUNDEB.some(norm => simOverrides.has(norm));
+  const temAltFundeb = SIM_CONTAS_FUNDEB.some(norm=>simOverrides.has(norm));
   if (el('fpRlFundebSimReset')) el('fpRlFundebSimReset').hidden = !temAltFundeb;
   el('fpRlFundebSimPresets')?.querySelectorAll('button[data-fundeb-preset]').forEach(btn => {
    const on = btn.dataset.fundebPreset === (temAltFundeb ? simFundebPresetAtivo : 'padrao');
@@ -6352,92 +7027,145 @@ function criarRecursosLivresEquilibrio(){
    const delta = preset === 'conservador' ? -0.015 : 0.015;
    for (const norm of SIM_CONTAS_FUNDEB){
     const pad = simTaxasPadrao.get(norm);
-    if (!pad || !(pad.baseReal > 0)) continue;
+    if (!(pad?.base2026 > 0)) continue;
     const nova = Math.max(-0.25, Math.min(0.35, Math.round((pad.taxaPadrao + delta) * 1000) / 1000));
     simOverrides.set(norm, nova);
    }
-   simPresetAtivo = 'custom';
-  } else if (simOverrides.size === 0 && simDtpOverride == null){
-   simPresetAtivo = 'padrao';
-   simFundebPresetAtivo = 'padrao';
   }
   recalcularPorSimulador();
  }
 
- function recalcularPorSimulador(){
-  if (!ehCenarioProjetado() || !ultimaSerie.length || !ultimaSerieNominal.length) return;
-  const cenInflProj = obterCenarioInflacaoProjetada();
-  const serieEmpAtual = construirSerieEmpilhada2019_2050(ultimaSerie, ultimaSerieNominal, ultimoModoValor, false);
-  ultimaSerieEmp2050 = serieEmpAtual;
-  const folhaSim = construirFolhaSimulada(ultimaFolhaBase, ultimoModoValor, cenInflProj);
-  const querFolha = Boolean(el('fpRlMostrarFolha')?.checked) || Boolean(el('fpRlTaxaCresc')?.checked);
-  renderizarColunasEmpilhadas('fpRlGraficoEmpilhado', serieEmpAtual, ultimoModoValor, querFolha ? folhaSim : null);
-  renderizarColunasFundeb('fpRlGraficoFundeb', serieEmpAtual, ultimoModoValor);
-  renderizarSimuladorUI(serieEmpAtual, ultimaSerieEmpPadrao, folhaSim);
-  renderizarSimuladorFundebUI(serieEmpAtual, ultimaSerieEmpPadrao);
-  renderizarTabelaCagr();
- }
-
- function aplicarTaxaSimulador(key, novaTaxaDec){
-  if (!ehCenarioProjetado() || !Number.isFinite(novaTaxaDec)) return;
-  simPresetAtivo = 'custom';
-  if (SIM_CONTAS_FUNDEB.includes(key)) simFundebPresetAtivo = 'custom';
-  if (key === 'dtp'){
-   const pad = Number.isFinite(simDtpPadrao) ? simDtpPadrao : 0;
-   const padArred = Math.round(pad * 1000) / 1000;
-   if (Math.abs(novaTaxaDec - pad) < 0.00055 || Math.abs(novaTaxaDec - padArred) < 0.0001) simDtpOverride = null;
-   else {
-    simDtpOverride = novaTaxaDec;
-    // Ao simular a folha, ativa automaticamente a linha de Pessoal e Encargos no gráfico
-    const cbFolha = el('fpRlMostrarFolha');
-    if (cbFolha && !cbFolha.checked && !el('fpRlTaxaCresc')?.checked){
-     cbFolha.checked = true;
-    }
+ let seqEdicaoFpm=0;
+ async function recalcularPorSimulador(){
+  if (!ultimaSerieImpactoFundeb.length || simCodigoMun!==municipio.codigo) return;
+  const edicao=++seqEdicaoFpm;
+  if (fpmPadrao && ehCenarioProjetado()){
+   const taxa=taxaFutura(NORM_FPM);
+   if (taxa===fpmPadrao.taxaNacional){
+    fpmAtivo=fpmPadrao;
+   } else if (taxa!==fpmAtivo.taxaNacional){
+    const seq=reqSeqRl, codigo=municipio.codigo, modelo=model;
+    avisarFpm('Atualizando a projeção do FPM…');
+    // Ignorar respostas de edições anteriores ou de outro município.
+    const nova=await consultarFpm(codigo,fpmPadrao.coeficiente,taxa).catch(()=>null);
+    if (edicao!==seqEdicaoFpm || seq!==reqSeqRl || codigo!==municipio.codigo || modelo!==model) return;
+    if (!nova){
+     simOverrides.delete(NORM_FPM);
+     fpmAtivo=fpmPadrao;
+    } else fpmAtivo=nova;
    }
-  } else {
-   const pad = simTaxasPadrao.get(key);
-   if (!pad || !(pad.baseReal > 0)) return;
-   const padArred = Math.round(pad.taxaPadrao * 1000) / 1000;
-   if (Math.abs(novaTaxaDec - pad.taxaPadrao) < 0.00055 || Math.abs(novaTaxaDec - padArred) < 0.0001) simOverrides.delete(key);
-   else simOverrides.set(key, novaTaxaDec);
+   avisarFpm(taxa!==fpmAtivo.taxaNacional ? AVISO_EDICAO_FPM : '');
   }
+  ultimaSerieImpactoFundeb=construirSerieEmpilhada2019_2050(ultimaSerie,ultimaSerieNominal,ultimoModoValor,false,ultimosAnosSemDca,taxaFutura,fpmAtivo);
+  ultimaSerieEmp2050=aplicarRecorte540(ultimaSerieImpactoFundeb,ultimoModoValor);
+  atualizarDespesasMunicipais(ultimaSerieEmp2050,ultimoModoValor,false,recorte540Atual);
+  renderizarColunasEmpilhadas('fpRlGraficoEmpilhado',ultimaSerieEmp2050,ultimoModoValor);
+  renderizarColunasFundeb('fpRlGraficoFundeb',ultimaSerieImpactoFundeb,ultimoModoValor);
+  renderizarSimuladorUI();
+  renderizarSimuladorFundebUI(ultimaSerieImpactoFundeb,ultimaSerieImpactoPadrao);
+  recalcularPorSimuladorEducacao();
+  recalcularPorSimuladorSaude();
+ }
+
+ function aplicarTaxaSimulador(key,novaTaxaDec){
+  const campo=camposSimulador().flatMap(([,itens])=>itens).find(c=>c.chave===key);
+  if (!campo?.editavel) return;
+  if (novaTaxaDec===null) simOverrides.delete(key);
+  else if (Number.isFinite(novaTaxaDec) && novaTaxaDec>=-1) simOverrides.set(key,novaTaxaDec);
+  else return;
+  if (SIM_CONTAS_FUNDEB.includes(key)) simFundebPresetAtivo='custom';
   recalcularPorSimulador();
  }
 
- function aplicarPresetSimulador(preset){
-  if (!ehCenarioProjetado()) return;
+ function restaurarCenariosSimulador(){
   simOverrides.clear();
-  simDtpOverride = null;
-  simPresetAtivo = preset;
-  simFundebPresetAtivo = preset === 'conservador' ? 'conservador' : 'padrao';
-  if (preset === 'conservador'){
-   for (const norm of SIM_CONTAS_TODAS){
-    const pad = simTaxasPadrao.get(norm);
-    if (!pad || !(pad.baseReal > 0)) continue;
-    const nova = Math.max(-0.25, Math.min(0.35, Math.round((pad.taxaPadrao - 0.015) * 1000) / 1000));
-    simOverrides.set(norm, nova);
-   }
-  } else if (preset === 'esforco'){
-   for (const norm of SIM_PROPRIAS_SET){
-    const pad = simTaxasPadrao.get(norm);
-    if (!pad || !(pad.baseReal > 0)) continue;
-    const nova = Math.max(-0.25, Math.min(0.35, Math.round((pad.taxaPadrao + 0.02) * 1000) / 1000));
-    simOverrides.set(norm, nova);
-   }
-  }
-  recalcularPorSimulador();
+  simFundebPresetAtivo='padrao';
  }
 
- async function atualizar(){
-  const sec = el('fpRecursosLivres');
-  if (!sec || sec.hidden || el('equilibrioFiscal')?.hidden || !model) return;
-  const seq = ++reqSeqRl;
-  const statusEl = el('fpRlStatus');
-  if (statusEl){ statusEl.hidden = false; statusEl.textContent = 'Consultando receitas (2019–2025)…'; }
+ const podeEditarTaxas=()=>typeof hfPodeVerAba==='function' && hfPodeVerAba('equilibrioFiscal');
 
+ function assinaturaTaxas(){
+  if (!simOverrides.size || simCodigoMun!==municipio.codigo || !podeEditarTaxas()) return '';
+  return JSON.stringify([...simOverrides].sort());
+ }
+
+ // Preparar a simulação antes de recalcular as abas. O FPM precisa conhecer
+ // a taxa escolhida já na primeira consulta, mesmo com a aba fiscal fechada.
+ function restaurarTaxasTrilha(codigo,taxas){
+  if (!podeEditarTaxas() || codigo!==municipio.codigo || !Array.isArray(taxas)) return false;
+  const permitidas=new Set([...SIM_CONTAS_TODAS,...SIM_GND]);
+  for (const par of taxas){
+   if (!Array.isArray(par) || par.length!==2 || !permitidas.delete(par[0]) ||
+       !Number.isFinite(par[1]) || par[1]<-1 || !Number.isFinite((1+par[1])**14)) return false;
+  }
+  reqSeqRl++;
+  seqEdicaoFpm++;
+  modeloDasTaxas=null;
+  simCodigoMun=codigo;
+  restaurarCenariosSimulador();
+  for (const [chave,taxa] of taxas) simOverrides.set(chave,taxa);
+  if (SIM_CONTAS_FUNDEB.some(chave=>simOverrides.has(chave))) simFundebPresetAtivo='custom';
+  return true;
+ }
+
+ let _atualizacaoRlEmVoo = null;
+ let _rendChaveRender = '';
+
+ function prepararPremissas(){
+  if (!podeEditarTaxas()) return;
+  if (modeloDasTaxas===model && simCodigoMun===municipio.codigo && ultimaSerieImpactoFundeb.length)
+   return renderizarSimuladorUI();
   const modoTop = el('fpSiconfiModoSeg')?.querySelector('button.is-active')?.dataset?.sfModo;
   const modoValor = modoTop || el('fpRlModoValor')?.value || 'real';
+  if (_atualizacaoRlEmVoo && _atualizacaoRlEmVoo.codigo===municipio.codigo && _atualizacaoRlEmVoo.modelo===model && _atualizacaoRlEmVoo.modoValor===modoValor){
+   return _atualizacaoRlEmVoo.promessa;
+  }
+  return atualizar(true);
+ }
+
+ function atualizar(paraPremissas=false){
+  const sec = el('fpRecursosLivres');
+  if (!sec || !model) return Promise.resolve();
+  if (paraPremissas===true ? !podeEditarTaxas() : (sec.hidden || el('equilibrioFiscal')?.hidden)) return Promise.resolve();
+  const modoTop = el('fpSiconfiModoSeg')?.querySelector('button.is-active')?.dataset?.sfModo;
+  const modoValor = modoTop || el('fpRlModoValor')?.value || 'real';
+  const codigo=municipio.codigo, modelo=model;
+  if (_atualizacaoRlEmVoo && _atualizacaoRlEmVoo.codigo===codigo && _atualizacaoRlEmVoo.modelo===modelo && _atualizacaoRlEmVoo.modoValor===modoValor){
+   return _atualizacaoRlEmVoo.promessa;
+  }
+  const emVoo = { codigo, modelo, modoValor, promessa: null };
+  emVoo.promessa = _executarAtualizarRl(paraPremissas, codigo, modelo, modoValor).finally(() => {
+   if (_atualizacaoRlEmVoo === emVoo) _atualizacaoRlEmVoo = null;
+  });
+  _atualizacaoRlEmVoo = emVoo;
+  return emVoo.promessa;
+ }
+
+ async function _executarAtualizarRl(paraPremissas, codigo, modelo, modoValor){
+  const seq = ++reqSeqRl;
+  const mesmoMunEmCache = simCodigoMun === codigo && cacheMunicipio.has(String(codigo));
+  modeloDasTaxas=null;
+  exibirTaxasPremissas('Carregando taxas do município…');
+  const statusEl = el('fpRlStatus');
+  if (statusEl && !mesmoMunEmCache){ statusEl.hidden = false; statusEl.textContent = 'Consultando receitas (2019–2025)…'; }
+
   if (el('fpRlModoValor')) el('fpRlModoValor').value = modoValor;
+  ultimoModoValor = modoValor;
+  avisarFpm();
+  if (!mesmoMunEmCache){
+   ultimaSerieEmp2050 = [];
+   ultimaSerieImpactoFundeb = [];
+   ultimaSerieImpactoPadrao = [];
+   recorte540Atual = null;
+   receitas2026Atual = null;
+   _rendChaveRender = '';
+   if (el('fpRlPlanilhaAbrir')) el('fpRlPlanilhaAbrir').hidden=true;
+   for (const id of ['fpRlGraficoEmpilhado','fpRlEmpNota','fpRlHistoricoAvisos','fpLinhasRecursosLivres','fpLinhasRecursosLivresFoot','fpRlRecorte540','fpRlGraficoRendimentos','fpAnaliseRendimentos','fpRlRendSub']){
+    if (el(id)) el(id).textContent='';
+   }
+   atualizarDespesasMunicipais([],modoValor,true,null);
+   if (el('fpRlPlanilhaModal')?.classList.contains('open')) renderizarPlanilhaLivres();
+  }
 
   if (el('fpRlSubtitulo')){
    el('fpRlSubtitulo').textContent = modoValor === 'real'
@@ -6446,33 +7174,73 @@ function criarRecursosLivresEquilibrio(){
   }
   if (el('fpRlFonteNota')){
    el('fpRlFonteNota').textContent = modoValor === 'real'
-    ? 'Fonte: SICONFI/STN (DCA 2019–2025) · Valores corrigidos pelo IPCA (dez/2026)'
-    : 'Fonte: SICONFI/STN (DCA 2019–2025) · Valores nominais correntes';
+    ? 'MSC/Siconfi · R$ milhões · Valores corrigidos pelo IPCA (dez/2026)'
+    : 'MSC/Siconfi · R$ milhões · Valores nominais correntes';
   }
 
   const cenInflProj = obterCenarioInflacaoProjetada();
   const realCen = { ...cenInflProj, modo: 'real' };
 
-  const querFolha = Boolean(el('fpRlMostrarFolha')?.checked) || Boolean(el('fpRlTaxaCresc')?.checked);
-  let dados, folhaInfo = null, indBrutoMap = new Map();
+  let dados, recorte, fpm, rec2026 = null, folhaInfo = null, indBrutoMap = new Map();
   try {
-   [dados, folhaInfo, indBrutoMap] = await Promise.all([
+   [dados, folhaInfo, indBrutoMap, recorte, fpm, rec2026] = await Promise.all([
     carregarSerieMunicipioSupabase(municipio.codigo),
     equilibrioFiscal.obterSeriePessoalRcl(modoValor, cenInflProj, 2050).catch(errD => {
      console.warn('[Recursos Livres · Pessoal RCL] Erro ao calcular:', errD?.message);
      return null;
     }),
-    carregarIndicadoresSaudeMde(municipio.codigo)
+    carregarIndicadoresSaudeMde(municipio.codigo),
+    carregarRecorte540(municipio.codigo),
+    carregarCenariosFpm(codigo),
+    buscarReceitas2026Supabase(codigo).catch(() => null),
+    String(codigo).startsWith('42') && !window.HFRendimentosDepositos &&
+     window.hfGarantirModulo?.('rendimentos_depositos').catch(()=>null)
    ]);
   } catch (err){
    if (seq !== reqSeqRl) return;
+   exibirTaxasPremissas('Não foi possível consultar as taxas do município. Reabra a janela para tentar novamente.');
+   if (el('fpRlPlanilhaModal')?.classList.contains('open')) el('fpRlPlanilhaAviso').textContent='Não foi possível consultar a série anual.';
    if (statusEl){ statusEl.hidden = false; statusEl.textContent = 'Erro ao consultar dados de Recursos Livres: ' + (err?.message || err); }
    return;
   }
-  if (seq !== reqSeqRl) return;
+  if (seq !== reqSeqRl || (paraPremissas===true && !podeEditarTaxas())) return;
+  if (codigo!==municipio.codigo || modelo!==model){
+   if (el('hfPremissasModal')?.classList.contains('open')) return prepararPremissas();
+   return;
+  }
+  modeloDasTaxas=modelo;
+  fpmPadrao=fpm.padrao;
+  fpmAtivo=fpm.ativa;
+  if (fpm.aviso && fpmPadrao) simOverrides.delete(NORM_FPM);
+  avisarFpm(fpm.aviso);
+  recorte540Atual = recorte;
+  receitas2026Atual = rec2026 || null;
+  medianaReceitaLivre = medianaReceitasReais(recorte,realCen);
+  const aviso540=el('fpRlRecorte540');
+  if (aviso540) {
+   const antigo22=recorte?.porAno?.[2022]?.livreHistorico;
+   const falha=recorte?.erroFundeb==='sessao' ? 'Entre no painel para consultar a série por fonte.'
+    : recorte?.erroFundeb ? 'A consulta da série por fonte falhou. Atualize a série para tentar novamente.' : '';
+   const parciais=Object.entries(recorte?.porAno || {}).filter(([a,r])=>Number(a)<=2025 && (r.livre===null || r.fundo===null)).map(([a])=>a);
+   const ausencias=anos=>anos.length && !falha ? '* Receita incompleta em '+anos.join(', ')+'.' : '';
+   const historico=el('fpRlHistoricoAvisos');
+   if (historico) historico.textContent=[
+    antigo22?'Em 2022, o município ainda usou os códigos antigos para as fontes livres.':'',
+    ausencias(parciais.filter(a=>Number(a)<ANO_INICIO_GRAFICO_LIVRES))
+   ].filter(Boolean).join(' ');
+   aviso540.textContent=recorte ? falha || ausencias(parciais.filter(a=>Number(a)>=ANO_INICIO_GRAFICO_LIVRES))
+    : 'A série dessas fontes está disponível apenas para os municípios de Santa Catarina.';
+  }
   ultimoCagrDtp = Number.isFinite(folhaInfo?.cagrReal) ? folhaInfo.cagrReal : null;
 
   ultimaSerieNominal = dados.serieNominal || [];
+  ultimosAnosSemDca = (dados.fundebSemDca || []).map(r=>{
+   const fator = modoValor==='real' ? fatorMonetario(r.ano,realCen) : 1;
+   const valor = v=>Number.isFinite(v) ? v*fator : null;
+   return {...r,projetado:false,pilha1Livre:valor(r.pilha1Livre),pilha2Fundeb:valor(r.pilha2Fundeb),
+    receitaBruta:valor(r.receitaBruta),outrasDeducoes:valor(r.outrasDeducoes),
+    retencaoLivre:valor(r.retencaoLivre),retencaoFundeb:valor(r.retencaoFundebNom)};
+  });
   const serie = ultimaSerieNominal.map(r => {
    const fator = modoValor === 'real' ? fatorMonetario(r.ano, realCen) : 1;
    const escalaObj = obj => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, v * fator]));
@@ -6480,21 +7248,27 @@ function criarRecursosLivresEquilibrio(){
    const transfBrutas = r.transfBrutas * fator;
    const receitaBruta = r.receitaBruta * fator;
    const outrasDeducoes = r.outrasDeducoes * fator;
-   const pilha2Fundeb = r.pilha2Fundeb * fator;
+   const pilha2Fundeb = r.pilha2Fundeb==null ? null : r.pilha2Fundeb * fator;
    const totalDeducoes = r.totalDeducoes * fator;
-   const pilha1Livre = r.pilha1Livre * fator;
+   const pilha1Livre = r.pilha1Livre==null ? null : r.pilha1Livre * fator;
    const rc = r.rcNom != null ? r.rcNom * fator : null;
-   const shareRc = (rc != null && rc > 0) ? (pilha1Livre / rc) : null;
+   const shareRc = (rc > 0 && Number.isFinite(pilha1Livre)) ? (pilha1Livre / rc) : null;
    return {
     ano: r.ano, propriasBrutas, transfBrutas, receitaBruta,
     outrasDeducoes, pilha2Fundeb, totalDeducoes, pilha1Livre,
+    retencaoFundebNom: r.retencaoFundebNom,
+    retencaoFundeb: Number.isFinite(r.retencaoFundebNom) ? r.retencaoFundebNom*fator : null,
+    fundebRecebidoNom: r.fundebRecebidoNom ?? null,
+    aporteRppsCent:r.aporteRppsCent ?? null,
+    aporteRppsOrcCent:r.aporteRppsOrcCent ?? null,
     origemMsc: Boolean(r.origemMsc),
     pilha1LivreDca: (r.pilha1LivreDca ?? r.pilha1Livre) * fator,
-    pilha2FundebDca: (r.pilha2FundebDca ?? r.pilha2Fundeb) * fator,
-    fundebCompMsc: (r.fundebCompMsc || 0) * fator,
-    areaDetalhe: r.areaDetalheNom ? escalaObj(r.areaDetalheNom) : null,
-    gndDetalhe: r.gndDetalheNom ? escalaObj(r.gndDetalheNom) : null,
+    pilha2FundebDca: r.pilha2FundebDca==null ? null : r.pilha2FundebDca*fator,
+    retencaoLivre: r.retencaoLivre==null ? null : r.retencaoLivre*fator,
+    fonteFundeb: r.fonteFundeb,
     rc, shareRc,
+    fpmMensalBruto: r.fpmMensalBruto==null ? null : r.fpmMensalBruto*fator,
+    fpmRetidoMensal: r.fpmRetidoMensal==null ? null : r.fpmRetidoMensal*fator,
     detalheBruta: escalaObj(r.detalheBruta),
     detalheFundeb: escalaObj(r.detalheFundeb),
     detalheOutraDed: escalaObj(r.detalheOutraDed),
@@ -6516,31 +7290,24 @@ function criarRecursosLivresEquilibrio(){
   ultimaSerie = serie;
   ultimoDescPorNorm = dados.descPorNorm || new Map();
   ultimoModoValor = modoValor;
-  ultimaFolhaBase = folhaInfo;
-  simDtpPadrao = Number.isFinite(folhaInfo?.cagrReal) ? folhaInfo.cagrReal : null;
 
-  // Ao trocar de município, restaura as taxas simuladas para o padrão calibrado do novo município
+  // Cada município começa com suas taxas de referência, sem herdar edições.
   if (simCodigoMun !== municipio.codigo){
    simCodigoMun = municipio.codigo;
-   simOverrides.clear();
-   simDtpOverride = null;
-   simPresetAtivo = 'padrao';
-   eduSimOverrides.clear();
-   saudeSimOverrides.clear();
+   restaurarCenariosSimulador();
   }
 
-  const serieEmpPadrao = construirSerieEmpilhada2019_2050(serie, ultimaSerieNominal, modoValor, true);
-  ultimaSerieEmpPadrao = serieEmpPadrao;
-  const temSim = ehCenarioProjetado() && (simOverrides.size > 0 || simDtpOverride != null);
-  const serieEmp2050 = temSim
-   ? construirSerieEmpilhada2019_2050(serie, ultimaSerieNominal, modoValor, false)
-   : serieEmpPadrao;
-  ultimaSerieEmp2050 = serieEmp2050;
-  const folhaSim = construirFolhaSimulada(ultimaFolhaBase, modoValor, cenInflProj);
-  renderizarColunasEmpilhadas('fpRlGraficoEmpilhado', serieEmp2050, modoValor, querFolha ? folhaSim : null);
-  renderizarColunasFundeb('fpRlGraficoFundeb', serieEmp2050, modoValor);
-  renderizarSimuladorUI(serieEmp2050, serieEmpPadrao, folhaSim);
-  renderizarSimuladorFundebUI(serieEmp2050, serieEmpPadrao);
+  ultimaSerieImpactoPadrao = construirSerieEmpilhada2019_2050(serie, ultimaSerieNominal, modoValor, true, ultimosAnosSemDca, taxaPredefinida, fpmPadrao);
+  const simulaReceitas = SIM_CONTAS_TODAS.some(chave=>simOverrides.has(chave));
+  ultimaSerieImpactoFundeb = simulaReceitas
+   ? construirSerieEmpilhada2019_2050(serie, ultimaSerieNominal, modoValor, false, ultimosAnosSemDca, taxaFutura, fpmAtivo)
+   : ultimaSerieImpactoPadrao;
+  ultimaSerieEmp2050 = aplicarRecorte540(ultimaSerieImpactoFundeb,modoValor);
+  atualizarDespesasMunicipais(ultimaSerieEmp2050,modoValor,false,recorte540Atual);
+  renderizarColunasEmpilhadas('fpRlGraficoEmpilhado', ultimaSerieEmp2050, modoValor);
+  renderizarColunasFundeb('fpRlGraficoFundeb', ultimaSerieImpactoFundeb, modoValor);
+  renderizarSimuladorUI();
+  renderizarSimuladorFundebUI(ultimaSerieImpactoFundeb, ultimaSerieImpactoPadrao);
   const indEscaladoMap = new Map();
   for (const [ano, entry] of indBrutoMap.entries()){
    const fator = modoValor === 'real' ? fatorMonetario(ano, realCen) : 1;
@@ -6548,68 +7315,55 @@ function criarRecursosLivresEquilibrio(){
     mdePct: entry.mdePct,
     mdeVal: entry.mdeValNom != null ? entry.mdeValNom * fator : null,
     aspsPct: entry.aspsPct,
+    aspsPctFonte: entry.aspsPctFonte,
     aspsVal: entry.aspsValNom != null ? entry.aspsValNom * fator : null
    });
   }
   ultimoIndEscaladoMap = indEscaladoMap;
   renderizarGraficoEducacaoLrf('fpRlGraficoEducacao', serie, modoValor, indEscaladoMap);
   renderizarGraficoSaudeLrf('fpRlGraficoSaude', serie, modoValor, indEscaladoMap);
-  renderizarGraficoRendimentosDepositos('fpRlGraficoRendimentos', serie, modoValor);
+  const _novaChaveRend = codigo + '|' + modoValor + '|' + (window.HFRendimentosDepositos ? '1' : '0');
+  if (_rendChaveRender !== _novaChaveRend || !el('fpRlGraficoRendimentos')?.childElementCount){
+   _rendChaveRender = _novaChaveRend;
+   renderizarGraficoRendimentosDepositos('fpRlGraficoRendimentos', serie, modoValor, realCen);
+  }
   renderizarTabelaCagr();
 
   const tbody = el('fpLinhasRecursosLivres');
   const tfoot = el('fpLinhasRecursosLivresFoot');
 
-  if (!serie.length){
-   if (statusEl){ statusEl.hidden = false; statusEl.textContent = 'Nenhum registro encontrado (2019–2025) para ' + municipio.nome + ' - ' + municipio.uf + '.'; }
-   if (tbody) tbody.innerHTML = '';
-   if (tfoot) tfoot.innerHTML = '';
-   return;
-  }
-
-  const primeiro = serie[0];
-  const ultimo = serie.at(-1);
-
+  const historicoTabela = ultimaSerieEmp2050.filter(r=>!r.projetado && r.ano<=2025).map(r=>{
+   const f=modoValor==='real' ? fatorMonetario(r.ano,realCen) : 1;
+   const obs=recorte540Atual.porAno[r.ano];
+   const escalar=v=>Number.isFinite(v) ? v*f : null;
+   return {...r,bruta540:escalar(obs.bruta540),ded540:escalar(obs.ded540),total:r.receitaTotal};
+  });
   if (tbody){
-   tbody.innerHTML = serie.map((r, idx) =>
-    '<tr' + (idx === serie.length - 1 ? ' class="is-last"' : '') + '>' +
-     '<td class="col-ano">' + r.ano + '</td>' +
-     '<td>' + nf(r.propriasBrutas) + '</td>' +
-     '<td>' + nf(r.transfBrutas) + '</td>' +
-     '<td>' + nf(r.receitaBruta) + '</td>' +
-     '<td class="col-ded">− ' + nf(r.outrasDeducoes) + '</td>' +
-     '<td class="col-fundeb">' + nf(r.pilha2Fundeb) + '</td>' +
-     '<td class="col-liq">' + nf(r.pilha1Livre) + '</td>' +
-     '<td class="col-rc">' + (r.shareRc != null ? pct(r.shareRc) : '—') + '</td>' +
+   const montante = v=>Number.isFinite(v) ? nf(v) : '—';
+   tbody.innerHTML = historicoTabela.map((r,idx)=>
+    '<tr' + (idx===historicoTabela.length-1?' class="is-last"':'') + '>' +
+     '<td class="col-ano">' + r.ano + (r.equivalenciaHistorica?' *':'') + '</td>' +
+     '<td class="col-liq">' + montante(r.pilha1Livre) + '</td>' +
+     '<td>' + montante(r.bruta540) + '</td>' +
+     '<td class="col-ded">' + montante(r.ded540) + '</td>' +
+     '<td class="col-fundeb" title="' + escapeHTML(r.fonteFundeb || '') + '">' + montante(r.pilha2Fundeb) + '</td>' +
+     '<td class="col-liq">' + montante(r.total) + '</td>' +
     '</tr>'
    ).join('');
   }
-
-  if (tfoot){
-   if (serie.length >= 2){
-    const fmtVar = (a, b) => {
-     if (!(a > 0) || !Number.isFinite(b)) return '—';
-     const v = (b / a) - 1;
-     return (v >= 0 ? '+' : '−') + pct(Math.abs(v), 1);
-    };
-    const deltaRc = (primeiro.shareRc != null && ultimo.shareRc != null)
-     ? (((ultimo.shareRc - primeiro.shareRc) >= 0 ? '+' : '−') + nf(Math.abs(ultimo.shareRc - primeiro.shareRc) * 100, 2) + ' p.p.')
-     : '—';
-    const lblSpan = 'Var. acum. (' + primeiro.ano + '–' + ultimo.ano + ')';
-    tfoot.innerHTML = '<tr>' +
-     '<td class="col-ano">' + lblSpan + '</td>' +
-     '<td>' + fmtVar(primeiro.propriasBrutas, ultimo.propriasBrutas) + '</td>' +
-     '<td>' + fmtVar(primeiro.transfBrutas, ultimo.transfBrutas) + '</td>' +
-     '<td>' + fmtVar(primeiro.receitaBruta, ultimo.receitaBruta) + '</td>' +
-     '<td class="col-ded">' + fmtVar(primeiro.outrasDeducoes, ultimo.outrasDeducoes) + '</td>' +
-     '<td class="col-fundeb">' + fmtVar(primeiro.pilha2Fundeb, ultimo.pilha2Fundeb) + '</td>' +
-     '<td class="col-liq">' + fmtVar(primeiro.pilha1Livre, ultimo.pilha1Livre) + '</td>' +
-     '<td class="col-rc">' + deltaRc + '</td>' +
-    '</tr>';
-   } else {
-    tfoot.innerHTML = '';
-   }
-  }
+  if (tfoot && historicoTabela.length>=2){
+   const primeiro=historicoTabela[0], ultimo=historicoTabela.at(-1);
+   const fmtVar=campo=>{
+    const a=primeiro[campo],b=ultimo[campo];
+    if (!Number.isFinite(a) || a===0 || !Number.isFinite(b)) return '—';
+    const v=b/a-1;
+    return (v>=0?'+':'−')+pct(Math.abs(v),1);
+   };
+   tfoot.innerHTML='<tr><td class="col-ano">Var. acum. ('+primeiro.ano+'–'+ultimo.ano+')</td>'+
+    '<td class="col-liq">'+fmtVar('pilha1Livre')+'</td><td>'+fmtVar('bruta540')+'</td>'+
+    '<td class="col-ded">'+fmtVar('ded540')+'</td><td class="col-fundeb">'+fmtVar('pilha2Fundeb')+'</td>'+
+    '<td class="col-liq">'+fmtVar('total')+'</td></tr>';
+  } else if (tfoot) tfoot.innerHTML='';
 
   if (statusEl){
    statusEl.textContent = '';
@@ -6627,110 +7381,63 @@ function criarRecursosLivresEquilibrio(){
  });
  el('fpRlModoValor')?.addEventListener('change', atualizar);
 
- async function atualizarGrafico1PorOpcoes(){
-  const precisaFolha = Boolean(el('fpRlMostrarFolha')?.checked) || Boolean(el('fpRlTaxaCresc')?.checked);
-  if (!ultimaSerieEmp2050.length){
-   atualizar();
-   return;
-  }
-  if (!precisaFolha){
-   renderizarColunasEmpilhadas('fpRlGraficoEmpilhado', ultimaSerieEmp2050, ultimoModoValor, null);
-   return;
-  }
-  const cod = municipio.codigo;
-  const statusEl = el('fpRlStatus');
-  let folhaInfo = ultimaFolhaBase;
-  if (!folhaInfo){
-   try {
-    if (statusEl){ statusEl.hidden = false; statusEl.textContent = 'Calculando Pessoal e Encargos (fórmula RCL x Pessoal)…'; }
-    folhaInfo = await equilibrioFiscal.obterSeriePessoalRcl(ultimoModoValor, obterCenarioInflacaoProjetada(), 2050);
-    ultimaFolhaBase = folhaInfo;
-    simDtpPadrao = Number.isFinite(folhaInfo?.cagrReal) ? folhaInfo.cagrReal : null;
-   } catch (err) {
-    console.warn('[Recursos Livres · Pessoal RCL] Falha ao calcular:', err?.message);
-    folhaInfo = null;
-   } finally {
-    if (statusEl){ statusEl.textContent = ''; statusEl.hidden = true; }
-   }
-  }
-  if (municipio.codigo !== cod) return;
-  const aindaPrecisa = Boolean(el('fpRlMostrarFolha')?.checked) || Boolean(el('fpRlTaxaCresc')?.checked);
-  const folhaSim = construirFolhaSimulada(folhaInfo, ultimoModoValor, obterCenarioInflacaoProjetada());
-  renderizarColunasEmpilhadas('fpRlGraficoEmpilhado', ultimaSerieEmp2050, ultimoModoValor, aindaPrecisa ? folhaSim : null);
-  renderizarSimuladorUI(ultimaSerieEmp2050, ultimaSerieEmpPadrao, folhaSim);
+ function atualizarGrafico1PorOpcoes(){
+  if (!ultimaSerieEmp2050.length) return atualizar();
+  renderizarColunasEmpilhadas('fpRlGraficoEmpilhado', ultimaSerieEmp2050, ultimoModoValor);
  }
 
- el('fpRlMostrarFolha')?.addEventListener('change', atualizarGrafico1PorOpcoes);
  el('fpRlTaxaCresc')?.addEventListener('change', atualizarGrafico1PorOpcoes);
 
- // Eventos do simulador interativo de crescimento real anual (2026–2040)
- el('fpRlSimulador')?.addEventListener('click', e => {
-  const stepBtn = e.target.closest('button[data-sim-step]');
-  if (stepBtn && !stepBtn.disabled){
-   const key = stepBtn.dataset.simKey;
-   const deltaPp = Number(stepBtn.dataset.simStep);
-   if (!key || !Number.isFinite(deltaPp)) return;
-   const curDec = key === 'dtp'
-    ? (simDtpOverride != null ? simDtpOverride : (Number.isFinite(simDtpPadrao) ? simDtpPadrao : 0))
-    : (simOverrides.has(key) ? simOverrides.get(key) : (simTaxasPadrao.get(key)?.taxaPadrao ?? 0));
-   const curExibido = Math.round(curDec * 1000) / 1000;
-   const novaDec = Math.max(-0.25, Math.min(0.35, Math.round((curExibido + deltaPp / 100) * 1000) / 1000));
-   aplicarTaxaSimulador(key, novaDec);
-   return;
-  }
-  const presetBtn = e.target.closest('button[data-sim-preset]');
-  if (presetBtn){
-   aplicarPresetSimulador(presetBtn.dataset.simPreset || 'padrao');
-   return;
-  }
-  if (e.target.closest('#fpRlSimReset')){
-   aplicarPresetSimulador('padrao');
-   return;
-  }
-  const extBtn = e.target.closest('#fpRlSimExtrasToggle');
-  if (extBtn){
-   const extGrid = el('fpRlSimExtrasGrid');
-   if (extGrid){
-    const abrir = extGrid.hidden;
-    extGrid.hidden = !abrir;
-    extBtn.setAttribute('aria-expanded', String(abrir));
-    extBtn.textContent = abrir ? 'Ocultar outras 2 receitas ▾' : 'Outras 2 receitas (Contrib. Melhoria e Agropecuária) ▸';
-   }
-   return;
-  }
-  if (e.target.closest('#fpRlSimPremissasBtn')){
-   if (el('hfPremissasModal') && typeof window.abrirModal === 'function'){
-    window.abrirModal('hfPremissasModal');
-   } else if (el('hfBtnAbrirCenario')){
-    el('hfBtnAbrirCenario').click();
-   } else {
-    const d = el('ajustarCenario');
-    if (d){ d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-   }
-  }
- });
-
- el('fpRlSimulador')?.addEventListener('change', e => {
-  const inp = e.target.closest('input[data-sim-key]');
+ // As taxas editadas são percentuais anuais. Limpar o campo restaura
+ // a taxa do cenário escolhido, sem arredondar as demais linhas.
+ function confirmarTaxaSimulador(inp,passo=0){
   if (!inp || inp.disabled) return;
-  const key = inp.dataset.simKey;
-  const parsed = parseTaxaInput(inp.value);
-  if (Number.isFinite(parsed)){
-   aplicarTaxaSimulador(key, parsed);
-  } else {
-   const curDec = key === 'dtp'
-    ? (simDtpOverride != null ? simDtpOverride : (Number.isFinite(simDtpPadrao) ? simDtpPadrao : 0))
-    : (simOverrides.has(key) ? simOverrides.get(key) : (simTaxasPadrao.get(key)?.taxaPadrao ?? 0));
-   inp.value = formatarTaxaInput(curDec);
+  const percentual=percentualSimulador(inp.value);
+  let taxa=percentual===null ? null : percentual/100;
+  if (taxa!==null && (!Number.isFinite(taxa) || taxa < -1 || !Number.isFinite((1+taxa)**14))){
+   inp.setCustomValidity?.('Informe uma taxa válida a partir de −100%.');
+   inp.reportValidity?.();
+   return;
   }
+  inp.setCustomValidity?.('');
+  if (passo){
+   // Dez centésimos de ponto percentual por passo, inclusive no teclado.
+   const centesimos=Math.round((percentual??0)*100);
+   taxa=Math.max(-10000,centesimos+passo*10)/10000;
+   inp.value=taxaEmTexto(taxa);
+  }
+  if (taxa!==null) inp.setAttribute('aria-valuenow',percentualSimulador(inp.value));
+  else inp.removeAttribute?.('aria-valuenow');
+  aplicarTaxaSimulador(inp.dataset.simKey,taxa);
+ }
+
+ el('reset')?.addEventListener('click',()=>{
+  if (simCodigoMun!==municipio.codigo || !podeEditarTaxas()) return;
+  restaurarCenariosSimulador();
+  if (modeloDasTaxas===model) recalcularPorSimulador();
+  else if (el('hfPremissasModal')?.classList.contains('open')) prepararPremissas();
  });
 
- el('fpRlSimulador')?.addEventListener('keydown', e => {
-  if (e.key !== 'Enter') return;
-  const inp = e.target.closest('input[data-sim-key]');
-  if (!inp) return;
-  e.preventDefault();
-  inp.blur();
+ const raiz=el('hfPremTaxas');
+ raiz?.addEventListener('click', e=>{
+  const seta=e.target.closest('button[data-sim-passo]');
+  if (seta && !seta.disabled) confirmarTaxaSimulador(el(seta.getAttribute('aria-controls')),Number(seta.dataset.simPasso));
+ });
+
+ raiz?.addEventListener('change', e=>{
+  confirmarTaxaSimulador(e.target.closest('input[data-sim-key]'));
+ });
+
+ raiz?.addEventListener('keydown',e=>{
+  const inp=e.target.closest('input[data-sim-key]');
+  if (!inp || inp.disabled || e.isComposing) return;
+  if (e.key==='ArrowUp' || e.key==='ArrowDown'){
+   e.preventDefault();
+   confirmarTaxaSimulador(inp,e.key==='ArrowUp'?1:-1);
+  } else if (e.key==='Enter'){
+   e.preventDefault();
+   inp.blur();
+  }
  });
 
  // Eventos do simulador específico das receitas do FUNDEB (2026–2040)
@@ -6740,10 +7447,10 @@ function criarRecursosLivresEquilibrio(){
    const key = stepBtn.dataset.simKey;
    const deltaPp = Number(stepBtn.dataset.simStep);
    if (!key || !Number.isFinite(deltaPp)) return;
-   const curDec = simOverrides.has(key) ? simOverrides.get(key) : (simTaxasPadrao.get(key)?.taxaPadrao ?? 0);
-   const curExibido = Math.round(curDec * 1000) / 1000;
-   const novaDec = Math.max(-0.25, Math.min(0.35, Math.round((curExibido + deltaPp / 100) * 1000) / 1000));
-   aplicarTaxaSimulador(key, novaDec);
+   const curDec = taxaFutura(key,simTaxasPadrao.get(key)?.cagr) ?? 0;
+   // Manter os centésimos informados nas outras janelas ao dar um passo de 0,5 p.p.
+   const centesimos = Math.round(curDec * 10000) + Math.round(deltaPp * 100);
+   aplicarTaxaSimulador(key, Math.max(-10000, centesimos) / 10000);
    return;
   }
   const presetBtn = e.target.closest('button[data-fundeb-preset]');
@@ -6756,8 +7463,8 @@ function criarRecursosLivresEquilibrio(){
    return;
   }
   if (e.target.closest('#fpRlFundebSimPremissasBtn')){
-   if (el('hfPremissasModal') && typeof window.abrirModal === 'function'){
-    window.abrirModal('hfPremissasModal');
+   if (typeof window.hfAbrirPremissasModal === 'function'){
+    window.hfAbrirPremissasModal();
    } else if (el('hfBtnAbrirCenario')){
     el('hfBtnAbrirCenario').click();
    } else {
@@ -6768,16 +7475,7 @@ function criarRecursosLivresEquilibrio(){
  });
 
  el('fpRlFundebSimulador')?.addEventListener('change', e => {
-  const inp = e.target.closest('input[data-sim-key]');
-  if (!inp || inp.disabled) return;
-  const key = inp.dataset.simKey;
-  const parsed = parseTaxaInput(inp.value);
-  if (Number.isFinite(parsed)){
-   aplicarTaxaSimulador(key, parsed);
-  } else {
-   const curDec = simOverrides.has(key) ? simOverrides.get(key) : (simTaxasPadrao.get(key)?.taxaPadrao ?? 0);
-   inp.value = formatarTaxaInput(curDec);
-  }
+  confirmarTaxaSimulador(e.target.closest('input[data-sim-key]'));
  });
 
  el('fpRlFundebSimulador')?.addEventListener('keydown', e => {
@@ -6788,109 +7486,13 @@ function criarRecursosLivresEquilibrio(){
   inp.blur();
  });
 
- // Eventos do simulador de crescimento real das 14 contas de Educação (LRF · 2026)
- el('fpRlEduSimulador')?.addEventListener('click', e => {
-  const stepBtn = e.target.closest('button[data-edu-step]');
-  if (stepBtn && !stepBtn.disabled){
-   const key = stepBtn.dataset.eduKey;
-   const deltaPp = Number(stepBtn.dataset.eduStep);
-   if (!key || !Number.isFinite(deltaPp)) return;
-   const curDec = eduSimOverrides.has(key) ? eduSimOverrides.get(key) : (eduSimTaxasPadrao.get(key)?.taxaPadrao ?? 0);
-   const curExibido = Math.round(curDec * 1000) / 1000;
-   const novaDec = Math.max(-0.25, Math.min(0.35, Math.round((curExibido + deltaPp / 100) * 1000) / 1000));
-   aplicarTaxaSimuladorEducacao(key, novaDec);
-   return;
-  }
-  if (e.target.closest('#fpRlEduSimReset')){
-   eduSimOverrides.clear();
-   recalcularPorSimuladorEducacao();
-   return;
-  }
- });
-
- el('fpRlEduSimulador')?.addEventListener('change', e => {
-  const inp = e.target.closest('input[data-edu-key]');
-  if (!inp || inp.disabled) return;
-  const key = inp.dataset.eduKey;
-  const parsed = parseTaxaInput(inp.value);
-  if (Number.isFinite(parsed)){
-   aplicarTaxaSimuladorEducacao(key, parsed);
-  } else {
-   const curDec = eduSimOverrides.has(key) ? eduSimOverrides.get(key) : (eduSimTaxasPadrao.get(key)?.taxaPadrao ?? 0);
-   inp.value = formatarTaxaInput(curDec);
-  }
- });
-
- el('fpRlEduSimulador')?.addEventListener('keydown', e => {
-  if (e.key !== 'Enter') return;
-  const inp = e.target.closest('input[data-edu-key]');
-  if (!inp) return;
-  e.preventDefault();
-  inp.blur();
- });
-
- // Abertura, fechamento e arraste (drag & reposition) das janelas de Educação (Simulador + Planilha)
- el('fpRlEduSimOpenLink')?.addEventListener('click', e => {
-  e.preventDefault();
-  abrirModalSimEducacao();
- });
- el('fpRlEduSimFecharX')?.addEventListener('click', fecharModalSimEducacao);
- el('fpRlEduSimFecharBtn')?.addEventListener('click', fecharModalSimEducacao);
-
+ // Abertura, fechamento e arraste das planilhas de Educação, Saúde e Recursos Livres.
  el('fpRlEduTblOpenLink')?.addEventListener('click', e => {
   e.preventDefault();
   abrirModalTabelaEducacao();
  });
  el('fpRlEduTblFecharX')?.addEventListener('click', fecharModalTabelaEducacao);
  el('fpRlEduTblFecharBtn')?.addEventListener('click', fecharModalTabelaEducacao);
-
- // Eventos do simulador de crescimento real das 13 contas de Saúde (LRF / ASPS · 2026–2040)
- el('fpRlSaudeSimulador')?.addEventListener('click', e => {
-  const stepBtn = e.target.closest('button[data-saude-step]');
-  if (stepBtn && !stepBtn.disabled){
-   const key = stepBtn.dataset.saudeKey;
-   const deltaPp = Number(stepBtn.dataset.saudeStep);
-   if (!key || !Number.isFinite(deltaPp)) return;
-   const curDec = saudeSimOverrides.has(key) ? saudeSimOverrides.get(key) : (saudeSimTaxasPadrao.get(key)?.taxaPadrao ?? 0);
-   const curExibido = Math.round(curDec * 1000) / 1000;
-   const novaDec = Math.max(-0.25, Math.min(0.35, Math.round((curExibido + deltaPp / 100) * 1000) / 1000));
-   aplicarTaxaSimuladorSaude(key, novaDec);
-   return;
-  }
-  if (e.target.closest('#fpRlSaudeSimReset')){
-   saudeSimOverrides.clear();
-   recalcularPorSimuladorSaude();
-   return;
-  }
- });
-
- el('fpRlSaudeSimulador')?.addEventListener('change', e => {
-  const inp = e.target.closest('input[data-saude-key]');
-  if (!inp || inp.disabled) return;
-  const key = inp.dataset.saudeKey;
-  const parsed = parseTaxaInput(inp.value);
-  if (Number.isFinite(parsed)){
-   aplicarTaxaSimuladorSaude(key, parsed);
-  } else {
-   const curDec = saudeSimOverrides.has(key) ? saudeSimOverrides.get(key) : (saudeSimTaxasPadrao.get(key)?.taxaPadrao ?? 0);
-   inp.value = formatarTaxaInput(curDec);
-  }
- });
-
- el('fpRlSaudeSimulador')?.addEventListener('keydown', e => {
-  if (e.key !== 'Enter') return;
-  const inp = e.target.closest('input[data-saude-key]');
-  if (!inp) return;
-  e.preventDefault();
-  inp.blur();
- });
-
- el('fpRlSaudeSimOpenLink')?.addEventListener('click', e => {
-  e.preventDefault();
-  abrirModalSimSaude();
- });
- el('fpRlSaudeSimFecharX')?.addEventListener('click', fecharModalSimSaude);
- el('fpRlSaudeSimFecharBtn')?.addEventListener('click', fecharModalSimSaude);
 
  el('fpRlSaudeTblOpenLink')?.addEventListener('click', e => {
   e.preventDefault();
@@ -6899,12 +7501,36 @@ function criarRecursosLivresEquilibrio(){
  el('fpRlSaudeTblFecharX')?.addEventListener('click', fecharModalTabelaSaude);
  el('fpRlSaudeTblFecharBtn')?.addEventListener('click', fecharModalTabelaSaude);
 
+ function fecharPlanilhaLivres(){
+  const modal=el('fpRlPlanilhaModal'), link=el('fpRlPlanilhaAbrir');
+  const devolverFoco=modal.contains(document.activeElement);
+  modal.classList.remove('open');
+  link.setAttribute('aria-expanded','false');
+  if (devolverFoco && !link.hidden) link.focus({preventScroll:true});
+ }
+
+ el('fpRlPlanilhaAbrir')?.addEventListener('click',e=>{
+  e.preventDefault();
+  if (e.currentTarget.hidden || !podeEditarTaxas()) return;
+  renderizarPlanilhaLivres();
+  el('fpRlPlanilhaModal').classList.add('open');
+  e.currentTarget.setAttribute('aria-expanded','true');
+  const card=el('fpRlPlanilhaCard');
+  if (card.classList.contains('is-dragged')){
+   const r=card.getBoundingClientRect();
+   card.style.left=Math.max(8,Math.min(window.innerWidth-r.width-8,r.left))+'px';
+   card.style.top=Math.max(8,Math.min(window.innerHeight-52,r.top))+'px';
+  }
+  el('fpRlPlanilhaFecharX').focus({preventScroll:true});
+ });
+ el('fpRlPlanilhaFecharX')?.addEventListener('click',fecharPlanilhaLivres);
+ el('fpRlPlanilhaFecharBtn')?.addEventListener('click',fecharPlanilhaLivres);
+
  document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (el('fpRlEduTblModal')?.classList.contains('open')) fecharModalTabelaEducacao();
-  if (el('fpRlEduSimModal')?.classList.contains('open')) fecharModalSimEducacao();
   if (el('fpRlSaudeTblModal')?.classList.contains('open')) fecharModalTabelaSaude();
-  if (el('fpRlSaudeSimModal')?.classList.contains('open')) fecharModalSimSaude();
+  if (el('fpRlPlanilhaModal')?.classList.contains('open')) fecharPlanilhaLivres();
  });
 
  function inicializarArrasteJanelaEdu(headerId, cardId, modalId){
@@ -6971,29 +7597,16 @@ function criarRecursosLivresEquilibrio(){
    card.style.top = pos.top + 'px';
   });
  }
- inicializarArrasteJanelaEdu('fpRlEduSimHeader', 'fpRlEduSimulador', 'fpRlEduSimModal');
  inicializarArrasteJanelaEdu('fpRlEduTblHeader', 'fpRlEduTblCard', 'fpRlEduTblModal');
- inicializarArrasteJanelaEdu('fpRlSaudeSimHeader', 'fpRlSaudeSimulador', 'fpRlSaudeSimModal');
  inicializarArrasteJanelaEdu('fpRlSaudeTblHeader', 'fpRlSaudeTblCard', 'fpRlSaudeTblModal');
+ inicializarArrasteJanelaEdu('fpRlPlanilhaHeader', 'fpRlPlanilhaCard', 'fpRlPlanilhaModal');
  el('fpRlEmpModoSeg')?.addEventListener('click', e => {
-  const btnVisao = e.target.closest('button[data-rl-visao]');
-  if (btnVisao){
-   const nova = btnVisao.dataset.rlVisao;
-   if (nova && nova !== empVisaoAtiva){
-    empVisaoAtiva = nova;
-    if (ultimaSerieEmp2050.length){
-     renderizarColunasEmpilhadas('fpRlGraficoEmpilhado', ultimaSerieEmp2050, ultimoModoValor, null);
-    }
-   }
-   return;
+  const nova = e.target.closest('button[data-rl-visao]')?.dataset.rlVisao;
+  if ((nova !== 'livre_fundeb' && nova !== 'gnd') || nova === empVisaoAtiva) return;
+  empVisaoAtiva = nova;
+  if (ultimaSerieEmp2050.length || dadosDespesasMunicipais){
+   renderizarColunasEmpilhadas('fpRlGraficoEmpilhado', ultimaSerieEmp2050, ultimoModoValor);
   }
-  const btn = e.target.closest('button[data-rl-empmode]');
-  if (!btn) return;
-  const ehTaxa = btn.dataset.rlEmpmode === 'taxa';
-  const cb = el('fpRlTaxaCresc');
-  if (cb && cb.checked === ehTaxa) return;
-  if (cb) cb.checked = ehTaxa;
-  atualizarGrafico1PorOpcoes();
  });
  el('fpRlFundebModoSeg')?.addEventListener('click', e => {
   const btn = e.target.closest('button[data-rl-fundebmode]');
@@ -7002,8 +7615,8 @@ function criarRecursosLivresEquilibrio(){
   if (fundebModoGrafico === novoModo) return;
   fundebModoGrafico = novoModo;
   sincronizarGrupoSeg('fpRlFundebModoSeg', 'rlFundebmode', novoModo);
-  if (ultimaSerieEmp2050.length){
-   renderizarColunasFundeb('fpRlGraficoFundeb', ultimaSerieEmp2050, ultimoModoValor);
+  if (ultimaSerieImpactoFundeb.length){
+   renderizarColunasFundeb('fpRlGraficoFundeb', ultimaSerieImpactoFundeb, ultimoModoValor);
   }
  });
 
@@ -7015,23 +7628,147 @@ function criarRecursosLivresEquilibrio(){
  });
  el('fpRlCagrOrdem')?.addEventListener('change', renderizarTabelaCagr);
 
- async function obterReceitaCorrenteRecente(codigo){
+ const DIM_RC_STORAGE_KEY = `ibs_dim_rc_rapida_v1_${String(window.HF_ASSET_VERSION || '70')}`;
+ let dimRcRapidaCache = null;
+ let dimRcRapidaPromise = null;
+ const cacheRcRecente = new Map();
+
+ async function carregarDimRcRapida(){
+  if (dimCache){
+   const rcIds = new Set();
+   for (const [id, info] of dimCache.contaMap.entries()){
+    if (info.norm === RC_TOTAL_NORM) rcIds.add(id);
+   }
+   if (rcIds.size) return { colMap: dimCache.colMap, rcIds };
+  }
+  if (dimRcRapidaCache) return dimRcRapidaCache;
+  try {
+   const raw = localStorage.getItem(DIM_RC_STORAGE_KEY);
+   if (raw){
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.colMap) && Array.isArray(parsed.rcIds) && parsed.rcIds.length){
+     dimRcRapidaCache = { colMap: new Map(parsed.colMap), rcIds: new Set(parsed.rcIds) };
+     return dimRcRapidaCache;
+    }
+   }
+  } catch (_) {}
+  if (dimRcRapidaPromise) return dimRcRapidaPromise;
+  dimRcRapidaPromise = (async () => {
+   const [colunas, contasRc] = await Promise.all([
+    consultarSupabase('dim_receita_coluna', 'id,nome,tipo_movimento,sinal', 'order=id.asc', 1),
+    consultarSupabase(
+     'dim_receita_conta',
+     'id,conta_original,codigo_conta',
+     'or=(codigo_conta.ilike.1.0.0.0.00*,conta_original.ilike.1.0.0.0.00*,codigo_conta.like.10000000*,conta_original.ilike.*receitas%20correntes*)',
+     1
+    )
+   ]);
+   const colMap = new Map();
+   for (const c of (colunas || [])){
+    colMap.set(Number(c.id), { ...c, ...classificarColuna(c) });
+   }
+   const rcIds = new Set();
+   for (const ct of (contasRc || [])){
+    if (normalizarCodigoConta(ct.codigo_conta || ct.conta_original) === RC_TOTAL_NORM){
+     rcIds.add(Number(ct.id));
+    }
+   }
+   if (!rcIds.size) return null;
+   dimRcRapidaCache = { colMap, rcIds };
+   try {
+    localStorage.setItem(DIM_RC_STORAGE_KEY, JSON.stringify({
+     colMap: Array.from(colMap.entries()),
+     rcIds: Array.from(rcIds)
+    }));
+   } catch (_) {}
+   return dimRcRapidaCache;
+  })().catch(() => null).finally(() => {
+   dimRcRapidaPromise = null;
+  });
+  return dimRcRapidaPromise;
+ }
+
+ async function obterReceitaCorrenteRecente(codigo, { aposDeducoes2025 = false } = {}){
   const cod = Number(codigo);
   if (!Number.isFinite(cod) || cod <= 0) return null;
-  try {
-   const dados = await carregarSerieMunicipioSupabase(cod);
-   const lista = dados?.serieNominal || [];
+  const chaveCache = `${cod}:${aposDeducoes2025 ? '2025' : 'any'}`;
+  if (cacheRcRecente.has(chaveCache)) return cacheRcRecente.get(chaveCache);
+
+  const extrairDeSerie = lista => {
    for (let i = lista.length - 1; i >= 0; i--){
     const r = lista[i];
+    if (aposDeducoes2025 && (Number(r?.ano) !== 2025 || !(r.rcNom > 0))) continue;
     const v = Number.isFinite(r?.rcNom) && r.rcNom > 0 ? r.rcNom
      : (Number.isFinite(r?.rcBrutaNom) && r.rcBrutaNom > 0 ? r.rcBrutaNom : null);
     if (v != null) return { ano: r.ano, valorMi: v };
    }
+   return null;
+  };
+
+  if (cacheMunicipio.has(String(cod))){
+   const resMem = extrairDeSerie(cacheMunicipio.get(String(cod))?.serieNominal || []);
+   cacheRcRecente.set(chaveCache, resMem);
+   return resMem;
+  }
+
+  // Via rápida para o card do Perfil: lê apenas 2025 e a conta 1.0.0.0.00.0.0,
+  // evitando carregar MSC, módulos auxiliares e as 2.377 linhas de dim_receita_conta.
+  if (aposDeducoes2025){
+   try {
+    const [dimRc, fatos2025] = await Promise.all([
+     carregarDimRcRapida(),
+     consultarSupabase(
+      'fato_receita_municipal_anual',
+      'cod_ibge,ano,coluna_ids,conta_ids,valores_centavos',
+      `cod_ibge=eq.${encodeURIComponent(String(cod))}&ano=eq.2025&limit=2`,
+      1
+     )
+    ]);
+    if (dimRc && dimRc.rcIds.size > 0 && Array.isArray(fatos2025) && fatos2025.length > 0){
+     let rcBruta = { prio: 0, val: 0 };
+     let rcFundeb = 0;
+     let rcOutraDed = { prio: 0, val: 0 };
+     for (const row of fatos2025){
+      if (Number(row.ano) !== 2025) continue;
+      const cols = Array.isArray(row.coluna_ids) ? row.coluna_ids : [];
+      const contas = Array.isArray(row.conta_ids) ? row.conta_ids : [];
+      const vals = Array.isArray(row.valores_centavos) ? row.valores_centavos : [];
+      const n = Math.min(cols.length, contas.length, vals.length);
+      for (let i = 0; i < n; i++){
+       if (!dimRc.rcIds.has(Number(contas[i]))) continue;
+       const colInfo = dimRc.colMap.get(Number(cols[i]));
+       if (!colInfo || colInfo.cat === 'OUTRO' || vals[i] == null || String(vals[i]).trim() === '') continue;
+       const valMi = Number(vals[i]) / 1e8;
+       if (!Number.isFinite(valMi)) continue;
+       if (colInfo.cat === 'BRUTA'){
+        if (colInfo.prio > rcBruta.prio) rcBruta = { prio: colInfo.prio, val: valMi };
+        else if (colInfo.prio === rcBruta.prio) rcBruta.val += valMi;
+       } else if (colInfo.cat === 'FUNDEB'){
+        rcFundeb += Math.abs(valMi);
+       } else if (colInfo.cat === 'OUTRA_DED'){
+        if (colInfo.prio > rcOutraDed.prio) rcOutraDed = { prio: colInfo.prio, val: Math.abs(valMi) };
+        else if (colInfo.prio === rcOutraDed.prio) rcOutraDed.val += Math.abs(valMi);
+       }
+      }
+     }
+     const rcLiquida = rcBruta.val > 0 ? Math.max(0, rcBruta.val - rcFundeb - rcOutraDed.val) : null;
+     const resFast = rcLiquida > 0 ? { ano: 2025, valorMi: rcLiquida } : null;
+     cacheRcRecente.set(chaveCache, resFast);
+     return resFast;
+    }
+   } catch (_) {}
+  }
+
+  try {
+   const dados = await carregarSerieMunicipioSupabase(cod);
+   const resFull = extrairDeSerie(dados?.serieNominal || []);
+   cacheRcRecente.set(chaveCache, resFull);
+   return resFull;
   } catch (_) {}
   return null;
  }
 
- return { atualizar, obterReceitaCorrenteRecente };
+ return { atualizar, prepararPremissas, assinaturaTaxas, restaurarTaxasTrilha, obterReceitaCorrenteRecente, fontesMSC, carregarHistoricoMsc, carregarFundebMSC, carregarSerieMunicipioSupabase, carregarRecorte540, carregarLivresCorte540 };
 }
 window.__HF_MODS__.recursosLivres = window.recursosLivresEquilibrio = recursosLivresEquilibrio = criarRecursosLivresEquilibrio();
 
@@ -7044,13 +7781,13 @@ function criarPanoramaSiconfiEquilibrio(){
  const ANOS_PRIMARIO = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
  const ANOS_PESSOAL = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
 
- const COR_VINC = '#008A5B';
- const COR_NVINC = '#0C1530';
- const COR_COM_RPPS = '#008A5B';
- const COR_SEM_RPPS = '#D94624';
- const COR_DTP_EXEC = '#008A5B';
- const COR_DTP_LEG = '#0284C7';
- const COR_PCT_LINHA = '#0C1530';
+ const COR_VINC = '#116358';
+ const COR_NVINC = '#0F2942';
+ const COR_COM_RPPS = '#2D7A5E';
+ const COR_SEM_RPPS = '#942A2A';
+ const COR_DTP_EXEC = '#116358';
+ const COR_DTP_LEG = '#3B749B';
+ const COR_PCT_LINHA = '#0F2942';
 
  const cacheLocal = new Map();
  const cachePoupanca = new Map();
@@ -7060,6 +7797,8 @@ function criarPanoramaSiconfiEquilibrio(){
  let dadosPoupAtuais = null;
  let dadosProj2026Atual = null;
  let codigoAtual = null;
+ let modoRenderizado = null;
+ let poderRenderizado = null;
  let reqSeq = 0;
 
  function numOuNulo(v){
@@ -7281,9 +8020,11 @@ function criarPanoramaSiconfiEquilibrio(){
   return 'OUTRO';
  }
 
- async function consultarSupabaseCapag(tabela, select, filtro){
+ async function consultarSupabaseCapag(tabela, select, filtro, concurrency){
+  const filtroStr = String(filtro || '');
+  const conc = Number.isFinite(concurrency) ? concurrency : (/\b(cod_ibge|codigo_ibge)=eq\./.test(filtroStr) ? 1 : 4);
   if (window.SupabaseIBS && typeof window.SupabaseIBS.sbFetchAll === 'function'){
-   return await window.SupabaseIBS.sbFetchAll(tabela, select, filtro, 1000, 4);
+   return await window.SupabaseIBS.sbFetchAll(tabela, select, filtroStr, 1000, conc);
   }
   let token = SUPABASE_ANON_KEY;
   try {
@@ -7291,24 +8032,25 @@ function criarPanoramaSiconfiEquilibrio(){
    const parsed = raw ? JSON.parse(raw) : null;
    if (parsed?.access_token) token = parsed.access_token;
   } catch (_) {}
-  const qs = `select=${encodeURIComponent(select)}${filtro ? '&' + filtro : ''}`;
+  const qs = `select=${encodeURIComponent(select)}${filtroStr ? '&' + filtroStr : ''}`;
   const baseUrl = `${String(SUPABASE_URL).replace(/\/$/, '')}/rest/v1/${tabela}?${qs}`;
   const pageSize = 1000;
+  const temPagManual = /(?:^|&)(limit|offset)=/i.test(filtroStr);
   const out = [];
   for (let off = 0; off < 20000; off += pageSize){
-   const resp = await fetch(baseUrl, {
+   const url = temPagManual ? baseUrl : `${baseUrl}&limit=${pageSize}&offset=${off}`;
+   const resp = await fetch(url, {
     headers: {
      apikey: SUPABASE_ANON_KEY,
      Authorization: 'Bearer ' + token,
-     Accept: 'application/json',
-     Range: `${off}-${off + pageSize - 1}`
+     Accept: 'application/json'
     }
    });
    if (!resp.ok) throw new Error(`HTTP ${resp.status} em ${tabela}`);
    const batch = await resp.json();
    if (!Array.isArray(batch) || !batch.length) break;
    out.push(...batch);
-   if (batch.length < pageSize) break;
+   if (temPagManual || batch.length < pageSize) break;
   }
   return out;
  }
@@ -7731,17 +8473,17 @@ function criarPanoramaSiconfiEquilibrio(){
   for (let v = minY; v <= maxY + passo * 0.001; v += passo){
    const yy = yPos(v);
    const isZero = Math.abs(v) < 1e-6;
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + (isZero ? '#5E4B3C' : '#E3D5BE') + '" stroke-width="' + (isZero ? '1.3' : '1') + '"/>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + (isZero ? '#5E6E82' : '#DCE4EB') + '" stroke-width="' + (isZero ? '1.3' : '1') + '"/>';
    const lblY = isZero ? '0' : fmtMiCurto(v);
-   out += '<text x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="12" fill="#5E4B3C">' + lblY + '</text>';
+   out += '<text data-hf-axis="y" x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="400" fill="#5E6E82">' + lblY + '</text>';
   }
 
-  out += '<rect data-sf-band x="0" y="' + padT + '" width="' + Math.max(20, stepX - 6).toFixed(1) + '" height="' + plotH + '" rx="6" fill="#E2F5EE" fill-opacity="0.65" visibility="hidden"/>';
+  out += '<rect data-sf-band x="0" y="' + padT + '" width="' + Math.max(20, stepX - 6).toFixed(1) + '" height="' + plotH + '" rx="6" fill="#EDF6F2" fill-opacity="0.65" visibility="hidden"/>';
 
   serie.forEach((d, j) => {
    const cx = padL + stepX * (j + 0.5);
    const xBar = cx - barW / 2;
-   out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="' + (j === serie.length - 1 ? '700' : '600') + '" fill="#5E4B3C">' + d.ano + '</text>';
+   out += '<text data-hf-axis="x" x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="10" font-weight="400" fill="#5E6E82">' + d.ano + '</text>';
    if (!d.tem) return;
 
    let posBase = 0, negBase = 0;
@@ -7790,12 +8532,12 @@ function criarPanoramaSiconfiEquilibrio(){
 
    if (Number.isFinite(d.tot)){
     const yLbl = posBase > 0 ? Math.max(13, yPos(posBase) - 6) : Math.min(padT + plotH - 4, yPos(negBase) + 12);
-    out += '<text x="' + cx.toFixed(1) + '" y="' + yLbl.toFixed(1) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0C1530">' + fmtMiCurto(d.tot) + '</text>';
+    out += '<text x="' + cx.toFixed(1) + '" y="' + yLbl.toFixed(1) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0F2942">' + fmtMiCurto(d.tot) + '</text>';
    }
   });
 
   if (minY < 0 && maxY > 0){
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yZero.toFixed(1) + '" y2="' + yZero.toFixed(1) + '" stroke="#5E4B3C" stroke-width="1.2"/>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yZero.toFixed(1) + '" y2="' + yZero.toFixed(1) + '" stroke="#5E6E82" stroke-width="1.2"/>';
   }
 
   out += '<rect x="' + padL + '" y="' + padT + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" style="cursor:crosshair"/>';
@@ -7823,7 +8565,7 @@ function criarPanoramaSiconfiEquilibrio(){
    svg.querySelectorAll('[data-sf-col]').forEach(g => g.classList.toggle('fp-rl-bar-hover', Number(g.dataset.sfCol) === j));
 
    const rpLinha = Number.isFinite(d.rpExec)
-    ? '<div style="color:#E3D5BE;font-size:.73rem;margin-top:3px"><span>RP Não Liq. Exercício</span><b>' + fmtReaisMi(d.rpExec) + '</b></div>'
+    ? '<div style="color:#DCE4EB;font-size:var(--hf-fs-nota);margin-top:3px"><span>RP Não Liq. Exercício</span><b>' + fmtReaisMi(d.rpExec) + '</b></div>'
     : '';
    tip.innerHTML =
     '<strong>' + d.ano + ' · Caixa Líquido após RP · Exceto RPPS (' + escapeHTML(unid) + ')</strong>' +
@@ -7907,15 +8649,15 @@ function criarPanoramaSiconfiEquilibrio(){
   for (let v = minY; v <= maxY + passo * 0.001; v += passo){
    const yy = yPos(v);
    const isZero = Math.abs(v) < 1e-6;
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + (isZero ? '#5E4B3C' : '#E3D5BE') + '" stroke-width="' + (isZero ? '1.3' : '1') + '"' + (isZero ? ' stroke-dasharray="4 3"' : '') + '/>';
-   out += '<text x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="12" fill="' + (isZero ? '#2B1D12' : '#5E4B3C') + '">' + (isZero ? '0' : fmtMiCurto(v)) + '</text>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + (isZero ? '#5E6E82' : '#DCE4EB') + '" stroke-width="' + (isZero ? '1.3' : '1') + '"' + (isZero ? ' stroke-dasharray="4 3"' : '') + '/>';
+   out += '<text data-hf-axis="y" x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="400" fill="' + (isZero ? '#243947' : '#5E6E82') + '">' + (isZero ? '0' : fmtMiCurto(v)) + '</text>';
   }
 
   serie.forEach((d, j) => {
-   out += '<text x="' + xPos(j).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="' + (j === serie.length - 1 ? '700' : '600') + '" fill="#5E4B3C">' + d.ano + '</text>';
+   out += '<text data-hf-axis="x" x="' + xPos(j).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="10" font-weight="400" fill="#5E6E82">' + d.ano + '</text>';
   });
 
-  out += '<line data-sf-pcursor y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#5E4B3C" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>';
+  out += '<line data-sf-pcursor y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#5E6E82" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>';
 
   const montarPath = campo => {
    let d = '', ligado = false;
@@ -8088,7 +8830,7 @@ function criarPanoramaSiconfiEquilibrio(){
    const limAlertaRaw = ehExec ? numOuNulo(r.lim_alerta_exec) : numOuNulo(r.lim_alerta_leg);
    const rclRaw = numOuNulo(r.rcl);
 
-   // Recupera o percentual oficial sobre a RCL Ajustada a partir do Limite Máximo (54% Exec / 6% Leg), com fallback para RCL
+   // Preserva a fórmula da linha. A base implícita no limite não é a RCL geral.
    let pctVal = null;
    if (dtpRaw !== null && limMaxRaw > 0){
     pctVal = (dtpRaw / limMaxRaw) * limMaxPct;
@@ -8100,7 +8842,9 @@ function criarPanoramaSiconfiEquilibrio(){
     ano,
     dtp: paraMi(dtpRaw, ano),
     pctVal,
-    rcl: paraMi(rclRaw, ano),
+    rcl: paraMi(limMaxRaw > 0 ? limMaxRaw / (limMaxPct / 100) : (rclRaw > 0 ? rclRaw : null), ano),
+    baseRcl: limMaxRaw > 0 ? 'RCL ajustada inferida' : rclRaw > 0 ? 'RCL geral declarada' : 'RCL indisponível',
+    usaGeral: !(limMaxRaw > 0) && rclRaw > 0,
     limMax: paraMi(limMaxRaw, ano),
     limPrud: paraMi(limPrudRaw, ano),
     limAlerta: paraMi(limAlertaRaw, ano),
@@ -8128,6 +8872,10 @@ function criarPanoramaSiconfiEquilibrio(){
      dtp: dtp26Mi,
      pctVal: cal2026.pct_rcl,
      rcl: rcl26Mi,
+     baseRcl: rcl26Mi === null ? 'RCL indisponível'
+      : cal2026.metodo_rcl === 'RCL_12M_RREO_FALLBACK' &&
+        cal2026.rcl_ajustada === numOuNulo(proj2026.rcl_ajustada_12m_rreo_2026)
+       ? 'RCL ajustada · RREO 12 meses' : 'RCL ajustada projetada',
      limMax: rcl26Mi !== null ? rcl26Mi * 0.54 : null,
      limPrud: rcl26Mi !== null ? rcl26Mi * 0.513 : null,
      limAlerta: rcl26Mi !== null ? rcl26Mi * 0.486 : null,
@@ -8139,9 +8887,13 @@ function criarPanoramaSiconfiEquilibrio(){
   }
 
   const temProj2026 = serie.some(d => d.projetado);
+  const anosGeral = serie.filter(d => d.usaGeral && Number.isFinite(d.pctVal)).map(d => d.ano);
+  const rotuloRcl = anosGeral.length ? 'RCL' : 'RCL ajustada';
   if (el('fpSfDtpSub')){
-   el('fpSfDtpSub').textContent = 'Barras em ' + unid + ' e linha em % da RCL Ajustada';
+   el('fpSfDtpSub').textContent = 'Barras em ' + unid + ' e linha em % da ' + rotuloRcl;
   }
+  const legendaRcl = el('fpSfDtpLegenda')?.querySelector('i.is-line')?.nextSibling;
+  if (legendaRcl?.nodeType === 3) legendaRcl.textContent = '% da ' + rotuloRcl;
 
   const anDtp = el('fpAnalisePessoal');
   const dtpVals = serie.map(d => d.dtp).filter(Number.isFinite);
@@ -8176,36 +8928,36 @@ function criarPanoramaSiconfiEquilibrio(){
    const idxProj = serie.findIndex(d => d.projetado);
    if (idxProj >= 0){
     const xDiv = padL + stepX * idxProj;
-    out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F9F4EB"/>';
-    out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#E3D5BE" stroke-dasharray="4 3"/>';
-    out += '<text x="' + (xDiv + (W - padR - xDiv) / 2).toFixed(1) + '" y="' + (padT - 5) + '" text-anchor="middle" font-size="8.6" font-weight="700" fill="#00603F">Proj.</text>';
+    out += '<rect x="' + xDiv.toFixed(1) + '" y="' + padT + '" width="' + (W - padR - xDiv).toFixed(1) + '" height="' + plotH + '" fill="#F1F5F9"/>';
+    out += '<line x1="' + xDiv.toFixed(1) + '" x2="' + xDiv.toFixed(1) + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#DCE4EB" stroke-dasharray="4 3"/>';
+    out += '<text x="' + (xDiv + (W - padR - xDiv) / 2).toFixed(1) + '" y="' + (padT - 5) + '" text-anchor="middle" font-size="8.6" font-weight="700" fill="#1F5E47">Proj.</text>';
    }
   }
 
   // Títulos discretos dos dois eixos Y
   out += '<text x="' + padL + '" y="14" font-size="9.5" font-weight="700" fill="' + corBarra + '">' + escapeHTML(unid) + '</text>';
-  out += '<text x="' + (W - padR) + '" y="14" text-anchor="end" font-size="9.5" font-weight="700" fill="' + COR_PCT_LINHA + '">% RCL Ajustada</text>';
+  out += '<text x="' + (W - padR) + '" y="14" text-anchor="end" font-size="9.5" font-weight="700" fill="' + COR_PCT_LINHA + '">% ' + rotuloRcl + '</text>';
 
   // Grade esquerda (R$ mi)
   for (let v = escVal.minY; v <= escVal.maxY + escVal.passo * 0.001; v += escVal.passo){
    const yy = yVal(v);
    const isZero = Math.abs(v) < 1e-6;
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#E3D5BE" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
-   out += '<text x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="11.5" fill="#5E4B3C">' + (isZero ? '0' : fmtMiCurto(v)) + '</text>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#DCE4EB" stroke-width="' + (isZero ? '1.2' : '1') + '"/>';
+   out += '<text data-hf-axis="y" x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="400" fill="#5E6E82">' + (isZero ? '0' : fmtMiCurto(v)) + '</text>';
   }
 
   // Eixo direito (% RCL)
   const decPctEixo = ehExec ? 0 : 1;
   for (let p = escPct.minY; p <= escPct.maxY + escPct.passo * 0.001; p += escPct.passo){
    const yy = yPct(p);
-   out += '<text x="' + (W - padR + 6) + '" y="' + (yy + 3.5).toFixed(1) + '" text-anchor="start" font-size="11" fill="#5E4B3C">' + nf(p, decPctEixo) + '%</text>';
+   out += '<text data-hf-axis="y" x="' + (W - padR + 6) + '" y="' + (yy + 3.5).toFixed(1) + '" text-anchor="start" font-size="10" font-weight="400" fill="#5E6E82">' + nf(p, decPctEixo) + '%</text>';
   }
 
   // Linhas horizontais dos limites da LRF (com separação clara dos ticks do eixo direito)
   const limites = [
-   { v: limMaxPct,    nome: 'Máx. ' + nf(limMaxPct, ehExec ? 0 : 1) + '%',   cor: '#D94624' },
-   { v: limPrudPct,   nome: 'Prud. ' + nf(limPrudPct, 1) + '%',              cor: '#D97706' },
-   { v: limAlertaPct, nome: 'Alerta ' + nf(limAlertaPct, 1) + '%',           cor: '#5E4B3C' }
+   { v: limMaxPct,    nome: 'Máx. ' + nf(limMaxPct, ehExec ? 0 : 1) + '%',   cor: '#942A2A' },
+   { v: limPrudPct,   nome: 'Prud. ' + nf(limPrudPct, 1) + '%',              cor: '#A66B1E' },
+   { v: limAlertaPct, nome: 'Alerta ' + nf(limAlertaPct, 1) + '%',           cor: '#5E6E82' }
   ];
   const minGapLim = 13;
   const limYs = limites.map(l => yPct(l.v));
@@ -8221,15 +8973,15 @@ function criarPanoramaSiconfiEquilibrio(){
    out += '<text x="' + (W - padR + 43) + '" y="' + (lblYs[i] + 3).toFixed(1) + '" text-anchor="start" font-size="9" font-weight="700" fill="' + l.cor + '">' + l.nome + '</text>';
   });
 
-  out += '<rect data-sf-dband x="0" y="' + padT + '" width="' + Math.max(20, stepX - 6).toFixed(1) + '" height="' + plotH + '" rx="6" fill="#E2F5EE" fill-opacity="0.62" visibility="hidden"/>';
+  out += '<rect data-sf-dband x="0" y="' + padT + '" width="' + Math.max(20, stepX - 6).toFixed(1) + '" height="' + plotH + '" rx="6" fill="#EDF6F2" fill-opacity="0.62" visibility="hidden"/>';
 
   // Barras de DTP (R$ mi)
   serie.forEach((d, j) => {
    const cx = padL + stepX * (j + 0.5);
    const xBar = cx - barW / 2;
-   const corAno = d.projetado ? '#00603F' : '#5E4B3C';
+   const corAno = d.projetado ? '#1F5E47' : '#5E6E82';
    const rotuloAno = d.projetado ? (d.ano + '*') : String(d.ano);
-   out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="11.2" font-weight="' + (d.projetado || j === serie.length - 1 ? '700' : '600') + '" fill="' + corAno + '">' + rotuloAno + '</text>';
+   out += '<text data-hf-axis="x" x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="10" font-weight="400" fill="' + corAno + '">' + rotuloAno + '</text>';
    if (!Number.isFinite(d.dtp)) return;
    const yt = yVal(Math.max(0, d.dtp));
    const yb = yVal(0);
@@ -8242,7 +8994,7 @@ function criarPanoramaSiconfiEquilibrio(){
    const barH = yb - yt;
    if (barH >= 18){
     if (d.projetado){
-     out += '<text x="' + cx.toFixed(1) + '" y="' + (yb - 5).toFixed(1) + '" text-anchor="middle" font-size="8.6" font-weight="750" fill="#0C1530" style="paint-order:stroke;stroke:#FFFFFF;stroke-width:2.4px;stroke-linejoin:round">' + fmtMiCurto(d.dtp) + '</text>';
+     out += '<text x="' + cx.toFixed(1) + '" y="' + (yb - 5).toFixed(1) + '" text-anchor="middle" font-size="8.6" font-weight="750" fill="#0F2942" style="paint-order:stroke;stroke:#FFFFFF;stroke-width:2.4px;stroke-linejoin:round">' + fmtMiCurto(d.dtp) + '</text>';
     } else {
      out += '<text x="' + cx.toFixed(1) + '" y="' + (yb - 5).toFixed(1) + '" text-anchor="middle" font-size="8.8" font-weight="700" fill="#FFFFFF">' + fmtMiCurto(d.dtp) + '</text>';
     }
@@ -8284,7 +9036,7 @@ function criarPanoramaSiconfiEquilibrio(){
    const cy = yPct(d.pctVal);
    const ehPrud = d.pctVal >= limPrudPct;
    const ehAlerta = !ehPrud && d.pctVal >= limAlertaPct;
-   const corPt = ehPrud ? '#D94624' : (ehAlerta ? '#D97706' : (d.projetado ? '#00603F' : COR_PCT_LINHA));
+   const corPt = ehPrud ? '#942A2A' : (ehAlerta ? '#A66B1E' : (d.projetado ? '#1F5E47' : COR_PCT_LINHA));
    const fillPt = (ehPrud || ehAlerta || d.projetado) ? corPt : '#FFFFFF';
    const strokePt = (ehPrud || ehAlerta || d.projetado) ? '#FFFFFF' : corPt;
    const rPt = (ehPrud || ehAlerta || d.projetado) ? '4.8' : '4.2';
@@ -8327,32 +9079,46 @@ function criarPanoramaSiconfiEquilibrio(){
     dot.setAttribute('visibility', 'visible');
    } else dot?.setAttribute('visibility', 'hidden');
 
-   const folgaPp = Number.isFinite(d.pctVal) ? (limMaxPct - d.pctVal) : null;
+   const folgaPp = !d.usaGeral && Number.isFinite(d.pctVal) ? (limMaxPct - d.pctVal) : null;
    const folgaTxt = folgaPp === null ? '—'
     : (folgaPp >= 0 ? nf(folgaPp, 2) + ' p.p. abaixo do máximo' : nf(Math.abs(folgaPp), 2) + ' p.p. acima do máximo');
-   const corFolga = folgaPp === null ? '#E3D5BE' : (folgaPp >= 0 ? '#E2F5EE' : '#FCECE8');
+   const corFolga = folgaPp === null ? '#DCE4EB' : (folgaPp >= 0 ? '#EDF6F2' : '#FBF1F1');
 
+   // Aumenta a precisão só quando o arredondamento dos dois valores exibidos
+   // impediria o leitor de reproduzir o percentual com duas casas decimais.
+   if (d.casas == null){
+    d.casas = 2;
+    if (Number.isFinite(d.pctVal) && d.rcl > 0){
+     const arred = v => Number(nf(v, d.casas).replaceAll('.', '').replace(',', '.'));
+     while (d.casas < 8 && nf(arred(d.dtp) / arred(d.rcl) * 100, 2) !== nf(d.pctVal, 2)) d.casas++;
+    }
+   }
+   const fmtBase = v => Number.isFinite(v) ? 'R$ ' + nf(v, d.casas) + ' mi' : '—';
    let projExtraHtml = '';
    if (d.projetado && d.projMeta){
     const pm = d.projMeta;
     const brutoMi = paraMi(pm.pessoal_31_ente_bruto_2026, 2026);
     projExtraHtml =
-     '<div class="fp-rl-tip-sep" style="color:#E2F5EE;font-size:.73rem"><span>Fonte 2026</span><b>' + escapeHTML(pm.fonte || 'RREO + MSC') + '</b></div>' +
+     '<div class="fp-rl-tip-sep" style="color:#EDF6F2;font-size:var(--hf-fs-nota)"><span>Fonte 2026</span><b>' + escapeHTML(pm.fonte || 'RREO + MSC') + '</b></div>' +
      (pm.calibrado_rpps
-      ? ('<div style="color:#E3D5BE;font-size:.72rem"><span>Calibração Exec./3.1 (2025)</span><b>' + nf(pm.fator_calibracao_2025 * 100, 1) + '%</b></div>' +
-         '<div style="color:#E3D5BE;font-size:.72rem"><span>GND 3.1 Ente (bruto proj.)</span><b>' + fmtReaisMi(brutoMi) + '</b></div>')
+      ? ('<div style="color:#DCE4EB;font-size:var(--hf-fs-nota)"><span>Calibração Exec./3.1 (2025)</span><b>' + nf(pm.fator_calibracao_2025 * 100, 1) + '%</b></div>' +
+         '<div style="color:#DCE4EB;font-size:var(--hf-fs-nota)"><span>GND 3.1 Ente (bruto proj.)</span><b>' + fmtReaisMi(brutoMi) + '</b></div>')
       : '');
+   } else {
+    const detalhe = d.usaGeral ? 'Sem limite máximo válido'
+     : d.limMax > 0 ? 'Base = limite máximo ÷ ' + nf(limMaxPct, 0) + '%' : 'Sem base válida';
+    projExtraHtml = '<div class="fp-rl-tip-sep" style="font-size:var(--hf-fs-nota)"><span>RGF · Anexo 1 · ' + d.ano + '</span><b>' + detalhe + '</b></div>';
    }
 
    tip.innerHTML =
     '<strong>' + d.ano + (d.projetado ? ' (Projeção)' : '') + ' · Pessoal ' + nomePoder + ' (' + escapeHTML(unid) + ')</strong>' +
-    '<div><span><i style="background:' + corBarra + '"></i>DTP (' + nomePoder + (d.projetado ? ' · proj.' : '') + ')</span><b>' + fmtReaisMi(d.dtp) + '</b></div>' +
-    '<div><span><i style="background:#FFFFFF;border:2px solid #E2F5EE"></i>% sobre RCL Ajustada</span><b>' + (Number.isFinite(d.pctVal) ? nf(d.pctVal, 2) + '%' : '—') + '</b></div>' +
-    '<div class="fp-rl-tip-sep"><span>RCL Ajustada' + (d.projetado ? ' (Proj. 2026)' : ' do Município') + '</span><b>' + fmtReaisMi(d.rcl) + '</b></div>' +
-    '<div style="color:#E3D5BE;font-size:.75rem"><span>Limite Máximo (' + nf(limMaxPct, ehExec ? 0 : 1) + '%)</span><b>' + fmtReaisMi(d.limMax) + '</b></div>' +
-    '<div style="color:#E3D5BE;font-size:.75rem"><span>Limite Prudencial (' + nf(limPrudPct, 1) + '%)</span><b>' + fmtReaisMi(d.limPrud) + '</b></div>' +
-    '<div style="color:#E3D5BE;font-size:.75rem"><span>Limite de Alerta (' + nf(limAlertaPct, 1) + '%)</span><b>' + fmtReaisMi(d.limAlerta) + '</b></div>' +
-    '<div class="fp-rl-tip-sep" style="color:' + corFolga + '"><span>Margem LRF</span><b>' + folgaTxt + '</b></div>' +
+    '<div><span><i style="background:' + corBarra + '"></i>DTP (' + nomePoder + (d.projetado ? ' · proj.' : '') + ')</span><b>' + fmtBase(d.dtp) + '</b></div>' +
+    '<div><span>' + d.baseRcl + '</span><b>' + fmtBase(d.rcl) + '</b></div>' +
+    '<div class="fp-rl-tip-sep"><span><i style="background:#FFFFFF;border:2px solid #EDF6F2"></i>DTP / RCL' + (d.usaGeral ? ' geral' : '') + '</span><b>' + (Number.isFinite(d.pctVal) ? nf(d.pctVal, 2) + '%' : '—') + '</b></div>' +
+    '<div style="color:#DCE4EB;font-size:var(--hf-fs-nota)"><span>Limite Máximo (' + nf(limMaxPct, ehExec ? 0 : 1) + '%)</span><b>' + fmtReaisMi(d.limMax) + '</b></div>' +
+    '<div style="color:#DCE4EB;font-size:var(--hf-fs-nota)"><span>Limite Prudencial (' + nf(limPrudPct, 1) + '%)</span><b>' + fmtReaisMi(d.limPrud) + '</b></div>' +
+    '<div style="color:#DCE4EB;font-size:var(--hf-fs-nota)"><span>Limite de Alerta (' + nf(limAlertaPct, 1) + '%)</span><b>' + fmtReaisMi(d.limAlerta) + '</b></div>' +
+    (d.usaGeral ? '' : '<div class="fp-rl-tip-sep" style="color:' + corFolga + '"><span>Margem LRF</span><b>' + folgaTxt + '</b></div>') +
     projExtraHtml;
    posicionarTooltip(host, tip, ev);
   };
@@ -8377,7 +9143,9 @@ function criarPanoramaSiconfiEquilibrio(){
      const folgaMax = limMaxPct - ult.pctVal;
      const decP = ehExec ? 1 : 2;
      const pctStr = nf(ult.pctVal, decP) + '%';
-     if (ult.pctVal >= limMaxPct){
+     if (ult.usaGeral){
+      faixaHtml = '<span class="fp-an-hi">' + pctStr + ' da RCL geral</span>';
+     } else if (ult.pctVal >= limMaxPct){
       faixaHtml = '<span class="fp-an-warn">' + pctStr + ' da RCL Ajustada</span> (acima do limite máximo de ' + nf(limMaxPct, ehExec ? 0 : 1) + '%)';
       leitura = 'O desenquadramento exige medidas imediatas de recondução previstas na LRF (arts. 22 e 23), com impacto direto sobre contratações e reajustes.';
      } else if (ult.pctVal >= limPrudPct){
@@ -8397,9 +9165,12 @@ function criarPanoramaSiconfiEquilibrio(){
     const notaCalib = (ult.projetado && ult.projMeta?.calibrado_rpps)
      ? (' Valor calibrado pela razão DTP Executivo / Pessoal 3.1 de 2025 (' + nf(ult.projMeta.fator_calibracao_2025 * 100, 1) + '%) para descontar o efeito do RPPS e deduções da LRF.')
      : '';
+    const avisoGeral = anosGeral.length
+     ? '<p>Em ' + anosGeral.join(', ') + ', a linha usa a RCL geral por falta de limite máximo válido. Esses percentuais não permitem avaliar o cumprimento da LRF.</p>'
+     : '';
     anDtp.innerHTML =
      '<p>' + abertura + '<span class="fp-an-hi">' + fmtReaisMi(ult.dtp) + '</span>' + varTxt + (faixaHtml ? ', equivalendo a ' + faixaHtml : '') + '.</p>' +
-     ((leitura || notaCalib) ? '<p>' + leitura + notaCalib + '</p>' : '');
+     ((leitura || notaCalib) ? '<p>' + leitura + notaCalib + '</p>' : '') + avisoGeral;
    }
   }
  }
@@ -8484,14 +9255,14 @@ function criarPanoramaSiconfiEquilibrio(){
   // Grade Y
   for (let v = minY; v <= maxY + passo * 0.001; v += passo){
    const yy = yPos(v);
-   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#E3D5BE" stroke-width="1"/>';
-   out += '<text x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="11.5" fill="#5E4B3C">' + nf(v, 0) + '%</text>';
+   out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#DCE4EB" stroke-width="1"/>';
+   out += '<text data-hf-axis="y" x="' + (padL - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="400" fill="#5E6E82">' + nf(v, 0) + '%</text>';
   }
 
   // Linhas de referência CAPAG (85% Nota A / 95% Nota B-C)
   const faixasCapag = [
-   { v: 95, nome: 'Nota C (>95%)', cor: '#D94624' },
-   { v: 85, nome: 'Nota A (<85%)', cor: '#008A5B' }
+   { v: 95, nome: 'Nota C (>95%)', cor: '#942A2A' },
+   { v: 85, nome: 'Nota A (<85%)', cor: '#2D7A5E' }
   ];
   for (const fx of faixasCapag){
    if (fx.v < minY || fx.v > maxY) continue;
@@ -8502,10 +9273,10 @@ function criarPanoramaSiconfiEquilibrio(){
 
   // Eixo X
   serie.forEach((d, j) => {
-   out += '<text x="' + xPos(j).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="11.5" font-weight="' + (j === serie.length - 1 ? '700' : '600') + '" fill="#5E4B3C">' + d.ano + '</text>';
+   out += '<text data-hf-axis="x" x="' + xPos(j).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="10" font-weight="400" fill="#5E6E82">' + d.ano + '</text>';
   });
 
-  out += '<line data-sf-poup-cursor y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#5E4B3C" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>';
+  out += '<line data-sf-poup-cursor y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#5E6E82" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>';
 
   const montarPath = campo => {
    let d = '', ligado = false;
@@ -8522,7 +9293,7 @@ function criarPanoramaSiconfiEquilibrio(){
   const dAnual = montarPath('anualPct');
   if (dAnual){
    out += '<path d="' + dAnual + '" fill="none" stroke="#FFFFFF" stroke-width="4.8" stroke-opacity="0.85" stroke-linejoin="round" stroke-linecap="round"/>';
-   out += '<path d="' + dAnual + '" fill="none" stroke="#D97706" stroke-width="2.6" stroke-dasharray="6 4" stroke-linejoin="round" stroke-linecap="round"/>';
+   out += '<path d="' + dAnual + '" fill="none" stroke="#A66B1E" stroke-width="2.6" stroke-dasharray="6 4" stroke-linejoin="round" stroke-linecap="round"/>';
   }
 
   // Pontos e rótulos do índice anual (coloridos conforme a faixa CAPAG)
@@ -8530,13 +9301,13 @@ function criarPanoramaSiconfiEquilibrio(){
    if (!Number.isFinite(d.anualPct)) return;
    const cx = xPos(j);
    const cy = yPos(d.anualPct);
-   const corPt = d.nota === 'A' ? '#008A5B' : (d.nota === 'B' ? '#D97706' : '#D94624');
+   const corPt = d.nota === 'A' ? '#2D7A5E' : (d.nota === 'B' ? '#A66B1E' : '#942A2A');
    out += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="4.8" fill="' + corPt + '" stroke="#FFFFFF" stroke-width="2.1"/>';
    const yLbl = cy < padT + 20 ? cy + 16 : cy - 10;
    out += '<text x="' + cx.toFixed(1) + '" y="' + yLbl.toFixed(1) + '" text-anchor="middle" font-size="9.6" font-weight="750" fill="' + corPt + '" style="paint-order:stroke;stroke:#FFFFFF;stroke-width:2.8px;stroke-linejoin:round">' + nf(d.anualPct, 1) + '%</text>';
   });
 
-  out += '<circle data-sf-poup-dot r="6.2" fill="#0C1530" stroke="#FFFFFF" stroke-width="2.2" visibility="hidden"/>';
+  out += '<circle data-sf-poup-dot r="6.2" fill="#0F2942" stroke="#FFFFFF" stroke-width="2.2" visibility="hidden"/>';
   out += '<rect x="' + padL + '" y="' + padT + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" style="cursor:crosshair"/>';
   out += '</svg><div class="fp-tooltip" role="tooltip" hidden></div>';
   host.innerHTML = out;
@@ -8566,29 +9337,29 @@ function criarPanoramaSiconfiEquilibrio(){
     cursor?.setAttribute('x2', cx.toFixed(1));
     cursor?.setAttribute('visibility', 'visible');
 
-    const corNota = d.nota === 'A' ? '#E2F5EE' : (d.nota === 'B' ? '#FCECE8' : '#FCECE8');
+    const corNota = d.nota === 'A' ? '#EDF6F2' : (d.nota === 'B' ? '#FBF1F1' : '#FBF1F1');
     if (dot){
      dot.setAttribute('cx', cx.toFixed(1));
      dot.setAttribute('cy', yPos(d.anualPct).toFixed(1));
-     dot.setAttribute('fill', d.nota === 'A' ? '#008A5B' : (d.nota === 'B' ? '#D97706' : '#D94624'));
+     dot.setAttribute('fill', d.nota === 'A' ? '#2D7A5E' : (d.nota === 'B' ? '#A66B1E' : '#942A2A'));
      dot.setAttribute('visibility', 'visible');
     }
 
     const memHtml = d.partes.map(p => {
      const contrib = (p.pesoEf / 100) * p.val;
-     return '<div style="color:#E3D5BE;font-size:.74rem"><span>' + p.ano + ' (' + nf(p.pesoEf, 0) + '% × ' + nf(p.val, 2) + '%)</span><b>' + nf(contrib, 2) + ' p.p.</b></div>';
+     return '<div style="color:#DCE4EB;font-size:var(--hf-fs-nota)"><span>' + p.ano + ' (' + nf(p.pesoEf, 0) + '% × ' + nf(p.val, 2) + '%)</span><b>' + nf(contrib, 2) + ' p.p.</b></div>';
     }).join('');
     const dcRcHtml = (Number.isFinite(d.dc) && Number.isFinite(d.rc))
-     ? ('<div class="fp-rl-tip-sep" style="color:#E3D5BE;font-size:.73rem"><span>DC ' + escapeHTML(d.estagio || 'Emp.') + ' (' + d.ano + ' · nom.)</span><b>R$ ' + nf(d.dc, 1) + ' mi</b></div>' +
-        '<div style="color:#E3D5BE;font-size:.73rem"><span>RC Ajustada (' + d.ano + ' · nom.)</span><b>R$ ' + nf(d.rc, 1) + ' mi</b></div>' +
+     ? ('<div class="fp-rl-tip-sep" style="color:#DCE4EB;font-size:var(--hf-fs-nota)"><span>DC ' + escapeHTML(d.estagio || 'Emp.') + ' (' + d.ano + ' · nom.)</span><b>R$ ' + nf(d.dc, 1) + ' mi</b></div>' +
+        '<div style="color:#DCE4EB;font-size:var(--hf-fs-nota)"><span>RC Ajustada (' + d.ano + ' · nom.)</span><b>R$ ' + nf(d.rc, 1) + ' mi</b></div>' +
         (Number.isFinite(d.rcDedTotal) && d.rcDedTotal > 0.05
-         ? '<div style="color:#FCECE8;font-size:.72rem"><span>Deduções abatidas (FUNDEB+Outras)</span><b>− R$ ' + nf(d.rcDedTotal, 1) + ' mi</b></div>'
+         ? '<div style="color:#FBF1F1;font-size:var(--hf-fs-nota)"><span>Deduções abatidas (FUNDEB+Outras)</span><b>− R$ ' + nf(d.rcDedTotal, 1) + ' mi</b></div>'
          : ''))
      : '';
 
     tip.innerHTML =
      '<strong>' + d.ano + ' · Poupança Corrente (STN / CAPAG)</strong>' +
-     '<div><span><i style="background:#D97706"></i>DC Emp. / RC Ajustada (' + d.ano + ')</span><b style="color:' + corNota + '">' + nf(d.anualPct, 2) + '% · Nota ' + d.nota + '</b></div>' +
+     '<div><span><i style="background:#A66B1E"></i>DC Emp. / RC Ajustada (' + d.ano + ')</span><b style="color:' + corNota + '">' + nf(d.anualPct, 2) + '% · Nota ' + d.nota + '</b></div>' +
      dcRcHtml;
     posicionarTooltip(host, tip, ev);
    };
@@ -8629,6 +9400,8 @@ function criarPanoramaSiconfiEquilibrio(){
   renderGraficoPrimario(porAno);
   renderGraficoPessoal(porAno, dadosProj2026Atual);
   renderGraficoPoupanca(dadosPoupAtuais);
+  modoRenderizado = modoValor;
+  poderRenderizado = poderAtivo;
  }
 
  function setStatus(texto, isErr = false){
@@ -8646,6 +9419,7 @@ function criarPanoramaSiconfiEquilibrio(){
   const seq = ++reqSeq;
 
   if (codigoAtual === cod && dadosAtuais.length){
+   if (modoRenderizado === modoValor && poderRenderizado === poderAtivo) return;
    renderizarTudo();
    return;
   }
@@ -8708,236 +9482,162 @@ function criarPanoramaSiconfiEquilibrio(){
 window.__HF_MODS__.panoramaSiconfi = window.panoramaSiconfiEquilibrio = panoramaSiconfiEquilibrio = criarPanoramaSiconfiEquilibrio();
 
 
-// === Diagrama de Sankey · Destinação dos Recursos Livres (Fontes 500–504 · Com RPPS · 2023–2025) ===
+// === Diagrama de Sankey · Livres 500–504 e Fundeb 540 (SC · 2023 ao corte de 2026) ===
 function criarSankeyRecursosLivresEquilibrio(){
- const SUPABASE_URL = window.IBS_SUPABASE_URL || window.SUPABASE_URL || "https://plmrmwjwyfwibirvfyud.supabase.co";
- const SUPABASE_ANON_KEY = window.IBS_SUPABASE_ANON_KEY || window.SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBsbXJtd2p3eWZ3aWJpcnZmeXVkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMzM3NjcsImV4cCI6MjExMTcwOTc2N30.c_oAgSYm6flTSUxCqVNvoe1TLM1OxjSNj-wunHETCm8";
+ const anos = [2023,2024,2025,2026];
+ const estimativa = '2026-projetado';
+ const chaveAno = botao => botao.dataset.skAno===estimativa ? estimativa : Number(botao.dataset.skAno);
+ const meses = ['','janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+ const grupos = [
+  {id:'g31', label:'3.1 Pessoal e encargos', color:'#0F2942'},
+  {id:'g33', label:'3.3 Outras despesas correntes', color:'#116358'},
+  {id:'g44', label:'4.4 Investimentos', color:'#B3822F'},
+  {id:'goutros', label:'Outras Naturezas', color:'#5E6E82'}
+ ];
+ const corFundeb = '#A66B1E', corSaldo = '#2D7A5E', corSaldoFb = '#1F5E47', corDeficitFb = '#7F2222';
+ const soma = vs => vs.reduce((s,v) => s + v,0);
+ const numero = x => (typeof x === 'number' || (typeof x === 'string' && x.trim() !== '')) && Number.isFinite(+x) ? +x : null;
+ const valido = x => Number.isFinite(x) && x >= 0;
+ const mi = x => numero(x) === null ? null : +x / 1e6;
+ let anoSelecionado = 2025, codigoAtual = null, reqSeq = 0, projecao = null, prefereProjecao = false;
+ let registros = new Map();
 
- const cacheMun = new Map();
- const promMun = new Map();
- const cacheFundebRreo = new Map();
- const promFundebRreo = new Map();
- let dimFundebCache = null;
- let dimFundebProm = null;
- let anoSelecionado = 2025;
- let codigoAtual = null;
- let rowsAtuais = [];
- let fundebRreoAtual = new Map();
- let reqSeq = 0;
-
- function getModoValor(){
-  const modoTop = el('fpSiconfiModoSeg')?.querySelector('button.is-active')?.dataset?.sfModo;
-  return modoTop || el('fpRlModoValor')?.value || 'real';
- }
-
- function fatorEscala(ano, modoValor){
-  if (modoValor === 'nominal') return 1;
-  const cenReal = { ...(model?.cenario || {}), categoria: 'projetado', modo: 'real' };
-  return typeof fatorMonetario === 'function' ? fatorMonetario(ano, cenReal) : 1;
- }
-
- function sincronizarBotoesAno(anosDisp){
-  const seg = el('fpSankeyLivresAnoSeg');
-  if (!seg) return;
-  const dispSet = new Set(anosDisp || []);
-  seg.querySelectorAll('button[data-sk-ano]').forEach(btn => {
-   const a = Number(btn.dataset.skAno);
-   const tem = dispSet.size === 0 || dispSet.has(a);
-   const on = a === anoSelecionado;
-   btn.disabled = !tem;
-   btn.classList.toggle('is-active', on);
-   btn.setAttribute('aria-pressed', String(on));
+ function sincronizarBotoesAno(){
+  el('fpSankeyLivresAnoSeg')?.querySelectorAll('button[data-sk-ano]').forEach(btn => {
+   const a = chaveAno(btn);
+   const on = a === anoSelecionado && registros.has(a);
+   btn.disabled = !registros.has(a);
+   btn.classList.toggle('is-active',on);
+   btn.setAttribute('aria-pressed',String(on));
   });
  }
 
- async function carregarRegistrosMunicipio(codIbge){
-  const cod = Number(codIbge);
-  if (!Number.isFinite(cod) || cod <= 0) return [];
-  if (cacheMun.has(cod)) return cacheMun.get(cod);
-  if (promMun.has(cod)) return promMun.get(cod);
+ // Validação em R$ milhões nominais. O FUNDEB já vem em milhões, os livres vêm em reais.
+ function livrePorGnd(linha, total){
+  let itens = linha.detalhe_gnd_json;
+  if (typeof itens === 'string'){
+   try { itens = JSON.parse(itens); } catch { return null; }
+  }
+  if (!itens || typeof itens !== 'object' || Array.isArray(itens)) return null;
+  const valores = [0,0,0,0];
+  for (const [chave, grupo] of Object.entries(itens)){
+   const i = ['3.1','3.3','4.4'].indexOf(chave);
+   const v = mi(grupo?.emp_livre_tot ?? grupo?.emp_livre_ord);
+   if (!valido(v)) return null;
+   valores[i < 0 ? 3 : i] += v;
+  }
+  return Math.abs(soma(valores) - total) < 1.0001e-8 ? valores : null;
+ }
 
-  const prom = (async () => {
-   try {
-    let token = SUPABASE_ANON_KEY;
-    try {
-     const raw = sessionStorage.getItem('ibs_supabase_session_v1') || localStorage.getItem('ibs_supabase_session_v1');
-     const parsed = raw ? JSON.parse(raw) : null;
-     if (parsed?.access_token) token = parsed.access_token;
-    } catch (_) {}
-    const url = String(SUPABASE_URL).replace(/\/$/, '') +
-     '/rest/v1/msc_despesa_recursos_livres_sc?select=*&cod_ibge=eq.' + encodeURIComponent(String(cod)) + '&order=ano.asc';
-    const resp = await fetch(url, {
-     cache: 'no-store',
-     headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + token, Accept: 'application/json' }
+ function montarFluxo({row,corte,mes=12,fb,recebido,receita=mi(row?.rec_liq_500),saldoPendente=false}, fator){
+  const leitura=corte ?? (row && globalThis.window?.HFPrevidenciaMSC?.normalizar(row,true,true));
+  const total = mi(leitura?.total??row?.emp_500_total);
+  const revisar = leitura?.revisar || (total === 0 && mi(row?.rec_liq_500) === 0);
+  const temLivre = !revisar && valido(total) && Number(leitura?.mes ?? row?.mes_referencia ?? 12) === mes;
+  const temFb = Number(fb?.mes) === mes && !fb.revisar && Array.isArray(fb.gnd) &&
+   fb.gnd.length === 4 && fb.gnd.every(valido) && soma(fb.gnd)>0;
+  const escala = x => Number.isFinite(x) ? x*fator : null;
+  const livres = temLivre ? escala(total) : null;
+  const receitaLivre = temLivre && valido(receita) ? escala(receita) : null;
+  const semNatureza = saldoPendente || (Number.isFinite(leitura?.saldoND) && leitura.saldoND!==0);
+  const saldo = receitaLivre === null || semNatureza ? null : escala((Math.round(receita*1e8)-Math.round(total*1e8))/1e8);
+  const superavit = Math.max(0,saldo ?? 0);
+  const fbGnd = temFb ? fb.gnd.map(escala) : null;
+  const empenhosFb = temFb ? Math.round(soma(fb.gnd)*1e8)/1e8 : null;
+  const fundeb = escala(empenhosFb);
+  const receitaFb = valido(recebido) ? escala(recebido) : null;
+  // Apurar em valores nominais antes do IPCA. A receita 540 não é retenção,
+  // e a diferença não financia nem reduz empenhos de fontes livres.
+  const saldoFb = temFb && receitaFb!==null
+   ? escala(globalThis.window?.HFRecursos540?.saldo?.(recebido,empenhosFb)) : null;
+  const superavitFb = Math.max(0,saldoFb ?? 0);
+  const deficitFb = Math.max(0,-(saldoFb ?? 0));
+  // Validar a abertura completa antes de agrupar. Os benefícios reclassificados
+  // saíram de Outras áreas e os aportes conciliados já estão incluídos no total.
+  const area = leitura?.area?.map(mi) ?? (temLivre && row ? [
+   row.emp_educacao_livre ?? row.emp_livre_mde, row.emp_saude_livre ?? row.emp_livre_asps,
+   row.emp_previdencia_livre, row.emp_outras_atividades_livre ?? row.emp_livre_ordinario
+  ].map(mi) : []);
+  const [educacao,saude,previdencia,outras] = area;
+  const temAreas = temLivre && area.length===4 && area.every(valido) && Math.abs(soma(area)-total) < 1.0001e-8;
+  const nominal = leitura?.gnd?.map(mi) ?? (row && livrePorGnd(row,total));
+  const gnd = temLivre && nominal?.length===4 && nominal.every(valido) && Math.abs(soma(nominal)-total)<1.0001e-8
+   ? nominal.map(escala) : null;
+
+  // Cada origem agrega empenhos e eventual saldo positivo uma vez. Se a
+  // despesa 540 exceder a receita, a faixa de déficit concilia a diferença.
+  // Sem receita confirmada o diagrama identifica só os empenhos.
+  const origens = [
+   {id:'livre', label:saldo===null || saldo<0?'Empenhos livres':'Livres 500 a 504', val:(livres ?? 0) + superavit, color:'#0F2942'},
+   {id:'fundeb', label:saldoFb===null?'Empenhos 540':'Receita 540', val:saldoFb===null?fundeb:receitaFb, color:corFundeb},
+   {id:'defFb', label:'Déficit 540', val:deficitFb, color:corDeficitFb}
+  ].filter(n=>n.val>0);
+  const destinos = temAreas ? [
+   {id:'outras', label:'Outras áreas', val:escala(outras+previdencia), color:'#465E7A'},
+   {id:'saude', label:'Saúde', val:escala(saude), color:'#116358'},
+   {id:'educ', label:'Educação livre', val:escala(educacao), color:'#3B749B'}
+  ] : [{id:'semArea', label:'Livres sem área validada', val:livres, color:'#536B78'}];
+  const saldos = [
+   {id:'sup',label:'Superávit livre',val:superavit,color:corSaldo},
+   {id:'supFb',label:'Superávit 540',val:superavitFb,color:corSaldoFb}
+  ];
+  destinos.push({id:'fundeb',label:'Fundeb 540 empenhado',val:fundeb,color:corFundeb},...saldos);
+  const naturezas = grupos.map((grupo,i)=>({...grupo,val:(gnd?.[i] ?? 0) + (fbGnd?.[i] ?? 0)}));
+  if (!gnd && livres > 0) naturezas.push({id:'semGnd',label:'Livres sem GND validado',val:livres,color:'#536B78'});
+  naturezas.push(...saldos);
+  const areas = destinos.filter(n=>n.val>0);
+  const origensAreas = areas.map(a=>({
+   de:a.id==='fundeb'||a.id==='supFb'?'fundeb':'livre',para:a.id,
+   val:a.id==='fundeb' && deficitFb>0 ? receitaFb : a.val,color:a.color
+  })).filter(r=>r.val>0);
+  if (deficitFb>0) origensAreas.push({de:'defFb',para:'fundeb',val:deficitFb,color:corDeficitFb});
+  const areasGnd = [];
+
+  // Dentro de Outras áreas, preservar os vínculos identificados na competência
+  // ou projetados a partir dela. Sem comprovação, não presumir que tudo é 3.1.
+  const ajuste=leitura?.ajustePrev ?? leitura?.examePrev;
+  const vinculosCent=leitura?.prevPorGndCent ?? (
+   ajuste?.tipo==='msc' ? [ajuste.reclass31,ajuste.novo+ajuste.reclass33+(ajuste.base33??0)] :
+   ajuste?.tipo==='aporte97' ? [0,ajuste.valor] :
+   ajuste?.tipo==='beneficios' ? [ajuste.valor,0] : null);
+  const fixos=[0,0,0,0];
+  if (temAreas && gnd && Array.isArray(vinculosCent) && vinculosCent.length===2 &&
+      vinculosCent.every((v,i)=>Number.isSafeInteger(v) && v>=0 && v<=Math.round(nominal[i]*1e8)) &&
+      soma(vinculosCent)<=Math.round(previdencia*1e8)) {
+   vinculosCent.forEach((v,i)=>{fixos[i]=escala(v/1e8);});
+  }
+  const reservado=soma(fixos);
+  const restante=livres-reservado;
+  for (const a of areas){
+   const unir = (para,val,estimado=false) => {
+    if (val>0) areasGnd.push({de:a.id,para,val,color:a.color,estimado});
+   };
+   if (a.id==='sup' || a.id==='supFb') unir(a.id,a.val);
+   else if (a.id==='fundeb') grupos.forEach(({id},i)=>unir(id,fbGnd[i]));
+   else if (!gnd) unir('semGnd',a.val);
+   else {
+    // O rateio estima apenas as ligações ausentes. Os totais por área e por
+    // natureza são os da mesma leitura municipal, em ambas as unidades.
+    const outrasAreas=a.id==='outras';
+    const base=Math.max(0,a.val-(outrasAreas ? reservado : 0));
+    grupos.forEach(({id},i)=>{
+     const parcela=restante>0 ? base*Math.max(0,gnd[i]-fixos[i])/restante : 0;
+     unir(id,(outrasAreas ? fixos[i] : 0)+parcela,temAreas && parcela>0 && base<restante);
     });
-    if (resp.status === 403 || resp.status === 404){
-     console.warn('[Sankey Recursos Livres] Sem permissão de leitura ou tabela ausente (HTTP ' + resp.status + ') em msc_despesa_recursos_livres_sc.');
-     cacheMun.set(cod, []);
-     return [];
-    }
-    if (!resp.ok) throw new Error('HTTP ' + resp.status + ' ao consultar msc_despesa_recursos_livres_sc');
-    const rows = await resp.json().catch(() => []);
-    const lista = Array.isArray(rows) ? rows : [];
-    cacheMun.set(cod, lista);
-    return lista;
-   } finally {
-    promMun.delete(cod);
    }
-  })();
-
-  promMun.set(cod, prom);
-  return prom;
+  }
+  return {livres,receitaLivre,temAreas,temGnd:!!gnd,revisar,saldo,superavit,semNatureza,
+   fundeb,fbGnd,receitaFb,saldoFb,superavitFb,deficitFb,
+   origens,areas,naturezas:naturezas.filter(n=>n.val>0),origensAreas,areasGnd,
+   totalFluxo:soma(origens.map(n=>n.val))};
  }
 
- function getTokenSeguro(){
-  let token = SUPABASE_ANON_KEY;
-  try {
-   const raw = sessionStorage.getItem('ibs_supabase_session_v1') || localStorage.getItem('ibs_supabase_session_v1');
-   const parsed = raw ? JSON.parse(raw) : null;
-   if (parsed?.access_token) token = parsed.access_token;
-  } catch (_) {}
-  return token;
- }
-
- function normCodRecSk(raw){
-  const s = String(raw ?? '').trim().split(/\s*-\s*/)[0].trim();
-  const digits = s.replace(/\D/g, '');
-  if (digits.length === 10 && digits.endsWith('00')) return digits.slice(0, 8);
-  if (digits.length === 9 && digits.endsWith('0')) return digits.slice(0, 8);
-  return digits;
- }
-
- async function carregarDimFundebRreo(){
-  if (dimFundebCache) return dimFundebCache;
-  if (dimFundebProm) return dimFundebProm;
-  dimFundebProm = (async () => {
-   try {
-    const token = getTokenSeguro();
-    const base = String(SUPABASE_URL).replace(/\/$/, '') + '/rest/v1/';
-    const hdr = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + token, Accept: 'application/json' };
-    const filtroContasFb = 'or=(codigo_conta.like.1.7.5.1*,codigo_conta.like.1.7.1.5*,codigo_conta.like.1.7.5.8*,conta_original.ilike.*FUNDEB*)';
-    const [rCol, rCt] = await Promise.all([
-     fetch(base + 'dim_receita_coluna?select=id,nome,tipo_movimento,sinal&order=id.asc', { cache: 'no-store', headers: hdr }),
-     fetch(base + 'dim_receita_conta?select=id,conta_original,codigo_conta&' + filtroContasFb + '&order=id.asc', { cache: 'no-store', headers: hdr })
-    ]);
-    if (!rCol.ok || !rCt.ok) return null;
-    const [cols, contas] = await Promise.all([rCol.json().catch(() => []), rCt.json().catch(() => [])]);
-    const colBrutaPrio = new Map();
-    for (const c of (Array.isArray(cols) ? cols : [])){
-     const nome = String(c.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-     const tipo = String(c.tipo_movimento || '').toUpperCase();
-     const sinal = Number(c.sinal);
-     const id = Number(c.id);
-     if (nome.includes('fundeb') || tipo === 'DEDUCAO' || sinal < 0 || nome.includes('deduc')) continue;
-     if (tipo === 'BRUTA' || sinal > 0 || nome.includes('realizad') || id === 2 || id === 6){
-      colBrutaPrio.set(id, (nome.includes('bruta') || id === 6) ? 2 : 1);
-     }
-    }
-    const contaNormMap = new Map();
-    for (const ct of (Array.isArray(contas) ? contas : [])){
-     const norm = normCodRecSk(ct.codigo_conta || ct.conta_original);
-     if (norm && (norm.startsWith('1751') || norm.startsWith('17155') || norm.startsWith('1758011'))){
-      contaNormMap.set(Number(ct.id), norm);
-     }
-    }
-    dimFundebCache = { colBrutaPrio, contaNormMap };
-    return dimFundebCache;
-   } catch (_) {
-    return null;
-   } finally {
-    dimFundebProm = null;
-   }
-  })();
-  return dimFundebProm;
- }
-
- async function carregarFundebRecebidoMunicipio(codIbge){
-  const cod = Number(codIbge);
-  if (!Number.isFinite(cod) || cod <= 0) return new Map();
-  if (cacheFundebRreo.has(cod)) return cacheFundebRreo.get(cod);
-  if (promFundebRreo.has(cod)) return promFundebRreo.get(cod);
-
-  const prom = (async () => {
-   try {
-    const dims = await carregarDimFundebRreo();
-    if (!dims || !dims.contaNormMap.size) return new Map();
-    const token = getTokenSeguro();
-    const url = String(SUPABASE_URL).replace(/\/$/, '') +
-     '/rest/v1/fato_receita_municipal_anual?select=ano,coluna_ids,conta_ids,valores_centavos&cod_ibge=eq.' +
-     encodeURIComponent(String(cod)) + '&ano=gte.2023&ano=lte.2025&order=ano.asc';
-    const resp = await fetch(url, {
-     cache: 'no-store',
-     headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + token, Accept: 'application/json' }
-    });
-    if (!resp.ok) return new Map();
-    const fatos = await resp.json().catch(() => []);
-    const mapaAno = new Map();
-    for (const row of (Array.isArray(fatos) ? fatos : [])){
-     const ano = Number(row.ano);
-     if (!Number.isFinite(ano)) continue;
-     const cols = Array.isArray(row.coluna_ids) ? row.coluna_ids : [];
-     const contas = Array.isArray(row.conta_ids) ? row.conta_ids : [];
-     const vals = Array.isArray(row.valores_centavos) ? row.valores_centavos : [];
-     const n = Math.min(cols.length, contas.length, vals.length);
-     const porNorm = new Map();
-     for (let i = 0; i < n; i++){
-      const prio = dims.colBrutaPrio.get(Number(cols[i]));
-      const norm = dims.contaNormMap.get(Number(contas[i]));
-      if (!prio || !norm) continue;
-      const valReais = Number(vals[i]) / 100;
-      if (!Number.isFinite(valReais) || valReais <= 0) continue;
-      const cur = porNorm.get(norm);
-      if (!cur || prio > cur.prio) porNorm.set(norm, { prio, val: valReais });
-      else if (prio === cur.prio) cur.val += valReais;
-     }
-     // 1.7.5.1.50.0.0 (Transferências do FUNDEB) com fallback para filhas 175150xx ou 17510000
-     let vEst = 0;
-     if (porNorm.has('17515000')){
-      vEst = porNorm.get('17515000').val;
-     } else {
-      let somaFilhas = 0;
-      for (const [k, obj] of porNorm.entries()){
-       if (k.startsWith('175150') && k !== '17515000') somaFilhas += obj.val;
-      }
-      if (somaFilhas > 0) vEst = somaFilhas;
-      else if (porNorm.has('17510000')) vEst = porNorm.get('17510000').val;
-      else if (porNorm.has('17580110')) vEst = porNorm.get('17580110').val;
-     }
-     // 1.7.1.5.50/51/52 (Complementação da União ao FUNDEB: VAAF, VAAT, VAAR, se houver)
-     let vUniao = 0;
-     for (const pref of ['171550', '171551', '171552']){
-      const sint = pref + '00';
-      if (porNorm.has(sint)){
-       vUniao += porNorm.get(sint).val;
-      } else {
-       for (const [k, obj] of porNorm.entries()){
-        if (k.startsWith(pref) && k !== sint) vUniao += obj.val;
-       }
-      }
-     }
-     const totalReais = vEst + vUniao;
-     if (totalReais > 0) mapaAno.set(ano, totalReais);
-    }
-    cacheFundebRreo.set(cod, mapaAno);
-    return mapaAno;
-   } catch (_) {
-    return new Map();
-   } finally {
-    promFundebRreo.delete(cod);
-   }
-  })();
-
-  promFundebRreo.set(cod, prom);
-  return prom;
- }
-
-
- function setStatus(texto, isErr = false){
+ function setStatus(texto, isErr=false){
   const st = el('fpSankeyLivresStatus');
   if (!st) return;
   st.hidden = !texto;
   st.textContent = texto || '';
-  st.classList.toggle('is-err', Boolean(isErr));
+  st.classList.toggle('is-err',isErr);
  }
 
  function renderizar(){
@@ -8946,354 +9646,286 @@ function criarSankeyRecursosLivresEquilibrio(){
   const notaEl = el('fpSankeyLivresNota');
   const subEl = el('fpSankeyLivresSub');
   if (!plot) return;
-
-  const modoValor = getModoValor();
-  const unid = modoValor === 'real' ? 'R$ mi · dez/2026' : 'R$ mi · nominal';
-
-  if (!rowsAtuais.length){
-   sincronizarBotoesAno([]);
-   plot.innerHTML = '<p class="fp-sf-empty">Sem dados da MSC de Recursos Livres (fontes 500–504) disponíveis no Supabase para ' + escapeHTML(municipio?.nome || 'este município') + '.</p>';
-   if (introEl) introEl.innerHTML = '';
-   if (notaEl) notaEl.textContent = 'Base disponível atualmente para os 295 municípios de Santa Catarina (2023–2025 · MSC/SICONFI · Fontes 500–504, consolidado com RPPS).';
+  if (!registros.has(anoSelecionado)) anoSelecionado = [...registros.keys()].at(-1) ?? 2025;
+  sincronizarBotoesAno();
+  const projetado = anoSelecionado===estimativa;
+  const ano = projetado ? 2026 : anoSelecionado;
+  const modo = el('fpSiconfiModoSeg')?.querySelector('button.is-active')?.dataset?.sfModo || el('fpRlModoValor')?.value || 'real';
+  const unid = modo === 'real' ? 'R$ mi de dez/2026' : 'R$ mi nominais';
+  const nome = escapeHTML(municipio?.nome || 'este município');
+  plot.innerHTML = '';
+  if (introEl) introEl.innerHTML = '';
+  if (notaEl) notaEl.textContent = '';
+  if (subEl) subEl.textContent = 'MSC/Siconfi · Livres 500 a 504 e Fundeb 540 · ' + unid;
+  if (!registros.size){
+   plot.innerHTML = '<p class="fp-sf-empty">Sem dados de 2023 a 2026 para '+nome+'.</p>';
    return;
   }
-
-  const anosDisp = rowsAtuais.map(r => Number(r.ano)).filter(Number.isFinite).sort((a, b) => a - b);
-  if (!anosDisp.includes(anoSelecionado)){
-   anoSelecionado = anosDisp.at(-1) || 2025;
-  }
-  sincronizarBotoesAno(anosDisp);
-
-  const row = rowsAtuais.find(r => Number(r.ano) === anoSelecionado) || rowsAtuais.at(-1);
-  if (!row) return;
-
-  const ano = Number(row.ano);
-  const f = fatorEscala(ano, modoValor);
-  const mi = v => (Number(v || 0) / 1e6) * f;
-
-  if (subEl){
-   subEl.textContent = 'Fontes 500–504 (Com RPPS · ' + (row.tipo_matriz || 'MSC') + '/SICONFI · ' + ano + ' · ' + unid + ') · FUNDEB subdividido na aplicação e Superávit posicionado ao final.';
-  }
-
-  const vOutras = Math.max(0, mi(row.emp_outras_atividades_livre ?? row.emp_livre_ordinario));
-  const vSaude  = Math.max(0, mi(row.emp_saude_livre ?? row.emp_livre_asps));
-  const vEduc   = Math.max(0, mi(row.emp_educacao_livre ?? row.emp_livre_mde));
-  const vFundebDed = Math.max(0, mi(row.deducao_fundeb_500));
-  const fundebRreoReais = fundebRreoAtual.get(ano) ?? 0;
-  const vFundebRreo = fundebRreoReais > 0 ? Math.max(0, mi(fundebRreoReais)) : 0;
-  const vFundebComp = vFundebRreo > vFundebDed ? (vFundebRreo - vFundebDed) : 0;
-  const vFundeb = vFundebDed + vFundebComp;
-  const vPrev   = Math.max(0, mi(row.emp_previdencia_livre));
-  const vSupRaw = mi(row.superavit_emp_500);
-  const vSuperavit = Math.max(0, vSupRaw);
-
-  const totalLivresBase = mi(row.rec_total_recursos_livres) > 0
-   ? mi(row.rec_total_recursos_livres)
-   : Math.max(0, mi(row.rec_bruta_500) - mi(row.outras_deducoes_500));
-  const totalLivresRec = totalLivresBase + vFundebComp;
-
-  const totalFluxo = vOutras + vSaude + vEduc + vFundeb + vPrev + vSuperavit;
-  if (!(totalFluxo > 0.0001)){
-   plot.innerHTML = '<p class="fp-sf-empty">Valores zerados na MSC de Recursos Livres para ' + escapeHTML(municipio?.nome || '') + ' em ' + ano + '.</p>';
-   if (introEl) introEl.innerHTML = '';
+  const fator = projetado || modo === 'nominal' ? 1 : fatorMonetario(ano,{...model?.cenario,categoria:'projetado',modo:'real'});
+  if (!(fator>0 && Number.isFinite(fator))){
+   plot.innerHTML = '<p class="fp-sf-empty">Não há fator de correção disponível para este exercício. Consulte os valores nominais.</p>';
    return;
   }
-
-  // Subdivisão interna do FUNDEB (Lei 14.113/2020: piso mín. 70% magistério -> 75% 3.1, 20% 3.3, 5% 4.4)
-  const fb31 = vFundeb * 0.75;
-  const fb33 = vFundeb * 0.20;
-  const fb44 = Math.max(0, vFundeb - fb31 - fb33);
-
-  // Distribuição das despesas livres por GND a partir de detalhe_gnd_json (quando disponível)
-  const gndJson = (row.detalhe_gnd_json && typeof row.detalhe_gnd_json === 'object') ? row.detalhe_gnd_json : {};
-  const lerGnd = pref => {
-   const entry = gndJson[pref];
-   if (!entry) return 0;
-   return Math.max(0, (Number(entry.emp_livre_tot ?? entry.emp_livre_ord ?? 0) / 1e6) * f);
-  };
-
-  let g31Desp = lerGnd('3.1');
-  let g33Desp = lerGnd('3.3');
-  let g44Desp = lerGnd('4.4');
-  let gOutrosDesp = 0;
-  for (const [k, entry] of Object.entries(gndJson)){
-   if (k === '3.1' || k === '3.3' || k === '4.4') continue;
-   gOutrosDesp += Math.max(0, (Number(entry?.emp_livre_tot ?? entry?.emp_livre_ord ?? 0) / 1e6) * f);
-  }
-
-  const somaDespSemFb = vOutras + vSaude + vEduc + vPrev;
-  const somaGndRaw = g31Desp + g33Desp + g44Desp + gOutrosDesp;
-  if (somaGndRaw > 0.0001 && somaDespSemFb > 0){
-   const kNorm = somaDespSemFb / somaGndRaw;
-   g31Desp *= kNorm;
-   g33Desp *= kNorm;
-   g44Desp *= kNorm;
-   gOutrosDesp *= kNorm;
-  } else if (somaDespSemFb > 0){
-   g31Desp = somaDespSemFb * 0.56;
-   g33Desp = somaDespSemFb * 0.34;
-   g44Desp = somaDespSemFb * 0.08;
-   gOutrosDesp = Math.max(0, somaDespSemFb - g31Desp - g33Desp - g44Desp);
-  }
-
-  // Previdência (RPPS) é 100% alocada em 3.1 Pessoal e Encargos;
-  // o restante das despesas (Outras, Saúde, Educação) distribui apenas o saldo de 3.1 e demais GNDs
-  if (vPrev > g31Desp && somaDespSemFb > vPrev){
-   const restoSemPrev = somaDespSemFb - vPrev;
-   const outrosRaw = g33Desp + g44Desp + gOutrosDesp;
-   g31Desp = vPrev;
-   if (outrosRaw > 0.0001){
-    const kR = restoSemPrev / outrosRaw;
-    g33Desp *= kR;
-    g44Desp *= kR;
-    gOutrosDesp *= kR;
-   }
-  }
-  const g31SemPrev = Math.max(0, g31Desp - vPrev);
-
-  const g31 = g31Desp + fb31;
-  const g33 = g33Desp + fb33;
-  const g44 = g44Desp + fb44;
-  const gOutros = gOutrosDesp;
-
-  // Estágio 2: Previdência (RPPS) no topo e Superávit sempre por último (embaixo)
-  const stage2 = [
-   { id: 'prev',   label: 'Previdência (RPPS)', val: vPrev,      color: '#B45309' },
-   { id: 'outras', label: 'Outras Destinações', val: vOutras,    color: '#008A5B' },
-   { id: 'saude',  label: 'Saúde (CO 1002)',    val: vSaude,     color: '#0F766E' },
-   { id: 'educ',   label: 'Educação Livre',     val: vEduc,      color: '#1D4ED8' },
-   { id: 'fundeb', label: vFundebComp > 0.005 ? 'FUNDEB (Total RREO)' : 'Dedução FUNDEB', val: vFundeb, color: '#D94624' },
-   { id: 'sup',    label: 'Superávit (Saldo)',  val: vSuperavit, color: '#15803D' }
-  ].filter(n => n.val > 0.0005);
-
-  // Estágio 3: Superávit sempre por último (embaixo)
-  const stage3 = [
-   { id: 'g31',     label: '3.1 Pessoal e Encargos',      val: g31,        color: '#0284C7' },
-   { id: 'g33',     label: '3.3 Outras Desp. Correntes',  val: g33,        color: '#E69F00' },
-   { id: 'g44',     label: '4.4 Investimentos (Capital)', val: g44,        color: '#6D28D9' },
-   { id: 'goutros', label: 'Outros GNDs (3.2, 4.5, 4.6)', val: gOutros,    color: '#5E4B3C' },
-   { id: 'sup3',    label: 'Superávit (Saldo Livre)',     val: vSuperavit, color: '#15803D' }
-  ].filter(n => n.val > 0.0005);
-
-  const fmtMi = v => 'R$ ' + nf(v, v >= 100 ? 1 : 2) + ' mi';
-  const fmtPct = v => pct(v / totalFluxo, 1);
-
-  const W = 940, H = 476;
-  const x1 = 152, x2 = 456, x3 = 720, nw = 16;
-  const yTop = 52, yBot = 454, totalH = yBot - yTop;
-
-  const layoutCol = (nodes, gap) => {
-   const usable = totalH - gap * Math.max(0, nodes.length - 1);
-   let cy = yTop;
-   return nodes.map(n => {
-    const h = Math.max((n.val / totalFluxo) * usable, 3);
-    const box = { ...n, y0: cy, y1: cy + h, h };
-    cy += h + gap;
-    return box;
-   });
-  };
-
-  const s2Boxes = layoutCol(stage2, 11);
-  const s3Boxes = layoutCol(stage3, 13);
-  const s3IdxById = new Map(s3Boxes.map((b, i) => [b.id, i]));
-
-  const ribbonPath = (ax1, ay0, ay1, bx0, by0, by1) => {
-   const xm = (ax1 + bx0) / 2;
-   return 'M ' + ax1.toFixed(1) + ' ' + ay0.toFixed(1) +
-    ' C ' + xm.toFixed(1) + ' ' + ay0.toFixed(1) + ', ' + xm.toFixed(1) + ' ' + by0.toFixed(1) + ', ' + bx0.toFixed(1) + ' ' + by0.toFixed(1) +
-    ' L ' + bx0.toFixed(1) + ' ' + by1.toFixed(1) +
-    ' C ' + xm.toFixed(1) + ' ' + by1.toFixed(1) + ', ' + xm.toFixed(1) + ' ' + ay1.toFixed(1) + ', ' + ax1.toFixed(1) + ' ' + ay1.toFixed(1) +
-    ' Z';
-  };
-
-  // Ribbons Estágio 1 -> Estágio 2
-  let curS1 = yTop;
-  const ribbons12 = s2Boxes.map(b2 => {
-   const h1 = (b2.val / totalFluxo) * totalH;
-   const ay0 = curS1, ay1 = ay0 + h1;
-   curS1 = ay1;
-   return {
-    d: ribbonPath(x1 + nw, ay0, ay1, x2, b2.y0, b2.y1),
-    color: b2.color,
-    opacity: b2.id === 'fundeb' ? 0.44 : 0.24,
-    from: 'Recursos Livres (500–504)',
-    to: b2.label,
-    val: b2.val,
-    isFundeb: b2.id === 'fundeb'
-   };
-  });
-
-  // Ribbons Estágio 2 -> Estágio 3
-  const s2Cur = s2Boxes.map(b => b.y0);
-  const s3Cur = s3Boxes.map(b => b.y0);
-  const ribbons23 = [];
-  const gndIds = ['g31', 'g33', 'g44', 'goutros'].filter(id => s3IdxById.has(id));
-  const somaGndDesp = Math.max(0.0001, g31SemPrev + g33Desp + g44Desp + gOutrosDesp);
-  const gndDespMap = { g31: g31SemPrev, g33: g33Desp, g44: g44Desp, goutros: gOutrosDesp };
-
-  s2Boxes.forEach((b2, i2) => {
-   let dests = [];
-   if (b2.id === 'sup'){
-    if (s3IdxById.has('sup3')) dests = [{ s3Id: 'sup3', amt: b2.val, isFundeb: false }];
-   } else if (b2.id === 'fundeb'){
-    if (fb31 > 0.0005 && s3IdxById.has('g31')) dests.push({ s3Id: 'g31', amt: fb31, isFundeb: true, fbLbl: '3.1 Magistério (75%)' });
-    if (fb33 > 0.0005 && s3IdxById.has('g33')) dests.push({ s3Id: 'g33', amt: fb33, isFundeb: true, fbLbl: '3.3 Custeio MDE (20%)' });
-    if (fb44 > 0.0005 && s3IdxById.has('g44')) dests.push({ s3Id: 'g44', amt: fb44, isFundeb: true, fbLbl: '4.4 Capital (5%)' });
-   } else if (b2.id === 'prev' && s3IdxById.has('g31')){
-    dests = [{ s3Id: 'g31', amt: b2.val, isFundeb: false }];
-   } else {
-    dests = gndIds.map(id => ({
-     s3Id: id,
-     amt: b2.val * ((gndDespMap[id] || 0) / somaGndDesp),
-     isFundeb: false
-    }));
-   }
-
-   dests.forEach(dst => {
-    if (!(dst.amt > 0.0005)) return;
-    const i3 = s3IdxById.get(dst.s3Id);
-    if (i3 == null) return;
-    const b3 = s3Boxes[i3];
-    const h2 = (dst.amt / Math.max(b2.val, 0.0001)) * b2.h;
-    const h3 = (dst.amt / Math.max(b3.val, 0.0001)) * b3.h;
-    const ay0 = s2Cur[i2], ay1 = ay0 + h2;
-    s2Cur[i2] = ay1;
-    const by0 = s3Cur[i3], by1 = by0 + h3;
-    s3Cur[i3] = by1;
-
-    ribbons23.push({
-     d: ribbonPath(x2 + nw, ay0, ay1, x3, by0, by1),
-     color: b2.color,
-     opacity: dst.isFundeb ? 0.50 : 0.22,
-     from: b2.label,
-     to: b3.label,
-     val: dst.amt,
-     isFundeb: dst.isFundeb,
-     fbLbl: dst.fbLbl || '',
-     ayMid: (ay0 + ay1) / 2,
-     byMid: (by0 + by1) / 2
-    });
-   });
-  });
-
-  const svgHtml =
-   '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Diagrama de Sankey da destinação dos recursos livres de ' + escapeHTML(municipio?.nome || '') + ' em ' + ano + '">' +
-    '<text x="' + (x1 + nw / 2) + '" y="26" text-anchor="middle" font-size="11" font-weight="700" fill="#536B78">1 · Arrecadação Livre</text>' +
-    '<text x="' + (x2 + nw / 2) + '" y="26" text-anchor="middle" font-size="11" font-weight="700" fill="#536B78">2 · Destinação por Área</text>' +
-    '<text x="' + (x3 + nw / 2) + '" y="26" text-anchor="middle" font-size="11" font-weight="700" fill="#536B78">3 · Natureza Econômica (GND)</text>' +
-    ribbons12.map((r, idx) => '<path data-sk-link="12-' + idx + '" d="' + r.d + '" fill="' + r.color + '" fill-opacity="' + r.opacity + '" style="cursor:pointer;transition:fill-opacity .15s"/>').join('') +
-    ribbons23.map((r, idx) => '<path data-sk-link="23-' + idx + '" d="' + r.d + '" fill="' + r.color + '" fill-opacity="' + r.opacity + '" style="cursor:pointer;transition:fill-opacity .15s"/>').join('') +
-    '<rect x="' + x1 + '" y="' + yTop + '" width="' + nw + '" height="' + totalH + '" rx="4" fill="#0C1530"/>' +
-    '<text x="' + (x1 - 10) + '" y="' + ((yTop + yBot) / 2 - 14).toFixed(1) + '" text-anchor="end" font-size="11.5" font-weight="700" fill="#0C1530">Recursos Livres</text>' +
-    '<text x="' + (x1 - 10) + '" y="' + ((yTop + yBot) / 2 + 2).toFixed(1) + '" text-anchor="end" font-size="10.2" font-weight="600" fill="#536B78">(Fontes 500–504)</text>' +
-    '<text x="' + (x1 - 10) + '" y="' + ((yTop + yBot) / 2 + 19).toFixed(1) + '" text-anchor="end" font-size="11" font-weight="700" fill="#008A5B">' + escapeHTML(fmtMi(totalLivresRec || totalFluxo)) + '</text>' +
-    s2Boxes.map(b => {
-     const ym = (b.y0 + b.y1) / 2;
-     return '<rect x="' + x2 + '" y="' + b.y0.toFixed(1) + '" width="' + nw + '" height="' + b.h.toFixed(1) + '" rx="3.5" fill="' + b.color + '"/>' +
-      '<text x="' + (x2 - 8) + '" y="' + (ym - 4).toFixed(1) + '" text-anchor="end" font-size="10.5" font-weight="700" fill="#0C1530">' + escapeHTML(b.label) + '</text>' +
-      '<text x="' + (x2 - 8) + '" y="' + (ym + 10).toFixed(1) + '" text-anchor="end" font-size="9.6" font-weight="600" fill="#536B78">' + escapeHTML(fmtMi(b.val) + ' (' + fmtPct(b.val) + ')') + '</text>';
-    }).join('') +
-    s3Boxes.map(b => {
-     const ym = (b.y0 + b.y1) / 2;
-     return '<rect x="' + x3 + '" y="' + b.y0.toFixed(1) + '" width="' + nw + '" height="' + b.h.toFixed(1) + '" rx="3.5" fill="' + b.color + '"/>' +
-      '<text x="' + (x3 + nw + 9) + '" y="' + (ym - 4).toFixed(1) + '" text-anchor="start" font-size="10.5" font-weight="700" fill="#0C1530">' + escapeHTML(b.label) + '</text>' +
-      '<text x="' + (x3 + nw + 9) + '" y="' + (ym + 10).toFixed(1) + '" text-anchor="start" font-size="9.6" font-weight="600" fill="#536B78">' + escapeHTML(fmtMi(b.val) + ' (' + fmtPct(b.val) + ')') + '</text>';
-    }).join('') +
-   '</svg><div class="fp-tooltip" role="tooltip" hidden></div>';
-
-  plot.innerHTML = svgHtml;
-
-  const tip = plot.querySelector('.fp-tooltip');
-  const svg = plot.querySelector('svg');
-  const allLinks = new Map();
-  ribbons12.forEach((r, i) => allLinks.set('12-' + i, r));
-  ribbons23.forEach((r, i) => allLinks.set('23-' + i, r));
-
-  if (svg && tip){
-   svg.onpointermove = ev => {
-    const pathEl = ev.target.closest('[data-sk-link]');
-    if (!pathEl){
-     tip.hidden = true;
-     return;
-    }
-    const item = allLinks.get(pathEl.dataset.skLink);
-    if (!item){ tip.hidden = true; return; }
-    tip.innerHTML =
-     '<strong>' + escapeHTML(item.from) + ' → ' + escapeHTML(item.to) + '</strong>' +
-     '<div><span>Valor (' + ano + ' · ' + escapeHTML(unid) + ')</span><b>' + escapeHTML(fmtMi(item.val)) + '</b></div>' +
-     '<div><span>Participação no total livre</span><b>' + escapeHTML(fmtPct(item.val)) + '</b></div>';
-    tip.hidden = false;
-    const box = plot.getBoundingClientRect();
-    const relX = ev.clientX - box.left;
-    const relY = ev.clientY - box.top;
-    const left = relX + 16 + tip.offsetWidth <= box.width ? relX + 16 : Math.max(6, relX - 16 - tip.offsetWidth);
-    tip.style.left = left.toFixed(0) + 'px';
-    tip.style.top = Math.max(8, Math.min(box.height - tip.offsetHeight - 8, relY - 12)).toFixed(0) + 'px';
-   };
-   svg.onpointerleave = () => { tip.hidden = true; };
-  }
-
+  const registro=registros.get(anoSelecionado);
+  const periodo=projetado ? '2026 (projeção anual)' : registro.mes<12 ? 'até '+meses[registro.mes]+' de '+ano+' (parcial)' : String(ano);
+  const dados = montarFluxo(registro,fator);
+  const {livres,receitaLivre,saldo,fundeb,fbGnd,receitaFb,saldoFb,totalFluxo} = dados;
+  const fmtMi = v => Math.abs(v)>0 && Math.abs(v)<.005 ? 'R$ '+nf(v*1e6,2) : 'R$ '+nf(v,2)+' mi';
+  const fmtPct = v => pct(v/totalFluxo,1);
+  const destaque = v => '<span class="fp-an-hi">'+fmtMi(v)+'</span>';
+  if (subEl) subEl.textContent = (municipio?.nome || 'Município')+' · '+periodo+' · '+unid+(projetado?' · Cenário do gráfico':' · MSC/Siconfi')+
+   (totalFluxo>0?' · Fluxo de '+fmtMi(totalFluxo):'');
   if (introEl){
-   const supTxt = vSupRaw >= 0
-    ? ('gerando um superávit orçamentário livre de <span class="fp-an-gain">' + fmtMi(vSupRaw) + '</span> (' + fmtPct(vSuperavit) + ')')
-    : ('com déficit orçamentário nas fontes livres de <span class="fp-an-warn">' + fmtMi(Math.abs(vSupRaw)) + '</span>');
-   const compTxt = vFundebComp > 0.005
-    ? (' — já somados <span class="fp-an-hi">' + fmtMi(vFundebComp) + '</span> de complementação líquida do FUNDEB recebida do fundo estadual (elevando a fatia do FUNDEB de ' + fmtMi(vFundebDed) + ' para ' + fmtMi(vFundeb) + ', conforme RREO/DCA) —')
-    : '';
-   introEl.innerHTML =
-    '<p>Em ' + ano + ', ' + escapeHTML(municipio?.nome || 'o município') + ' contabilizou <span class="fp-an-hi">' + fmtMi(totalLivresRec || totalFluxo) + '</span> em recursos livres (fontes 500–504, consolidado com RPPS)' + compTxt + ', ' + supTxt + '. O diagrama abaixo acompanha o fluxo desde a arrecadação livre até a destinação por área (com o FUNDEB ajustado ao valor do RREO) e sua natureza econômica (GND).</p>';
+   let txtLivre = dados.revisar
+    ? 'Receita e empenhos livres zerados na MSC. O registro está em revisão.'
+    : 'Sem fechamento válido de recursos livres neste exercício.';
+   if (livres !== null){
+    txtLivre = (projetado?'Para as fontes livres 500 a 504, o cenário prevê ':'As fontes livres 500 a 504 registraram ')+destaque(livres)+' em empenhos';
+    if (saldo !== null){
+     txtLivre += ' e '+destaque(receitaLivre)+' de receita líquida';
+     if (Math.abs(saldo)<5e-9) txtLivre += ', sem diferença.';
+     else txtLivre += ', com '+(saldo>0?'superávit':'déficit')+' de <span class="'+(saldo>0?'fp-an-gain':'fp-an-warn')+'">'+fmtMi(Math.abs(saldo))+'</span>.';
+    } else txtLivre += dados.semNatureza ? '. O saldo livre aguarda a classificação das despesas sem natureza.'
+     : '. A receita líquida está indisponível para calcular o saldo.';
+   }
+   const rotuloSaldo=saldoFb===null || saldoFb===0 ? 'Saldo 540' : saldoFb>0 ? 'Superávit 540' : 'Déficit 540';
+   let txtFb = projetado ? 'Sem projeção de empenhos do Fundeb 540 por natureza.'
+    : registro.divergente ? 'A competência da fonte 540 diverge da competência dos empenhos livres.'
+    : registro.fb?.revisar ? 'Os empenhos do Fundeb 540 estão em revisão.'
+    : 'Sem empenhos do Fundeb 540 disponíveis por natureza no período.';
+   if (fundeb!==null) {
+    txtFb = (projetado?'Para o Fundeb 540, o cenário prevê ':'O Fundeb 540 teve ')+destaque(fundeb)+' em empenhos';
+    if (receitaFb!==null) txtFb += ' e '+destaque(receitaFb)+' de receita líquida.';
+    else txtFb += '. A arrecadação da fonte 540 está indisponível.';
+    if (saldoFb===0) txtFb += projetado?' A aplicação prevista equivale à receita da fonte.':' O saldo do período foi zero.';
+    else if (saldoFb!==null) txtFb += ' <strong style="color:'+(saldoFb>0?corSaldoFb:corDeficitFb)+'">'+rotuloSaldo+' de '+fmtMi(Math.abs(saldoFb))+'</strong> no período.';
+   } else if (receitaFb!==null) txtFb += (projetado?' A previsão da receita líquida dessa fonte é de ':' A receita líquida dessa fonte foi de ')+destaque(receitaFb)+'.';
+   if (registro.mes<12) txtFb += ' O diagrama mostra somente o acumulado da MSC até '+meses[registro.mes]+'.';
+   if (projetado && saldoFb>0) txtFb += ' A aplicação projetada da fonte 540 respeita o limite da receita prevista.';
+   if (projetado && saldoFb<0) txtFb += ' O valor já empenhado supera a receita prevista. Não há novos empenhos projetados na fonte 540.';
+   if (projetado && registro.folha) {
+    const {livres,fundo,peso,mes}=registro.folha;
+    txtFb+=' Em 3.1, o total de '+destaque(livres+fundo)+' inclui '+destaque(fundo)+' da 540 e '+
+     destaque(livres)+' das fontes 500 a 504. A projeção considera '+pct(peso,2)+' da folha até '+meses[mes]+'.';
+   }
+   const detalhe=fbGnd ? '<div class="fp-rl-tbl-wrap" role="region" tabindex="0" aria-label="Aplicação do Fundeb 540 · '+periodo+'">'+
+    '<table aria-label="Aplicação da receita líquida 540, '+unid+'"><thead><tr>'+
+    ['Fundeb 540','Receita líquida',...grupos.map(g=>g.label),rotuloSaldo].map(t=>'<th scope="col">'+t+'</th>').join('')+
+    '</tr></thead><tbody><tr><td class="col-ano">'+unid+'</td>'+
+    [receitaFb,...fbGnd].map(v=>'<td>'+(v==null?'—':nf(v,2))+'</td>').join('')+
+    '<td class="'+(saldoFb<0?'col-ded':'col-liq')+'">'+(saldoFb===null?'—':nf(saldoFb,2))+'</td></tr></tbody></table></div>' : '';
+   introEl.innerHTML = '<p>'+txtLivre+' '+txtFb+'</p>'+detalhe;
+  }
+  if (notaEl){
+   notaEl.textContent = (projetado?'O diagrama usa a projeção anual da aba “Despesas”.':'A MSC do Siconfi reúne os empenhos das fontes livres 500 a 504, com RPPS, e do Fundeb 540.')+
+    ' Cada saldo corresponde à receita líquida menos os empenhos da mesma fonte ou grupo. O fluxo soma os empenhos e os saldos positivos, sem compensar déficits de uma fonte com superávits da outra. Os percentuais junto aos nós usam o total do fluxo.'+
+    (dados.deficitFb>0 ? ' A faixa de déficit 540 mede quanto os empenhos excedem a receita do período. A origem dos recursos que cobrem a diferença não foi identificada.' : '')+
+    (dados.temAreas ? ' Educação e Saúde mantêm os valores da série municipal. A categoria “Outras áreas” reúne os demais empenhos livres, inclusive benefícios e aportes ao RPPS.' : '')+
+    (dados.areasGnd.some(r=>r.estimado) ? ' O diagrama preserva os vínculos identificados entre área e natureza e estima os demais proporcionalmente ao saldo de cada grupo.' : '')+
+    (livres > 0 && !dados.temGnd ? ' O detalhamento por natureza das fontes livres está ausente ou diverge do total. Os empenhos livres aparecem em separado.' : '')+
+    (livres > 0 && !dados.temAreas ? ' O detalhamento por área das fontes livres está ausente ou diverge do total.' : '')+
+    ' A fonte 540 inclui rendimentos e recursos do exercício e de exercícios anteriores. O resumo exclui a modalidade 91, com acréscimo apenas dos aportes livres já conciliados na série. O saldo orçamentário não mede a disponibilidade de caixa.';
+  }
+  if (!(totalFluxo>0)){
+   plot.innerHTML = '<p class="fp-sf-empty">Não há valores positivos disponíveis para o diagrama.</p>';
+   return;
   }
 
-  if (notaEl){
-   notaEl.textContent =
-    'Fonte: Matriz de Saldos Contábeis (MSC/SICONFI · ' + (row.tipo_matriz || 'MSCE') + ' mês 12 · exercício ' + ano + '), consolidado com RPPS nas fontes não vinculadas STN (500 a 504). ' +
-    'Estágio 2: Dedução FUNDEB (conta 6213%), Educação Livre (CO 1001), Saúde (CO 1002), Previdência (RPPS 10132 / Função 09), Outras Destinações (livres ordinários) e Superávit (Receita Líquida 500–504 − Despesa Empenhada 500–504). ' +
-    'Estágio 3: distribuição por GND (3.1 Pessoal, 3.3 Custeio, 4.4 Investimentos e Outros GNDs) com subdivisão ilustrativa do FUNDEB calibrada pela Lei nº 14.113/2020 (75% 3.1 Magistério, 20% 3.3 Custeio MDE, 5% 4.4 Capital).';
+  const W=940, H=480, yTop=52, yBot=456, nw=16;
+  const x1=152,x2=456,x3=720;
+  const layout = (nodes,x) => {
+   const gap = 28, altura = yBot-yTop-gap*(nodes.length-1);
+   let y = yTop;
+   return new Map(nodes.map(n=>{
+    const h=n.val/totalFluxo*altura;
+    const box={...n,x,y,h,entrada:y,saida:y};
+    y+=h+gap;
+    return [n.id,box];
+   }));
+  };
+  const s1=layout(dados.origens,x1), s2=layout(dados.areas,x2), s3=layout(dados.naturezas,x3);
+  const links = [];
+  function faixas(arestas,origem,destino){
+   return arestas.map(r=>{
+    const a=origem.get(r.de),b=destino.get(r.para);
+    const y1=a.saida, y2=b.entrada;
+    a.saida += (r.val/a.val)*a.h;
+    b.entrada += (r.val/b.val)*b.h;
+    const ini=a.x+nw,fim=b.x,m=(ini+fim)/2;
+    const d = 'M '+ini+' '+y1+' C '+m+' '+y1+', '+m+' '+y2+', '+fim+' '+y2+
+     ' L '+fim+' '+b.entrada+' C '+m+' '+b.entrada+', '+m+' '+a.saida+', '+ini+' '+a.saida+' Z';
+    const fb=r.de==='fundeb' || r.de==='supFb' || r.de==='defFb';
+    const grupoFb=r.de==='fundeb' && origem===s2;
+    const conciliacao=r.de==='defFb';
+    const id=links.push({...r,de:a.label,para:b.label,grupoFb,fb,conciliacao})-1;
+    return '<path data-sk-link="'+id+'"'+(grupoFb?' data-fundeb-gnd="'+r.para+'"':'')+
+     (r.de==='supFb'?' data-fundeb-saldo="superavit"':conciliacao?' data-fundeb-saldo="deficit"':'')+
+     ' d="'+d+'" fill="'+r.color+'" fill-opacity="'+(fb ? .46 : .22)+'" style="transition:fill-opacity .15s"/>';
+   }).join('');
   }
+  function caixas(coluna){
+   const direita = coluna===s3;
+   return [...coluna.values()].map(b=>{
+    const x=direita?b.x+nw+9:b.x-9, ym=b.y+b.h/2;
+    const base='<text x="'+x+'" text-anchor="'+(direita?'start':'end')+'"';
+    return '<rect x="'+b.x+'" y="'+b.y+'" width="'+nw+'" height="'+b.h+'" rx="3" fill="'+b.color+'"/>'+
+     base+' y="'+(ym-4)+'" font-size="11" font-weight="700" fill="#0F2942">'+escapeHTML(b.label)+'</text>'+
+     base+' y="'+(ym+10)+'" font-size="10" font-weight="600" fill="#5E6E82">'+escapeHTML(fmtMi(b.val)+' ('+fmtPct(b.val)+')')+'</text>';
+   }).join('');
+  }
+  const titulo=(x,t)=>'<text x="'+(x+nw/2)+'" y="25" text-anchor="middle" font-size="11.5" font-weight="700" fill="#536B78">'+t+'</text>';
+  plot.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Destinação dos recursos de '+nome+' · '+periodo+'. Total do fluxo de '+fmtMi(totalFluxo)+'." style="display:block;width:100%;height:auto">'+
+   titulo(x1,'1 · Fontes e saldos')+titulo(x2,'2 · Destinação')+titulo(x3,'3 · Natureza econômica e saldos')+
+   faixas(dados.origensAreas,s1,s2)+faixas(dados.areasGnd,s2,s3)+
+   caixas(s1)+caixas(s2)+caixas(s3)+'</svg><div class="fp-tooltip" role="tooltip" hidden></div>';
+
+  const tip=plot.querySelector('.fp-tooltip'),svg=plot.querySelector('svg');
+  if (svg && tip){
+   let anterior=null;
+   function limpar(){
+    anterior?.style.removeProperty('fill-opacity');
+    anterior=null;
+    tip.hidden=true;
+   }
+   svg.onpointermove=ev=>{
+    const path=ev.target.closest('[data-sk-link]');
+    const item=path && links[Number(path.dataset.skLink)];
+    if (!item) return limpar();
+    if (path!==anterior){
+     limpar();
+     anterior=path;
+     path.style.fillOpacity='0.75';
+     tip.innerHTML='<strong>'+escapeHTML(item.de)+' → '+escapeHTML(item.para)+'</strong>'+
+      '<div><span>'+(item.estimado?'Vínculo estimado':item.conciliacao?'Empenhos acima da receita':'Valor')+' · '+periodo+'</span><b>'+fmtMi(item.val)+'</b></div>'+
+      '<div><span>Participação no fluxo</span><b>'+fmtPct(item.val)+'</b></div>'+
+      (item.grupoFb?'<div><span>Dos empenhos 540</span><b>'+pct(item.val/fundeb,1)+'</b></div>':'')+
+      (item.fb && receitaFb>0?'<div><span>Da receita líquida 540</span><b>'+pct(item.val/receitaFb,1)+'</b></div>':'')+
+      (item.fb && saldoFb!==null?'<div><span>Saldo 540</span><b>'+fmtMi(saldoFb)+'</b></div>':'');
+     tip.hidden=false;
+    }
+    const box=plot.getBoundingClientRect();
+    const relX=ev.clientX-box.left,relY=ev.clientY-box.top;
+    const left=relX+16+tip.offsetWidth<=box.width ? relX+16 : Math.max(6,relX-16-tip.offsetWidth);
+    tip.style.left=left.toFixed(0)+'px';
+    tip.style.top=Math.max(8,Math.min(box.height-tip.offsetHeight-8,relY-12)).toFixed(0)+'px';
+   };
+   svg.onpointerleave=limpar;
+  }
+ }
+
+ // O simulador já entrega a linha anual em milhões, na moeda da tela.
+ // Reutilizar seus valores não altera a execução da competência parcial.
+ function anexarProjecao(){
+  registros.delete(estimativa);
+  if (projecao?.codigo!==codigoAtual || registros.get(2026)?.mes===12) return;
+  registros.set(estimativa,projecao);
+  if (prefereProjecao) anoSelecionado=estimativa;
+ }
+
+ function receberProjecao({codigo,linha}){
+  const cod=Number(codigo);
+  if (cod!==Number(municipio?.codigo) || !/^42[0-9]{5}$/.test(String(cod))) return;
+  projecao=null;
+  if (linha?.ano===2026 && linha.situacao==='Projetado'){
+   const reais=v=>valido(v) ? v*1e6 : null;
+   const grupo=vs=>Array.isArray(vs) && vs.length===4 && vs.every(valido) ? vs.map(reais) : null;
+   const corte=valido(linha.total) ? {ano:2026,mes:12,total:reais(linha.total),area:grupo(linha.area),gnd:grupo(linha.gnd),prevPorGndCent:linha.prevPorGndCent} : null;
+   const recebido=valido(linha.receitaFundeb) ? linha.receitaFundeb : null;
+   const gnd=linha.fundebGnd;
+   // Se o próprio realizado superar a previsão, só admitir os quatro
+   // grupos já verificados, sem qualquer incremento sobre o realizado.
+   const jaEmpenhado=linha.realizado540Cent;
+   const utilizavel=recebido!==null && Array.isArray(gnd) && gnd.length===4 && gnd.every(valido)
+    && (Math.round(soma(gnd)*1e8)<=Math.round(recebido*1e8) ||
+     (Array.isArray(jaEmpenhado) && jaEmpenhado.length===4 &&
+      gnd.every((v,i)=>Math.round(v*1e8)===jaEmpenhado[i])));
+   const fb=utilizavel ? {mes:12,ano:2026,gnd:gnd.slice()} : null;
+   const folha=fb && corte?.gnd && valido(linha.pesoBase31) && meses[linha.mesBase31] ?
+    {livres:linha.gnd[0],fundo:gnd[0],peso:linha.pesoBase31,mes:linha.mesBase31} : null;
+   if (corte || fb) projecao={codigo:cod,corte,mes:12,fb,recebido,receita:linha.receita,folha,
+    saldoPendente:linha.saldo===null && valido(linha.receita)};
+  }
+  if (cod!==codigoAtual) return;
+  anexarProjecao();
+  if (anoSelecionado===estimativa) renderizar();
+  else sincronizarBotoesAno();
  }
 
  async function atualizar(){
-  const sec = el('equilibrioFiscal');
+  const sec=el('equilibrioFiscal');
   if (!sec || sec.hidden || !municipio?.codigo) return;
-  const cod = Number(municipio.codigo);
-  const seq = ++reqSeq;
-
-  if (codigoAtual === cod && rowsAtuais.length){
+  const cod=Number(municipio.codigo);
+  const seq=++reqSeq;
+  if (codigoAtual !== cod){
+   codigoAtual=cod;
+   registros.clear();
+   sincronizarBotoesAno();
+   for (const id of ['Plot','Intro','Nota','Sub']){
+    const node=el('fpSankeyLivres'+id);
+    if (node) node.textContent='';
+   }
+   setStatus('Carregando o fluxo de recursos de '+municipio.nome+'…');
+  }
+  if (!/^42[0-9]{5}$/.test(String(cod)) || (recursosLivresEquilibrio.fontesMSC && !recursosLivresEquilibrio.fontesMSC(cod))){
+   registros.clear();
+   setStatus('');
    renderizar();
    return;
   }
-
-  setStatus('Carregando fluxo de Recursos Livres (MSC/SICONFI) de ' + municipio.nome + '…', false);
-  try {
-   const [rows, fbMap] = await Promise.all([
-    carregarRegistrosMunicipio(cod),
-    carregarFundebRecebidoMunicipio(cod).catch(() => new Map())
-   ]);
-   if (seq !== reqSeq) return;
-   codigoAtual = cod;
-   rowsAtuais = rows;
-   fundebRreoAtual = fbMap instanceof Map ? fbMap : new Map();
-   setStatus('', false);
-   renderizar();
-  } catch (err) {
-   if (seq !== reqSeq) return;
-   console.warn('[Sankey Recursos Livres] Falha ao consultar msc_despesa_recursos_livres_sc:', err);
-   setStatus('Não foi possível carregar o diagrama de Sankey do Supabase: ' + (err?.message || 'erro de rede'), true);
+  // As consultas compartilham o cache do gráfico. O botão de atualização pode
+  // substituir uma série mesmo que o município e o exercício continuem iguais.
+  const [livres,recorte,acumulado] = await Promise.allSettled([
+   recursosLivresEquilibrio.carregarHistoricoMsc(cod),
+   recursosLivresEquilibrio.carregarRecorte540(cod),
+   recursosLivresEquilibrio.carregarLivresCorte540(cod)
+  ]);
+  if (seq!==reqSeq || Number(municipio?.codigo)!==cod) return;
+  const linhas=Array.isArray(livres.value)?livres.value:[];
+  const dados=recorte.value?.codigo===cod ? recorte.value : null;
+  const erro540=dados?.erroFundeb || !dados;
+  if (erro540 || projecao?.codigo!==cod) projecao=null;
+  registros=new Map();
+  for (const ano of anos){
+   const porAno=linhas.filter(r=>ano<2026 && Number(r.ano)===ano && Number(r.cod_ibge)===cod && Number(r.mes_referencia)===12);
+   const row=porAno.length===1?porAno[0]:null;
+   const corte=ano===2026 && acumulado.value?.ano===ano ? acumulado.value : null;
+   const obs=dados?.porAno?.[ano];
+   const mes=ano===2026 ? (corte?.mes ?? obs?.mes) : 12;
+   if (!Number.isInteger(mes) || mes<1 || mes>12) continue;
+   const divergente=obs?.mes!=null && obs.mes!==mes;
+   const candidato=dados?.fundebPorAno?.[ano];
+   const fb=!erro540 && !divergente && candidato?.ano===ano && candidato.mes===mes && candidato.cod_ibge===cod ? candidato : null;
+   const recebido=!erro540 && obs?.mes===mes ? numero(obs.fundo) : null;
+   // Une a receita livre da mesma MSC. Uma divergência apurada pela
+   // validação da série deve permanecer em aberto, sem usar a DCA.
+   const receita=obs ? (obs.mes===mes ? numero(obs.livre) : null) : mi(row?.rec_liq_500);
+   if (row || corte || fb || recebido!==null) registros.set(ano,{row,corte,mes,fb,recebido,receita,divergente});
   }
+  anexarProjecao();
+  const falhas=[];
+  if (livres.status==='rejected') falhas.push('empenhos livres');
+  if (erro540) falhas.push('Fundeb 540');
+  if (acumulado.status==='rejected') falhas.push('acumulado de 2026');
+  const orientacao=erro540==='sessao' || recorte.reason?.code==='SESSAO_540'
+   ? 'Entre no painel com uma conta autenticada para consultar a fonte 540.'
+   : 'Tente atualizar a série.';
+  setStatus(falhas.length?'Falha ao consultar '+falhas.join(' e ')+'. '+orientacao:'',falhas.length>0);
+  renderizar();
  }
 
- el('fpSankeyLivresAnoSeg')?.addEventListener('click', ev => {
-  const b = ev.target.closest('button[data-sk-ano]');
-  if (!b || b.disabled) return;
-  const novo = Number(b.dataset.skAno);
-  if (!Number.isFinite(novo) || novo === anoSelecionado) return;
-  anoSelecionado = novo;
+ el('fpSankeyLivresAnoSeg')?.addEventListener('click',ev=>{
+  const b=ev.target.closest('button[data-sk-ano]');
+  if (!b || b.disabled || codigoAtual!==Number(municipio?.codigo)) return;
+  const novo=chaveAno(b);
+  if (!registros.has(novo) || novo===anoSelecionado) return;
+  prefereProjecao=novo===estimativa;
+  anoSelecionado=novo;
   renderizar();
  });
-
- return { atualizar };
+ return {atualizar,receberProjecao};
 }
 window.__HF_MODS__.sankeyLivres = window.sankeyLivresEquilibrio = sankeyLivresEquilibrio = criarSankeyRecursosLivresEquilibrio();
 
  window.__HF_MOD_LOADED__.equilibrio = true;
+ window.hfPreferenciasTrilha?.iniciarTaxas?.();
 })();

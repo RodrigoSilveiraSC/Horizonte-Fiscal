@@ -9,7 +9,8 @@
   var CATALOGO_HUB = [];
   var MUNICIPIO_PENDENTE = null;
   var PANE_PENDENTE = null;
-  var CENARIO_PREF_KEY = "hf_cenario_pref_v1";
+  var CIDADE_HUB = null;
+  var navegacao = 0;
 
   var SLUG_PARA_MODULO = {
     "origem-destino": "origemDestino",
@@ -31,16 +32,8 @@
     novidades: "#conteudo/noticias"
   };
 
-  function lerCenarioPreferido() {
-    try {
-      var v = localStorage.getItem(CENARIO_PREF_KEY);
-      if (v === "base" || v === "projetado") return v;
-    } catch (_) {}
-    return "base";
-  }
-
   function garantirCenarioDestravado() {
-    var cat = lerCenarioPreferido();
+    var cat = window.hfProjState?.categoria || window.__HF_PENDING_SCENARIO__ || "base";
     document.body.classList.remove("hf-scenario-locked");
     document.body.classList.add("hf-scenario-unlocked");
     var gate = document.getElementById("hfScenarioGate");
@@ -74,12 +67,38 @@
 
   function atualizarHashMunicipal(paneId) {
     var cod = obterCodigoMunicipioAtivo();
-    var p = paneId || document.body.dataset.hfModuloAtivo || "projecao";
-    if (p === "diagnosticoMunicipal" || p === "projecao") {
+    var p = paneId || document.body.dataset.hfModuloAtivo || "diagnosticoMunicipal";
+    var trilha = window.hfTrilha?.rota(cod, p);
+    if (trilha) {
+      definirHash(trilha);
+    } else if (p === "diagnosticoMunicipal") {
       definirHash("#diagnostico/" + cod);
     } else if (CONTEXTO_POR_MODULO[p] === "municipal") {
       definirHash("#diagnostico/" + cod + "/" + p);
     }
+  }
+
+  function servidorLocalVerificado() {
+    return window.SupabaseIBS?.isLocalMode?.() === true &&
+      ["http:", "https:"].includes(location.protocol) &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  }
+
+  function acessoValidado() {
+    try {
+      var controle = window.hfAccessControl;
+      if (typeof controle?.acessoValidado !== "function") return servidorLocalVerificado();
+      return controle.acessoValidado() === true;
+    } catch (_) { return false; }
+  }
+
+  function podeVerAba(id) {
+    if (!id || !acessoValidado()) return false;
+    try {
+      var controle = window.hfAccessControl;
+      if (typeof controle?.podeVerAba !== "function") return servidorLocalVerificado();
+      return controle.podeVerAba(id) === true;
+    } catch (_) { return false; }
   }
 
   function parsearHash(hashStr) {
@@ -88,9 +107,14 @@
     if (raw === "inicio" || raw === "painel") return { tipo: "hub" };
     if (raw === "admin") return { tipo: "admin" };
     var partes = raw.split("/").filter(Boolean);
+    if (partes[0] === "trilha") {
+      if (partes.length > 4 || !/^[1-9]\d{6}$/.test(partes[1]) || !window.hfTrilha?.existe(partes[2])) return null;
+      return { tipo: "trilha", codigo: Number(partes[1]), etapa: partes[2], pane: partes[3] || null };
+    }
     if (partes[0] === "diagnostico") {
       var cod = partes[1] && /^\d{6,7}$/.test(partes[1]) ? Number(partes[1]) : null;
-      var pane = partes[2] && CONTEXTO_POR_MODULO[partes[2]] === "municipal" ? partes[2] : "projecao";
+      var pane = partes[2] || null;
+      if (pane && (CONTEXTO_POR_MODULO[pane] !== "municipal" || pane === "diagnosticoMunicipal")) return null;
       return { tipo: "municipal", codigo: cod, pane: pane };
     }
     if ((partes[0] === "guia" || partes[0] === "conteudo") && partes[1]) {
@@ -102,11 +126,9 @@
 
   function aplicarRotaHash(hashStr) {
     var rota = parsearHash(hashStr);
-    if (!rota) return false;
-    // Só navega por rota se o usuário já estiver autenticado ou fora da landing
-    var temSessao = false;
-    try { temSessao = !!sessionStorage.getItem("observatorio_ibs_user"); } catch (_) {}
-    if (!temSessao && document.body.classList.contains("is-landing-mode")) return false;
+    if (!rota || !acessoValidado()) return false;
+    if (rota.tipo === "municipal" && (!podeVerAba("diagnosticoMunicipal") || (rota.pane && !podeVerAba(rota.pane)))) return false;
+    if (rota.tipo === "modulo" && !podeVerAba(rota.moduloId)) return false;
 
     APLICANDO_ROTA = true;
     try {
@@ -126,33 +148,16 @@
         abrirModulo(rota.moduloId, { skipHash: true });
         return true;
       }
+      if (rota.tipo === "trilha") {
+        return abrirEtapa(rota.etapa, { skipHash: true, pane: rota.pane, cidade: {codigo: rota.codigo} });
+      }
       if (rota.tipo === "municipal") {
-        PANE_PENDENTE = rota.pane && rota.pane !== "projecao" ? rota.pane : null;
-        if (rota.codigo) {
-          MUNICIPIO_PENDENTE = { codigo: rota.codigo };
-          abrirModulo("diagnosticoMunicipal", { skipHash: true });
-          if (window.__PAINEL_IBS_PRONTO__) {
-            setTimeout(function () {
-              aplicarMunicipioNoDashboard({ codigo: rota.codigo });
-              if (PANE_PENDENTE && typeof window.hfNavegarModulo === "function") {
-                var p = PANE_PENDENTE;
-                PANE_PENDENTE = null;
-                window.hfNavegarModulo(p, { instant: true });
-              }
-            }, 60);
-          }
-        } else {
-          abrirModulo("diagnosticoMunicipal", { skipHash: true });
-          if (PANE_PENDENTE && window.__PAINEL_IBS_PRONTO__ && typeof window.hfNavegarModulo === "function") {
-            var p2 = PANE_PENDENTE;
-            PANE_PENDENTE = null;
-            setTimeout(function () { window.hfNavegarModulo(p2, { instant: true }); }, 60);
-          }
-        }
+        var cidade = rota.codigo ? { codigo: rota.codigo } : null;
+        abrirModulo("diagnosticoMunicipal", { skipHash: true, pane: rota.pane, cidade: cidade });
         return true;
       }
     } finally {
-      setTimeout(function () { APLICANDO_ROTA = false; }, 160);
+      APLICANDO_ROTA = false;
     }
     return false;
   }
@@ -231,7 +236,7 @@
       tipo: "standalone",
       pilar: "guia",
       titulo: "Origem × Destino",
-      subtitulo: "Sistema de créditos em etapas e incidência no local do consumo.",
+      subtitulo: "",
       icon: '<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
         '<path d="M14 29C14 22.5 19.2 18 26 18H40V12L52 22.5L40 33V27H26C21.5 27 17.6 29.3 15.2 32.5" stroke="#EBF7F5" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
         '<path d="M50 35C50 41.5 44.8 46 38 46H24V52L12 41.5L24 31V37H38C42.5 37 46.4 34.7 48.8 31.5" stroke="#86DCC3" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
@@ -243,7 +248,7 @@
       tipo: "standalone",
       pilar: "guia",
       titulo: "Regimes Diferenciados",
-      subtitulo: "Alíquota zero, reduções de 60% e 30%, isenções e créditos.",
+      subtitulo: "",
       icon: '<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
         '<path d="M31 12H45L51 18V46H31V12Z" stroke="#EBF7F5" stroke-width="2.6" stroke-linejoin="round"/>' +
         '<path d="M44 12V19H51" stroke="#EBF7F5" stroke-width="2.4" stroke-linejoin="round"/>' +
@@ -262,7 +267,7 @@
       tipo: "standalone",
       pilar: "guia",
       titulo: "Cashback",
-      subtitulo: "Devolução CadÚnico e neutralidade na partilha federativa.",
+      subtitulo: "",
       icon: '<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
         '<path d="M16.5 22.5C19.8 16.5 26 12.5 33.2 12.5C43.7 12.5 52 21 52 31.5C52 42 43.7 50.5 33.2 50.5C24.5 50.5 17.2 44.6 15 36.6" stroke="#86DCC3" stroke-width="2.8" stroke-linecap="round"/>' +
         '<path d="M14.5 16V24H22.5" stroke="#EBF7F5" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
@@ -275,8 +280,8 @@
       pane: "fundoDesenvolvimentoRegional",
       tipo: "standalone",
       pilar: "guia",
-      titulo: "Fundo de Desenv. Regional",
-      subtitulo: "FNDR: R$ 60 bi/ano, rateio estadual e agenda ESG.",
+      titulo: "Fundo Nacional de Desenvolvimento Regional (FNDR)",
+      subtitulo: "",
       icon: '<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
         '<path d="M12 49H35" stroke="#EBF7F5" stroke-width="2.6" stroke-linecap="round"/>' +
         '<rect x="15" y="38" width="5.5" height="11" rx="1" stroke="#EBF7F5" stroke-width="2.4"/>' +
@@ -293,8 +298,8 @@
       pane: "fundoCompensacao",
       tipo: "standalone",
       pilar: "guia",
-      titulo: "Fundo de Comp. Fiscal",
-      subtitulo: "FCBF: R$ 160 bi (2025–2032) para benefícios de ICMS.",
+      titulo: "Fundo de Compensação de Benefícios Fiscais ou Financeiro-Fiscais (FCBF)",
+      subtitulo: "",
       icon: '<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
         '<path d="M32 10L49 17V31.5C49 43.2 41.6 50.8 32 54C22.4 50.8 15 43.2 15 31.5V17L32 10Z" stroke="#EBF7F5" stroke-width="2.8" stroke-linejoin="round"/>' +
         '<path d="M32 14.5L44.5 19.7V31.3C44.5 40.3 39 46.4 32 49.2C25 46.4 19.5 40.3 19.5 31.3V19.7L32 14.5Z" stroke="#86DCC3" stroke-width="1.8" stroke-linejoin="round" opacity="0.7"/>' +
@@ -419,7 +424,7 @@
   }
 
   function aplicarMunicipioNoDashboard(cidade) {
-    if (!cidade || !cidade.codigo) return false;
+    if (!cidade || !cidade.codigo || !podeVerAba("diagnosticoMunicipal")) return false;
     var codStr = String(cidade.codigo);
     var munSel = document.getElementById("municipioConsulta");
     var ufSel = document.getElementById("ufConsulta");
@@ -435,7 +440,13 @@
       return true;
     }
 
-    // Usa a busca nacional do app.js (troca UF + município em 1 único redraw)
+    if (window.hfProjApi?.selecionarMunicipio) {
+      if (!window.hfProjApi.selecionarMunicipio(Number(codStr))) return false;
+      MUNICIPIO_PENDENTE = null;
+      return true;
+    }
+
+    // Compatibilidade com versões anteriores do painel.
     if (buscaInp && typeof buscaInp.oninput === "function" && typeof buscaInp.onkeydown === "function") {
       try {
         buscaInp.value = codStr;
@@ -472,16 +483,41 @@
   }
 
   function abrirDiagnosticoParaCidade(cidade) {
-    if (cidade && cidade.codigo) {
-      salvarRecente(cidade);
-      MUNICIPIO_PENDENTE = cidade;
+    if (!podeVerAba("diagnosticoMunicipal")) return;
+    if (cidade && cidade.codigo) salvarRecente(cidade);
+    abrirModulo("diagnosticoMunicipal", { cidade: cidade });
+  }
+
+  function selecionarCidadeHub(cidade) {
+    CIDADE_HUB = cidade || null;
+    var input = document.getElementById("hfHubCityInput");
+    if (!input) return;
+    input.value = "";
+    input.placeholder = cidade ? cidade.rotulo + "  ·  Trocar município" : "Digite o nome do município ou código IBGE…";
+    var status = document.getElementById("hfHubCityStatus");
+    if (status) status.textContent = "";
+    input.setAttribute("aria-label", cidade ? "Município selecionado " + cidade.rotulo + ". Buscar outro município" : "Buscar município");
+
+  }
+
+  function atualizarCidadeHub() {
+    var codigo = obterCodigoMunicipioAtivo();
+    var catalogo = carregarCatalogoHub();
+    var cidade = catalogo.find(function (item) { return item.codStr === codigo; });
+    if (cidade) selecionarCidadeHub(cidade);
+  }
+
+  function abrirEtapa(id, opts) {
+    opts = opts || {};
+    var resolvida = window.hfTrilha?.resolver(id, opts.pane);
+    if (!resolvida) {
+      if (acessoValidado()) window.hfAccessControl?.notificarAcessoRestrito?.(window.hfTrilha?.restricao(id));
+      return false;
     }
-    abrirModulo("diagnosticoMunicipal");
-    if (cidade && cidade.codigo && window.__PAINEL_IBS_PRONTO__) {
-      setTimeout(function () {
-        aplicarMunicipioNoDashboard(cidade);
-      }, 60);
-    }
+    var cidade = opts.cidade || MUNICIPIO_PENDENTE || { codigo: Number(obterCodigoMunicipioAtivo()) };
+    if (cidade.nome) salvarRecente(cidade);
+    abrirModulo("diagnosticoMunicipal", { etapa: id, pane: opts.pane, cidade: cidade, destino: opts.destino, skipHash: opts.skipHash });
+    return true;
   }
 
   function renderizarChipsRecentes() {
@@ -518,7 +554,7 @@
       "    linear-gradient(135deg, #0B1F29 0%, #102C3A 54%, #144B59 100%);" +
       "  background-attachment: fixed;" +
       "  color: #FFFFFF;" +
-      "  font-family: 'Rawline', 'Raleway', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;" +
+      "  font-family: var(--hf-font-family);" +
       "  display: flex;" +
       "  flex-direction: column;" +
       "}" +
@@ -556,13 +592,13 @@
       ".hf-hub-brand-txt { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }" +
       ".hf-hub-brand h1 {" +
       "  margin: 0;" +
-      "  font-size: clamp(1.08rem, 1.5vw, 1.26rem);" +
-      "  font-weight: 740;" +
+      "  font-size: var(--hf-fs-secao);" +
+      "  font-weight: 700;" +
       "  letter-spacing: -0.02em;" +
       "  color: #FFFFFF;" +
       "}" +
       ".hf-hub-brand span {" +
-      "  font-size: 0.78rem;" +
+      "  font-size: var(--hf-fs-controle);" +
       "  font-weight: 600;" +
       "  color: #86DCC3;" +
       "  letter-spacing: 0.01em;" +
@@ -582,7 +618,7 @@
       "  background: rgba(255, 255, 255, 0.06);" +
       "  border: 1px solid rgba(255, 255, 255, 0.12);" +
       "  color: #CFE6E4;" +
-      "  font-size: 0.75rem;" +
+      "  font-size: var(--hf-fs-nota);" +
       "  font-weight: 600;" +
       "  white-space: nowrap;" +
       "}" +
@@ -635,8 +671,8 @@
       "  margin-bottom: 8px;" +
       "  border-bottom: 1px solid #EAF0F4;" +
       "}" +
-      ".hf-hub-menu-info strong { display: block; font-size: 0.9rem; color: #0F1F2E; }" +
-      ".hf-hub-menu-info small { display: block; font-size: 0.78rem; color: #536B78; margin-top: 2px; }" +
+      ".hf-hub-menu-info strong { display: block; font-size: var(--hf-fs-texto); color: #0F1F2E; }" +
+      ".hf-hub-menu-info small { display: block; font-size: var(--hf-fs-controle); color: #536B78; margin-top: 2px; }" +
       ".hf-hub-menu button {" +
       "  width: 100%;" +
       "  text-align: left;" +
@@ -645,7 +681,7 @@
       "  border-radius: 8px;" +
       "  background: transparent;" +
       "  color: #0F1F2E;" +
-      "  font-size: 0.85rem;" +
+      "  font-size: var(--hf-fs-texto);" +
       "  font-weight: 600;" +
       "  cursor: pointer;" +
       "}" +
@@ -676,19 +712,20 @@
       "}" +
       ".hf-hub-hero h2 {" +
       "  margin: 0 0 10px;" +
-      "  font-size: clamp(1.85rem, 3.2vw, 2.55rem);" +
-      "  font-weight: 760;" +
+      "  font-size: var(--hf-fs-capa);" +
+      "  font-weight: 800;" +
       "  letter-spacing: -0.03em;" +
       "  line-height: 1.1;" +
       "  color: #FFFFFF;" +
       "}" +
       ".hf-hub-hero-desc {" +
-      "  margin: 0 0 24px;" +
+      "  margin: 0 auto 24px;" +
       "  color: #BBD8D6;" +
-      "  font-size: clamp(0.92rem, 1.2vw, 1.01rem);" +
+      "  font-size: var(--hf-fs-texto);" +
       "  line-height: 1.5;" +
-      "  max-width: 54ch;" +
-      "  font-weight: 450;" +
+      "  max-width: 56ch;" +
+      "  font-weight: 400;" +
+      "  text-align: center;" +
       "}" +
       ".hf-hub-search-row {" +
       "  width: 100%;" +
@@ -724,11 +761,11 @@
       "  border: 0;" +
       "  background: transparent;" +
       "  color: #0F1F2E;" +
-      "  font-size: 0.96rem;" +
-      "  font-weight: 550;" +
+      "  font-size: var(--hf-fs-texto);" +
+      "  font-weight: 500;" +
       "  box-shadow: none;" +
       "}" +
-      "#hfHubCityInput::placeholder { color: #64748B; font-weight: 450; }" +
+      "#hfHubCityInput::placeholder { color: #64748B; font-weight: 400; }" +
       "#hfHubCityInput:focus { outline: none; }" +
       ".hf-hub-search-row:focus-within {" +
       "  box-shadow: 0 18px 42px rgba(5, 16, 22, 0.34), 0 0 0 3px rgba(134, 220, 195, 0.52);" +
@@ -760,10 +797,10 @@
       "  padding: 9px 12px;" +
       "  border-radius: 9px;" +
       "  cursor: pointer;" +
-      "  font-size: 0.9rem;" +
+      "  font-size: var(--hf-fs-texto);" +
       "  font-weight: 600;" +
       "}" +
-      "#hfHubCityList li small { font-size: 0.76rem; font-weight: 500; color: #64748B; font-variant-numeric: tabular-nums; }" +
+      "#hfHubCityList li small { font-size: var(--hf-fs-nota); font-weight: 500; color: #64748B; font-variant-numeric: tabular-nums; }" +
       "#hfHubCityList li:hover," +
       "#hfHubCityList li[aria-selected=\"true\"] { background: #E6F4F1; color: #00665C; }" +
       ".hf-hub-hero-cta {" +
@@ -773,7 +810,7 @@
       "  border: 0;" +
       "  background: #007F73;" +
       "  color: #FFFFFF;" +
-      "  font-size: 0.92rem;" +
+      "  font-size: var(--hf-fs-texto);" +
       "  font-weight: 700;" +
       "  cursor: pointer;" +
       "  white-space: nowrap;" +
@@ -782,7 +819,7 @@
       ".hf-hub-hero-cta:hover { background: #006B61; }" +
       "#hfHubCityStatus {" +
       "  margin: 10px 0 0;" +
-      "  font-size: 0.82rem;" +
+      "  font-size: var(--hf-fs-controle);" +
       "  color: #FFD3B3;" +
       "  min-height: 0;" +
       "}" +
@@ -795,23 +832,22 @@
       "  margin: -4px 0;" +
       "}" +
       "/* === Seções Clean sobre fundo verde-petróleo === */" +
-      ".hf-hub-pillar { display: flex; flex-direction: column; gap: 14px; }" +
+      ".hf-hub-pillar { display: flex; flex-direction: column; gap: 16px; }" +
       ".hf-hub-pillar-head {" +
       "  display: flex;" +
-      "  flex-wrap: wrap;" +
-      "  align-items: baseline;" +
-      "  justify-content: space-between;" +
-      "  gap: 4px 16px;" +
+      "  align-items: center;" +
+      "  justify-content: center;" +
+      "  text-align: center;" +
       "}" +
       ".hf-hub-pillar h3 {" +
       "  margin: 0;" +
-      "  font-size: 1.02rem;" +
+      "  font-size: var(--hf-fs-secao);" +
       "  font-weight: 700;" +
-      "  letter-spacing: -0.01em;" +
+      "  letter-spacing: -0.015em;" +
       "  color: #FFFFFF;" +
+      "  text-align: center;" +
       "}" +
-      ".hf-hub-pillar-sub { font-size: 0.82rem; color: #9FC2C2; }" +
-      "/* Guia da Reforma: 5 cards clean translúcidos */" +
+      "/* Guia da Reforma: 5 cards clean centralizados sem box nos ícones */" +
       ".hf-hub-guia-grid {" +
       "  display: grid;" +
       "  grid-template-columns: repeat(5, minmax(0, 1fr));" +
@@ -820,16 +856,17 @@
       ".hf-hub-guia-card {" +
       "  background: rgba(255, 255, 255, 0.055);" +
       "  border: 1px solid rgba(255, 255, 255, 0.11);" +
-      "  border-radius: 15px;" +
-      "  padding: 20px 16px 18px;" +
+      "  border-radius: 16px;" +
+      "  padding: 24px 14px 22px;" +
+      "  min-height: 186px;" +
       "  backdrop-filter: blur(8px);" +
       "  -webkit-backdrop-filter: blur(8px);" +
       "  display: flex;" +
       "  flex-direction: column;" +
-      "  align-items: flex-start;" +
-      "  justify-content: flex-start;" +
-      "  gap: 11px;" +
-      "  text-align: left;" +
+      "  align-items: center;" +
+      "  justify-content: center;" +
+      "  gap: 14px;" +
+      "  text-align: center;" +
       "  cursor: pointer;" +
       "  color: #FFFFFF;" +
       "  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;" +
@@ -843,27 +880,26 @@
       "  outline: none;" +
       "}" +
       ".hf-hub-guia-icon {" +
-      "  width: 42px;" +
-      "  height: 42px;" +
-      "  padding: 6px;" +
-      "  border-radius: 11px;" +
-      "  background: rgba(134, 220, 195, 0.10);" +
-      "  border: 1px solid rgba(134, 220, 195, 0.18);" +
+      "  width: 64px;" +
+      "  height: 64px;" +
+      "  padding: 0;" +
+      "  border: 0;" +
+      "  border-radius: 0;" +
+      "  background: transparent;" +
       "  display: grid;" +
       "  place-items: center;" +
       "  flex: none;" +
       "}" +
-      ".hf-hub-guia-icon svg { width: 100%; height: 100%; display: block; }" +
+      ".hf-hub-guia-icon svg { width: 100%; height: 100%; display: block; transition: transform 0.18s ease; }" +
+      ".hf-hub-guia-card:hover .hf-hub-guia-icon svg { transform: scale(1.06); }" +
       ".hf-hub-guia-card strong {" +
-      "  font-size: 0.93rem;" +
+      "  font-size: var(--hf-fs-texto);" +
       "  font-weight: 700;" +
-      "  line-height: 1.25;" +
+      "  line-height: 1.32;" +
       "  color: #FFFFFF;" +
-      "}" +
-      ".hf-hub-guia-card span {" +
-      "  font-size: 0.78rem;" +
-      "  line-height: 1.45;" +
-      "  color: #B4D2D1;" +
+      "  text-align: center;" +
+      "  text-wrap: balance;" +
+      "  width: 100%;" +
       "}" +
       "/* Conteúdo & Normas: 2 cards horizontais clean */" +
       ".hf-hub-conteudo-grid {" +
@@ -907,11 +943,11 @@
       "}" +
       ".hf-hub-conteudo-icon svg { width: 100%; height: 100%; display: block; }" +
       ".hf-hub-conteudo-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }" +
-      ".hf-hub-conteudo-body strong { font-size: 0.98rem; font-weight: 700; color: #FFFFFF; }" +
-      ".hf-hub-conteudo-body span { font-size: 0.81rem; line-height: 1.44; color: #B4D2D1; }" +
+      ".hf-hub-conteudo-body strong { font-size: var(--hf-fs-cartao); font-weight: 700; color: #FFFFFF; }" +
+      ".hf-hub-conteudo-body span { font-size: var(--hf-fs-controle); line-height: 1.44; color: #B4D2D1; }" +
       ".hf-hub-conteudo-arrow {" +
       "  flex: none;" +
-      "  font-size: 1.15rem;" +
+      "  font-size: var(--hf-fs-secao);" +
       "  font-weight: 600;" +
       "  color: #86DCC3;" +
       "  opacity: 0.82;" +
@@ -933,7 +969,6 @@
       "  .hf-hub-guia-grid { grid-template-columns: 1fr; }" +
       "}" +
       "/* ===== Barra lateral por contexto (Municipal vs. Guia da Reforma vs. Conteúdo & Normas) ===== */" +
-      "#hfLeftSidebar nav.abas-principais > button[data-hf-ctx-hidden=\"1\"] { display: none !important; }" +
       "#hfLeftSidebar .hf-sidebar-sep-label.hf-sb-group-first { padding-top: 2px !important; margin-top: 0 !important; border-top: 0 !important; }" +
       "body.hf-ctx-guia #hfLeftSidebar," +
       "body.hf-ctx-conteudo #hfLeftSidebar," +
@@ -971,7 +1006,7 @@
       "  border: 0;" +
       "  background: transparent;" +
       "  color: #CFE6E2;" +
-      "  font-size: 12.2px;" +
+      "  font-size: var(--hf-fs-nota);" +
       "  font-weight: 600;" +
       "  padding: 5px 11px;" +
       "  border-radius: 7px;" +
@@ -1015,8 +1050,8 @@
       "  border: 1px solid #CBD8E0;" +
       "  background: #F8FAFC;" +
       "  color: #0F1F2E;" +
-      "  font-size: 0.82rem;" +
-      "  font-weight: 650;" +
+      "  font-size: var(--hf-fs-controle);" +
+      "  font-weight: 600;" +
       "  cursor: pointer;" +
       "  white-space: nowrap;" +
       "}" +
@@ -1033,8 +1068,8 @@
       "  color: #334155;" +
       "  padding: 6px 12px;" +
       "  border-radius: 999px;" +
-      "  font-size: 0.81rem;" +
-      "  font-weight: 620;" +
+      "  font-size: var(--hf-fs-controle);" +
+      "  font-weight: 600;" +
       "  cursor: pointer;" +
       "  white-space: nowrap;" +
       "  transition: all 0.15s ease;" +
@@ -1118,31 +1153,13 @@
       fndrSec.insertAdjacentElement("afterend", sec);
     }
 
-    var nav = document.querySelector("#hfSidebarNavHost nav.abas-principais");
-    if (nav && !nav.querySelector('button[data-pane="fundoCompensacao"]')) {
-      var btnFndr = nav.querySelector('button[data-pane="fundoDesenvolvimentoRegional"]');
-      var btn = document.createElement("button");
-      btn.setAttribute("data-pane", "fundoCompensacao");
-      btn.setAttribute("data-hf-ctx-hidden", "1");
-      btn.hidden = true;
-      btn.setAttribute("aria-selected", "false");
-      btn.setAttribute("aria-controls", "fundoCompensacao");
-      btn.title = "Fundo de Compensação de Benefícios Fiscais";
-      btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 15 6-6"/><circle cx="9.5" cy="9.5" r=".5" fill="currentColor"/><circle cx="14.5" cy="14.5" r=".5" fill="currentColor"/></svg><span class="hf-nav-label">Fundo de Comp. Fiscal</span>';
-      if (btnFndr) btnFndr.insertAdjacentElement("afterend", btn);
-      else nav.appendChild(btn);
-    }
+
   }
 
   function atualizarDadosUsuarioHub() {
     var nome = "Assinante";
     var plano = "Plano Corporativo";
-    var u = null;
-    try {
-      var raw = sessionStorage.getItem("observatorio_ibs_user");
-      if (raw) u = JSON.parse(raw);
-    } catch (_) {}
-    if (!u && window.__HF_USER_ATUAL__) u = window.__HF_USER_ATUAL__;
+    var u = window.__HF_USER_ATUAL__;
     if (u) {
       if (u.nome) nome = u.nome;
       if (u.role === "admin") plano = "Administrador";
@@ -1194,7 +1211,7 @@
       if (!cat.length) {
         resultados = [];
         fecharLista();
-        if (status) status.textContent = "Carregando catálogo nacional de municípios… aguarde um instante ou clique em Abrir Diagnóstico.";
+        if (status) status.textContent = "Carregando catálogo de municípios…";
         return;
       }
 
@@ -1227,22 +1244,27 @@
       }
     }
 
-    function confirmarEscolha() {
-      var termo = normalizarTexto(inp.value);
-      if (!termo) {
-        abrirModulo("diagnosticoMunicipal");
-        return;
-      }
-      if (!resultados.length) pesquisar(false);
-      var alvo = idxAtivo >= 0 && resultados[idxAtivo] ? resultados[idxAtivo] : resultados[0];
-      if (alvo) {
-        fecharLista();
-        inp.value = "";
-        abrirDiagnosticoParaCidade(alvo);
-      } else if (!carregarCatalogoHub().length) {
-        abrirModulo("diagnosticoMunicipal");
-      }
+    function escolher(item) {
+      fecharLista();
+      resultados = [];
+      selecionarCidadeHub(item);
+      if (status) status.textContent = "";
     }
+
+    function resolverBusca() {
+      if (!normalizarTexto(inp.value)) return true;
+      if (!resultados.length) pesquisar(false);
+      var alvo = resultados[idxAtivo] || resultados[0];
+      if (!alvo) { inp.focus(); return false; }
+      escolher(alvo);
+      return true;
+    }
+
+    hub.addEventListener("click", function (ev) {
+      var card = ev.target.closest("[data-trilha-etapa]");
+      if (!card || !resolverBusca()) return;
+      abrirEtapa(card.dataset.trilhaEtapa, { cidade: CIDADE_HUB });
+    });
 
     inp.addEventListener("input", function () { pesquisar(true); });
     inp.addEventListener("focus", function () {
@@ -1255,7 +1277,8 @@
         if (!lista.hidden) { ev.preventDefault(); destacar(idxAtivo - 1); }
       } else if (ev.key === "Enter") {
         ev.preventDefault();
-        confirmarEscolha();
+        if (inp.value.trim()) resolverBusca();
+        else btnAbrir.click();
       } else if (ev.key === "Escape") {
         fecharLista();
       }
@@ -1267,13 +1290,13 @@
       if (!li) return;
       var item = resultados[Number(li.getAttribute("data-hub-res-idx"))];
       if (item) {
-        fecharLista();
-        inp.value = "";
-        abrirDiagnosticoParaCidade(item);
+        escolher(item);
       }
     });
 
-    btnAbrir.addEventListener("click", confirmarEscolha);
+    btnAbrir.addEventListener("click", function () {
+      if (resolverBusca()) abrirDiagnosticoParaCidade(CIDADE_HUB);
+    });
 
     document.addEventListener("click", function (ev) {
       var wrap = hub.querySelector(".hf-hub-search-box");
@@ -1303,7 +1326,6 @@
       return '<button type="button" class="hf-hub-guia-card" data-hub-modulo="' + m.id + '">' +
         '<div class="hf-hub-guia-icon">' + m.icon + '</div>' +
         '<strong>' + m.titulo + '</strong>' +
-        '<span>' + m.subtitulo + '</span>' +
         '</button>';
     }).join("");
 
@@ -1326,11 +1348,9 @@
       '    </div>' +
       '    <div class="hf-hub-brand-txt">' +
       '      <h1>Observatório IBS</h1>' +
-      '      <span>Painel Inicial</span>' +
       '    </div>' +
       '  </div>' +
       '  <div class="hf-hub-user-wrap">' +
-      '    <span id="hfHubBaseStatus" class="hf-hub-base-pill"><i></i>Sincronizando base nacional…</span>' +
       '    <button type="button" id="hfHubAvatarBtn" class="hf-hub-avatar-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Menu do usuário">' +
       '      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#EBF7F5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       '        <circle cx="12" cy="8.5" r="3.5" fill="#86DCC3" fill-opacity="0.22"/>' +
@@ -1349,8 +1369,8 @@
       '</header>' +
       '<div class="hf-hub-main">' +
       '  <section class="hf-hub-hero" aria-labelledby="hfHubHeroTitle">' +
-      '    <h2 id="hfHubHeroTitle">Diagnóstico Municipal</h2>' +
-      '    <p class="hf-hub-hero-desc">Busque qualquer município brasileiro para consultar projeções do IBS (2019–2100), demografia, finanças SICONFI e mapa geográfico.</p>' +
+      '    <h2 id="hfHubHeroTitle">Planejamento municipal</h2>' +
+      '    <p class="hf-hub-hero-desc">Escolha o município e abra uma etapa da trilha ou consulte o painel completo.</p>' +
       '    <div class="hf-hub-search-row" role="search" aria-label="Buscar município no Painel Inicial">' +
       '      <div class="hf-hub-search-box">' +
       '        <span class="hf-hub-search-icon" aria-hidden="true">' +
@@ -1359,15 +1379,15 @@
       '        <input id="hfHubCityInput" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="hfHubCityList" autocomplete="off" spellcheck="false" placeholder="Digite o nome do município ou código IBGE…">' +
       '        <ul id="hfHubCityList" role="listbox" aria-label="Municípios encontrados" hidden></ul>' +
       '      </div>' +
-      '      <button type="button" id="hfHubOpenDiagBtn" class="hf-hub-hero-cta">Abrir Diagnóstico →</button>' +
+      '      <button type="button" id="hfHubOpenDiagBtn" class="hf-hub-hero-cta">Painel completo →</button>' +
       '    </div>' +
       '    <p id="hfHubCityStatus" role="status"></p>' +
       '  </section>' +
       '  <hr class="hf-hub-divider" aria-hidden="true">' +
+      (window.hfTrilha?.cards() || "") +
       '  <section class="hf-hub-pillar" aria-labelledby="hfHubPilar2Title">' +
       '    <div class="hf-hub-pillar-head">' +
       '      <h3 id="hfHubPilar2Title">Guia da Reforma Tributária</h3>' +
-      '      <span class="hf-hub-pillar-sub">Regras nacionais, alíquotas diferenciadas, cashback e fundos constitucionais</span>' +
       '    </div>' +
       '    <div class="hf-hub-guia-grid" role="navigation" aria-label="Guia da Reforma Tributária">' +
       guiaCardsHtml +
@@ -1376,7 +1396,6 @@
       '  <section class="hf-hub-pillar" aria-labelledby="hfHubPilar3Title">' +
       '    <div class="hf-hub-pillar-head">' +
       '      <h3 id="hfHubPilar3Title">Conteúdo &amp; Normas</h3>' +
-      '      <span class="hf-hub-pillar-sub">Acervo legislativo na íntegra e publicações editoriais</span>' +
       '    </div>' +
       '    <div class="hf-hub-conteudo-grid" role="navigation" aria-label="Conteúdo e Normas">' +
       conteudoCardsHtml +
@@ -1488,52 +1507,12 @@
   }
 
   function injetarBotoesRetornoNoDashboard() {
-    var topHeader = document.getElementById("hfTopHeader");
-    var topActions = document.querySelector("#hfTopHeader .hf-top-actions");
-    var btnVoltarLanding = document.getElementById("hfBtnVoltarLanding");
-
-    if (topHeader && topActions && !document.getElementById("hfTopContextNav")) {
-      var ctxNav = document.createElement("nav");
-      ctxNav.id = "hfTopContextNav";
-      ctxNav.className = "hf-top-ctx-nav";
-      ctxNav.setAttribute("aria-label", "Áreas do Observatório IBS");
-      ctxNav.innerHTML =
-        '<button type="button" class="hf-top-ctx-btn" data-hf-ctx-switch="municipal">Diagnóstico Municipal</button>' +
-        '<button type="button" class="hf-top-ctx-btn" data-hf-ctx-switch="guia">Guia da Reforma</button>' +
-        '<button type="button" class="hf-top-ctx-btn" data-hf-ctx-switch="conteudo">Conteúdo &amp; Normas</button>';
-      topHeader.insertBefore(ctxNav, topActions);
-
-      ctxNav.addEventListener("click", function (ev) {
-        var btn = ev.target.closest("[data-hf-ctx-switch]");
-        if (!btn) return;
-        var ctx = btn.getAttribute("data-hf-ctx-switch");
-        var destino = ULTIMO_MODULO_CTX[ctx] || (ctx === "guia" ? "origemDestino" : ctx === "conteudo" ? "repositorioLegislativo" : "diagnosticoMunicipal");
-        if (window.hfAccessControl && typeof window.hfAccessControl.podeVerAba === "function" && !window.hfAccessControl.podeVerAba(destino)) {
-          var prim = typeof window.hfAccessControl.primeiraAbaPermitida === "function"
-            ? window.hfAccessControl.primeiraAbaPermitida(ctx)
-            : null;
-          if (!prim) {
-            window.hfAccessControl.notificarAcessoRestrito(destino);
-            return;
-          }
-          destino = ctx === "municipal" ? "diagnosticoMunicipal" : prim;
-        }
-        abrirModulo(destino);
-      });
-    }
-
-    if (topActions && !document.getElementById("hfBtnPainelInicial")) {
-      var btnHub = document.createElement("button");
-      btnHub.type = "button";
-      btnHub.id = "hfBtnPainelInicial";
-      btnHub.className = "hf-top-btn";
-      btnHub.textContent = "Painel Inicial";
-      btnHub.title = "Voltar ao Painel Inicial com todos os módulos";
-      btnHub.addEventListener("click", function () {
+    var sbBtnHub = document.getElementById("hfSidebarBtnPainelInicial");
+    if (sbBtnHub && sbBtnHub.dataset.hfHubBound !== "1") {
+      sbBtnHub.dataset.hfHubBound = "1";
+      sbBtnHub.addEventListener("click", function () {
         mostrarPainelInicial();
       });
-      if (btnVoltarLanding) topActions.insertBefore(btnHub, btnVoltarLanding);
-      else topActions.appendChild(btnHub);
     }
 
     var main = document.querySelector("#hfDashboardView main");
@@ -1558,11 +1537,17 @@
   }
 
   function mostrarPainelInicial(opts) {
+    if (!acessoValidado()) return;
+    MUNICIPIO_PENDENTE = PANE_PENDENTE = null;
+    navegacao++;
+    NAVIGANDO_DO_HUB = false;
+    window.hfTrilha?.ativar(null);
     opts = opts || {};
     var hub = construirHub();
     atualizarDadosUsuarioHub();
     atualizarStatusBaseHub();
     renderizarChipsRecentes();
+    atualizarCidadeHub();
 
     var adm = document.getElementById("hfAdminView");
     var lv = document.getElementById("hfLandingView");
@@ -1581,10 +1566,14 @@
       if (typeof window.hfAccessControl.aplicarRestricoesUI === "function") window.hfAccessControl.aplicarRestricoesUI();
     }
     if (!opts.skipHash) definirHash("#inicio");
+    if (!window.__PAINEL_IBS_PRONTO__ && podeVerAba("diagnosticoMunicipal")) {
+      window.SupabaseIBS?.iniciarPainel?.().catch(function () {});
+    }
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function fecharHubParaLanding(encerrarSessao) {
+    MUNICIPIO_PENDENTE = PANE_PENDENTE = null;
     var hub = document.getElementById(HUB_ID);
     if (hub) hub.hidden = true;
     delete document.body.dataset.hfModuloAtivo;
@@ -1611,6 +1600,7 @@
   }
 
   function ativarSecaoManual(paneId, ehStandalone) {
+    if (!podeVerAba(paneId)) return;
     var buttons = document.querySelectorAll("nav.abas-principais button[data-pane]");
     buttons.forEach(function (b) {
       b.setAttribute("aria-selected", b.getAttribute("data-pane") === paneId ? "true" : "false");
@@ -1620,7 +1610,7 @@
       if (ehStandalone) {
         sec.hidden = sec.id !== paneId;
       } else {
-        sec.hidden = sec.getAttribute("data-hf-flow") === "standalone";
+        sec.hidden = sec.getAttribute("data-hf-flow") === "standalone" || !podeVerAba(sec.id) || window.hfTrilha?.inclui(sec.id) === false;
       }
     });
   }
@@ -1628,15 +1618,30 @@
   function abrirModulo(moduloId, opts) {
     opts = opts || {};
     var mod = MODULOS.find(function (m) { return m.id === moduloId; });
-    if (!mod) return;
-
-    if (window.hfAccessControl && typeof window.hfAccessControl.podeVerAba === "function" && !window.hfAccessControl.podeVerAba(mod.id)) {
-      window.hfAccessControl.notificarAcessoRestrito(mod.id);
+    if (!mod || !acessoValidado()) return;
+    if (!podeVerAba(mod.id)) {
+      window.hfAccessControl?.notificarAcessoRestrito?.(mod.id);
       return;
     }
 
+    var etapa = opts.etapa && window.hfTrilha?.resolver(opts.etapa, opts.pane);
+    if (opts.etapa && (mod.tipo !== "principal" || !etapa)) return;
+    // Resolve a aba antes de exibir o painel ou de deixar um município pendente.
+    var paneInicial = mod.pane;
+    if (mod.tipo === "principal") {
+      paneInicial = etapa?.alvo || opts.pane || window.hfTrilha?.resolver("ibs")?.alvo || mod.pane;
+      if (!opts.pane && !podeVerAba(paneInicial)) {
+        paneInicial = window.hfAccessControl?.primeiraAbaPermitida?.("municipal");
+      }
+      if (CONTEXTO_POR_MODULO[paneInicial] !== "municipal" || paneInicial === mod.id || !podeVerAba(paneInicial)) return;
+    } else if (!podeVerAba(paneInicial)) return;
+    PANE_PENDENTE = mod.tipo === "principal" ? paneInicial : null;
+    MUNICIPIO_PENDENTE = mod.tipo === "principal" ? opts.cidade || null : null;
+
+    var sequencia = ++navegacao;
     NAVIGANDO_DO_HUB = true;
     document.body.dataset.hfModuloAtivo = mod.id;
+    window.hfTrilha?.ativar(opts.etapa, obterCodigoMunicipioAtivo(), opts.destino);
 
     var adm = document.getElementById("hfAdminView");
     var hub = document.getElementById(HUB_ID);
@@ -1657,22 +1662,33 @@
     if (mod.tipo === "principal") {
       document.body.classList.remove("hf-hub-standalone-open");
       garantirCenarioDestravado();
-      var paneInicial = PANE_PENDENTE || "projecao";
-      if (window.hfAccessControl && typeof window.hfAccessControl.podeVerAba === "function" && !window.hfAccessControl.podeVerAba(paneInicial)) {
-        paneInicial = window.hfAccessControl.primeiraAbaPermitida("municipal") || "projecao";
-      }
-      if (!opts.skipHash) atualizarHashMunicipal(paneInicial);
+      if (!opts.skipHash) atualizarHashMunicipal(opts.etapa || opts.pane ? paneInicial : mod.id);
       ["fundoCompensacao", "repositorioLegislativo"].forEach(function (extraId) {
         var secExtra = document.getElementById(extraId);
         if (secExtra) secExtra.hidden = true;
       });
+      if (opts.etapa && window.__PAINEL_IBS_PRONTO__ && MUNICIPIO_PENDENTE &&
+          !aplicarMunicipioNoDashboard(MUNICIPIO_PENDENTE)) {
+        municipioInvalido();
+        return;
+      }
       var btnAlvo = document.querySelector('nav.abas-principais button[data-pane="' + paneInicial + '"]');
       if (btnAlvo && typeof window.hfNavegarModulo === "function") {
-        window.hfNavegarModulo(paneInicial);
+        window.hfNavegarModulo(paneInicial, { semRolar: !!opts.etapa });
       } else {
         ativarSecaoManual(paneInicial, false);
       }
-      if (!window.__PAINEL_IBS_PRONTO__ && window.SupabaseIBS && typeof window.SupabaseIBS.iniciarPainel === "function") {
+      if (window.__PAINEL_IBS_PRONTO__) {
+        PANE_PENDENTE = null;
+        if (etapa) window.hfTrilha.pronta();
+        if (MUNICIPIO_PENDENTE) {
+          setTimeout(function () {
+            if (document.body.dataset.hfModuloAtivo !== mod.id || MUNICIPIO_PENDENTE !== opts.cidade || !podeVerAba(paneInicial)) return;
+            aplicarMunicipioNoDashboard(opts.cidade);
+            if (opts.pane && typeof window.hfNavegarModulo === "function") window.hfNavegarModulo(paneInicial, { instant: true });
+          }, 60);
+        }
+      } else if (window.SupabaseIBS && typeof window.SupabaseIBS.iniciarPainel === "function") {
         window.SupabaseIBS.iniciarPainel().catch(function () {});
       }
     } else {
@@ -1680,9 +1696,8 @@
       if (!opts.skipHash && MODULO_PARA_ROTA[mod.id]) {
         definirHash(MODULO_PARA_ROTA[mod.id]);
       }
-      var btnPane = document.querySelector('nav.abas-principais button[data-pane="' + mod.pane + '"]');
-      if (btnPane && !STANDALONE_EXTRAS[mod.pane]) {
-        btnPane.click();
+      if (!STANDALONE_EXTRAS[mod.pane] && typeof window.hfNavegarModulo === "function") {
+        window.hfNavegarModulo(mod.pane, { semRolar: true });
       }
       ativarSecaoManual(mod.pane, true);
       if (mod.pane === "repositorioLegislativo" && typeof window.carregarLegislacaoCGIBS === "function") {
@@ -1698,18 +1713,40 @@
       if (typeof window.hfAccessControl.aplicarRestricoesUI === "function") window.hfAccessControl.aplicarRestricoesUI();
     }
 
-    window.scrollTo({ top: 0, behavior: "instant" });
+    var capituloInterno = opts.etapa
+      ? window.hfTrilha.inclui(paneInicial) && paneInicial !== window.hfTrilha.resolver(opts.etapa)?.alvo
+      : mod.tipo === "principal" && !!opts.pane;
+    if (capituloInterno) {
+      document.getElementById(paneInicial)?.scrollIntoView({ behavior: "instant", block: "start" });
+    } else window.scrollTo({ top: 0, behavior: "instant" });
     setTimeout(function () {
-      window.dispatchEvent(new Event("resize"));
-      window.dispatchEvent(new CustomEvent("hf:painel-visivel"));
-      NAVIGANDO_DO_HUB = false;
+      if (sequencia !== navegacao) return;
+      NAVIGANDO_DO_HUB = true;
+      try {
+        window.dispatchEvent(new Event("resize"));
+        window.dispatchEvent(new CustomEvent("hf:painel-visivel", { detail: { origem: "hub" } }));
+      } finally {
+        if (sequencia === navegacao) NAVIGANDO_DO_HUB = false;
+      }
     }, 120);
   }
 
+  function municipioInvalido() {
+    mostrarPainelInicial({skipHash:true});
+    try { history.replaceState(null, "", "#inicio"); } catch (_) {}
+    var aviso = document.getElementById("hfHubCityStatus");
+    if (aviso) aviso.textContent = "Município indisponível. Selecione um município no catálogo.";
+  }
+
   function vincularInterceptadores() {
-    // 1. Ao fazer login via #hfLoginForm ou #hfCheckoutForm, o index.html dispara hf:painel-visivel
-    window.addEventListener("hf:painel-visivel", function () {
-      if (!NAVIGANDO_DO_HUB && !APLICANDO_ROTA) {
+    window.addEventListener("hf:acesso-validado", function () {
+      if (document.body.classList.contains("is-landing-mode")) aplicarRotaHash(window.location.hash);
+    });
+
+    // 1. Ao fazer login via #hfLoginForm, o index.html dispara hf:painel-visivel
+    window.addEventListener("hf:painel-visivel", function (ev) {
+      if (ev && ev.detail && ev.detail.origem === "hub") return;
+      if (acessoValidado() && !NAVIGANDO_DO_HUB && !APLICANDO_ROTA) {
         var rotaAtual = parsearHash(window.location.hash);
         if (rotaAtual && rotaAtual.tipo !== "hub") {
           aplicarRotaHash(window.location.hash);
@@ -1720,7 +1757,7 @@
     });
 
     window.addEventListener("hashchange", function () {
-      if (APLICANDO_ROTA || NAVIGANDO_DO_HUB) return;
+      if (APLICANDO_ROTA) return;
       aplicarRotaHash(window.location.hash);
     });
 
@@ -1759,13 +1796,27 @@
       if (!btn) return;
       var pane = btn.getAttribute("data-pane");
       if (!pane) return;
-      if (window.hfAccessControl && typeof window.hfAccessControl.podeVerAba === "function" && !window.hfAccessControl.podeVerAba(pane)) {
+      if (!podeVerAba(pane)) {
         ev.preventDefault();
         ev.stopImmediatePropagation();
-        window.hfAccessControl.notificarAcessoRestrito(pane);
+        if (acessoValidado()) window.hfAccessControl?.notificarAcessoRestrito?.(pane);
         return;
       }
-      document.body.dataset.hfModuloAtivo = pane;
+      window.hfTrilha?.fecharMenuMovel();
+      if (window.hfTrilha?.inclui(pane) === false) {
+        // Uma escolha em outro grupo troca de etapa antes de rolar até o capítulo.
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        const etapa = window.hfTrilha.etapaDaAba(pane);
+        if (etapa) abrirEtapa(etapa, { pane: pane });
+        return;
+      }
+      if (!window.__PAINEL_IBS_PRONTO__ && window.hfTrilha?.atual()) {
+        PANE_PENDENTE = pane;
+        document.body.dataset.hfModuloAtivo = "diagnosticoMunicipal";
+      } else {
+        document.body.dataset.hfModuloAtivo = pane;
+      }
       aplicarContexto(pane);
       if (CONTEXTO_POR_MODULO[pane] === "municipal") {
         atualizarHashMunicipal(pane);
@@ -1823,9 +1874,11 @@
       carregarCatalogoHub();
       atualizarStatusBaseHub();
 
+      if (!acessoValidado()) return;
       if (document.body.classList.contains("is-hub-mode")) {
         var dvHub = document.getElementById("hfDashboardView");
         var hubEl = document.getElementById(HUB_ID);
+        if (!document.getElementById("hfHubCityInput")?.value) atualizarCidadeHub();
         if (dvHub) dvHub.hidden = true;
         if (hubEl) hubEl.hidden = false;
         return;
@@ -1838,6 +1891,9 @@
         return;
       }
       if (modAtivo === "diagnosticoMunicipal" && typeof window.hfNavegarModulo === "function") {
+        var etapa = window.hfTrilha?.atual();
+        var alvoCapitulo = PANE_PENDENTE || window.hfTrilha?.resolver(etapa || "ibs")?.alvo || "projecao";
+        if (!podeVerAba(modAtivo) || !podeVerAba(alvoCapitulo)) return;
         NAVIGANDO_DO_HUB = true;
         ["fundoCompensacao", "repositorioLegislativo"].forEach(function (extraId) {
           var secExtra = document.getElementById(extraId);
@@ -1847,21 +1903,29 @@
         if (MUNICIPIO_PENDENTE) {
           var pend = MUNICIPIO_PENDENTE;
           MUNICIPIO_PENDENTE = null;
-          aplicarMunicipioNoDashboard(pend);
+          if (!aplicarMunicipioNoDashboard(pend) && window.hfTrilha?.atual()) return municipioInvalido();
         }
-        var alvoCapitulo = PANE_PENDENTE || "projecao";
         PANE_PENDENTE = null;
-        window.hfNavegarModulo(alvoCapitulo, { instant: true });
+        var primeiro = etapa && window.hfTrilha.resolver(etapa)?.alvo === alvoCapitulo;
+        window.hfNavegarModulo(alvoCapitulo, { instant: true, semRolar: !!primeiro });
+        if (etapa) window.hfTrilha.pronta();
+        var sequencia = ++navegacao;
         setTimeout(function () {
-          window.dispatchEvent(new Event("resize"));
-          window.dispatchEvent(new CustomEvent("hf:painel-visivel"));
-          NAVIGANDO_DO_HUB = false;
+          if (sequencia !== navegacao) return;
+          NAVIGANDO_DO_HUB = true;
+          try {
+            window.dispatchEvent(new Event("resize"));
+            window.dispatchEvent(new CustomEvent("hf:painel-visivel", { detail: { origem: "hub" } }));
+          } finally {
+            if (sequencia === navegacao) NAVIGANDO_DO_HUB = false;
+          }
         }, 80);
       }
     });
 
     window.hfPainelInicial = {
       abrir: mostrarPainelInicial,
+      abrirEtapa: abrirEtapa,
       abrirModulo: abrirModulo,
       abrirMunicipio: abrirDiagnosticoParaCidade
     };

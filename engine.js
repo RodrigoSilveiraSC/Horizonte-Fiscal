@@ -97,11 +97,11 @@ const receitasParciais2026=new Map(perfisMunicipais.filter(p=>p.parcial||fatores
 function fatorNominal(real,ipca){
  return (1+real/100)*(1+ipca/100);
 }
-const ultimoAnoTaxasMunicipais=2028;
+const ultimoAnoCrescimentoIssIcms=2032;
 const ultimoAnoTaxaNacionalInicial=2028;
 const crescimentoNacionalInicial=2.84;
 function modoCrescimentoNacionalAtivo(){
- return document.getElementById('modoCrescimentoNacional')?.value||'constante';
+ return document.getElementById('modoCrescimentoNacional')?.value||'demografico';
 }
 function rotuloModoCrescimentoNacional(modo='constante'){
  if(modo==='demografico')return 'Freio demográfico (PIA + Cesta IBS/Saúde)';
@@ -207,6 +207,59 @@ function crescimentoRealNacionalAcumulado(anoBase,ano,cenario){
  }
  return acum;
 }
+// A média de 2024–26 usa os montantes integrais. A base de rateio futura
+// retira o ingresso extraordinário de Campos Novos, como em projetaTributos.
+let cacheIssNormalizado;
+function referenciaIssNormalizado(cidade,tipo){
+ const fecho=tipo==='fechado'?fechamento:null;
+ if(cacheIssNormalizado?.fecho!==fecho || !cacheIssNormalizado){
+  const porUf=new Map(), porCidade=new Map();
+  const ipca=fatorMonetario(2024,{modo:'real'});
+  for(const p of perfisMunicipais){
+   const inicio=(p.receitas.find(r=>r[0]===2024)?.[1]??0)*ipca/1e6;
+   const fim=projecaoDe2026(tipo,p)?.iss??0;
+   const valor=p.codigo===codigoCamposNovos?issCamposNovos2026.recorrente:fim;
+   if(!porUf.has(p.uf))porUf.set(p.uf,{inicio:0,fim:0,itens:[]});
+   const uf=porUf.get(p.uf);
+   uf.inicio+=inicio;
+   uf.fim+=fim;
+   const media=inicio>0 && fim>=0?Math.sqrt(fim/inicio)-1:null;
+   uf.itens.push({p,valor,media});
+  }
+  for(const uf of porUf.values()){
+   if(!(uf.inicio>0 && uf.fim>0))continue;
+   const meta=Math.sqrt(uf.fim/uf.inicio)-1;
+   for(const item of uf.itens){
+    const d=item.media==null?0:item.media-meta;
+    const pop=item.p.pop?.[1];
+    item.desvio=pop>0?d/(1+Math.sqrt(50000/pop))/(1+Math.abs(d)/.05):0;
+    item.fatores=[1];
+    item.taxas=[];
+    item.meta=meta;
+    porCidade.set(item.p.codigo,item);
+   }
+   for(let ano=2027;ano<=2032;ano++){
+    let somaAlta=0,somaBaixa=0;
+    for(const m of uf.itens){
+     if(m.desvio>0)somaAlta+=m.valor*m.desvio;
+     else somaBaixa-=m.valor*m.desvio;
+    }
+    const alta=somaAlta?Math.min(1,somaBaixa/somaAlta):1;
+    const baixa=somaBaixa?Math.min(1,somaAlta/somaBaixa):1;
+    for(const m of uf.itens){
+     const g=meta+m.desvio*(m.desvio>0?alta:baixa);
+     m.valor*=1+g;
+     m.taxas.push(100*g);
+     m.fatores.push(m.fatores.at(-1)*(1+g));
+    }
+   }
+  }
+  cacheIssNormalizado={fecho,porCidade};
+ }
+ return cacheIssNormalizado.porCidade.get(cidade.codigo);
+}
+
+
 const IPM_ICMS_SC_ALIAS={
  'PRESIDENTE CASTELO BRANCO':'PRESIDENTE CASTELLO BRANCO',
  'HERVAL DO OESTE':'HERVAL D OESTE'
@@ -236,10 +289,52 @@ function dadosIpmIcmsSc2027(cidade=municipio){
   fator2027:ativo?item.ipm2027/item.ipm2026:1
  };
 }
-function fatorRecalibracaoIcmsSC(ano,cidade=municipio){
- if(ano<2027)return 1;
- const info=dadosIpmIcmsSc2027(cidade);
- return info&&info.ativo?info.fator2027:1;
+// A base de rateio já é a soma das cotas municipais brutas de ICMS, em R$ mi.
+// Guardar por mapa de receitas e tabela de índices para separar cada fechamento.
+const totaisIcmsPorBase=new WeakMap();
+function totalCotasIcms2026(indices,tipo){
+ const importado=tipo==='fechado';
+ const mapa=importado?fechamento?.mapa:receitasMunicipais2026;
+ if(!mapa)return null;
+ let totais=totaisIcmsPorBase.get(mapa);
+ if(!totais){
+  totais=new WeakMap();
+  totaisIcmsPorBase.set(mapa,totais);
+ }
+ if(totais.has(indices))return totais.get(indices);
+ let total=0,somaIpm=0;
+ for(const [codigo,fracao] of Object.entries(indices)){
+  const entrada=mapa.get(Number(codigo));
+  const cota=importado?entrada?.sec:entrada?.icms;
+  // Nunca ratear um total parcial ou misturar o fechamento com a projeção.
+  if(!Number.isFinite(cota)||cota<0||!Number.isFinite(fracao)||fracao<=0)return null;
+  total+=cota;
+  somaIpm+=fracao;
+ }
+ // Os índices publicados são preservados, inclusive o arredondamento por UF.
+ if(!(total>0)||Math.abs(somaIpm-1)>0.00000101)return null;
+ totais.set(indices,total);
+ return total;
+}
+function dadosIpmIcms2027(cidade=municipio,tipo='realizado'){
+ const uf=String(cidade?.uf??'').toUpperCase();
+ if(uf==='SC'||(!uf&&String(cidade?.codigo).startsWith('42'))){
+  const par=dadosIpmIcmsSc2027(cidade);
+  return par?{...par,uf:'SC',implicito:false,situacao:'Definitivo'}:null;
+ }
+ const tabela=typeof window!=='undefined'?window.IPM_ICMS_2027:null;
+ const grupo=tabela?.[uf];
+ const fracao=grupo?.indices?.[cidade?.codigo];
+ if(!Number.isFinite(fracao)||fracao<=0)return null;
+ const total=totalCotasIcms2026(grupo.indices,tipo);
+ if(total==null)return null;
+ const cota=projecaoDe2026(tipo,cidade)?.icms;
+ if(!Number.isFinite(cota)||cota<0)return null;
+ // 2026 é a participação observada na base do painel, sem presumir um IPM oficial.
+ const cotaRepartida=total*fracao;
+ return {uf,ativo:true,implicito:true,situacao:grupo.situacao,
+  ipm2026:100*cota/total,ipm2027:100*fracao,cotaRepartida,
+  fator2027:cota>0?cotaRepartida/cota:null};
 }
 function projetaTributos(ano,fracao,cenario,cidade=municipio){
  const projecao2026=projecaoDe2026(cenario.tipoBase,cidade);
@@ -250,14 +345,24 @@ function projetaTributos(ano,fracao,cenario,cidade=municipio){
    icms:projecao2026.icms*fracao
   };
  }
- const anosMunicipais=Math.min(ano,ultimoAnoTaxasMunicipais)-anoPrecos;
- const escala=inflacaoAcumulada(anoPrecos,ano,cenario)*fracao*
-  crescimentoRealNacionalAcumulado(ultimoAnoTaxasMunicipais,ano,cenario);
- const fatorIpmSc=fatorRecalibracaoIcmsSC(ano,cidade);
- return {
-  iss:issBase*escala*(1+cenario.iss/100)**anosMunicipais,
-  icms:projecao2026.icms*escala*(1+cenario.icms/100)**anosMunicipais*fatorIpmSc
- };
+ // Projetar cada tributo a 100% desde 2026. A redução de cada ano
+ // incide uma única vez e não altera a base do exercício seguinte.
+ const anosCrescimento=Math.min(ano,ultimoAnoCrescimentoIssIcms)-anoPrecos;
+ const escala=inflacaoAcumulada(anoPrecos,ano,cenario)*
+  (ano>ultimoAnoCrescimentoIssIcms ? crescimentoRealNacionalAcumulado(ultimoAnoCrescimentoIssIcms,ano,cenario) : 1);
+ // A edição manual substitui a série padrão por uma taxa constante.
+ const refIss=anosCrescimento>0 && typeof referenciaIssNormalizado==='function'
+  ? referenciaIssNormalizado(cidade,cenario.tipoBase) : null;
+ const multiplicadorIss=refIss && Math.abs(refIss.taxas[0]-cenario.iss)<1e-10
+  ? refIss.fatores[anosCrescimento] : (1+cenario.iss/100)**anosCrescimento;
+ const issIntegral=issBase*escala*multiplicadorIss;
+ // O novo patamar entra em 2027 uma única vez. Em SC permanece a razão oficial
+ // 2027/2026. Nas outras UFs com IPM, repartir diretamente a soma das cotas.
+ const ipm=ano>=2027?dadosIpmIcms2027(cidade,cenario.tipoBase):null;
+ const baseIcms=ipm?.cotaRepartida??projecao2026.icms;
+ const fatorOficial=ipm?.ativo&&!ipm.implicito?ipm.fator2027:1;
+ const icmsIntegral=baseIcms*escala*(1+cenario.icms/100)**anosCrescimento*fatorOficial;
+ return {iss:issIntegral*fracao,icms:icmsIntegral*fracao};
 }
 const aliquotaFundeb=.20;
 const anoPrecos = 2026;
@@ -266,10 +371,6 @@ const anoFinal = 2100;
 const ultimoAnoSeguro = 2096;
 const inicioReparticao = 2029;
 const anosDiagnostico=[2033,2040,2050,2060,2070,2080,2090,2100];
-const ipcaHistorico = new Map([
- [2015,10.67],[2016,6.29],[2017,2.95],[2018,3.75],[2019,4.31],[2020,4.52],
- [2021,10.06],[2022,5.79],[2023,4.62],[2024,4.83],[2025,4.26]
-]);
 const ipcaPadrao=JSON.parse(document.getElementById('ipcaPadrao').textContent);
 
 const aliquotaInicialPorEsfera=0.05;
@@ -329,11 +430,23 @@ function percentualCusteio(ano){
 }
 function ipcaDoAno(ano,cenario){
  if(cenario?.categoria==='base'&&ano>anoPrecos)return 0;
- return ano<anoPrecos?ipcaHistorico.get(ano):ano<2030?ipcaPadrao[ano].taxa:cenario.ipca;
+ // A edição da taxa de longo prazo só substitui a série a partir de 2030.
+ const taxa=ipcaPersonalizado(ano,cenario)?cenario.ipca:ipcaPadrao[ano]?.taxa;
+ if(!Number.isFinite(taxa)||taxa<=-100)throw new RangeError('IPCA ausente ou inválido para '+ano+'.');
+ return taxa;
+}
+function ipcaPersonalizado(ano,cenario){
+ return ano>=2030&&Number.isFinite(cenario?.ipca)&&cenario.ipca!==ipcaPadrao[2030]?.taxa;
+}
+function origemIpca(ano,cenario){
+ if(cenario?.categoria==='base'&&ano>anoPrecos)return 'Inflação zero (Cenário Base 2026)';
+ if(ipcaPersonalizado(ano,cenario))return 'Taxa ajustada no cenário';
+ return ipcaPadrao[ano]?.origem||ipcaPadrao[ano]?.fonte||(ano<anoPrecos?'IBGE':'Premissa do painel');
 }
 function inflacaoAcumulada(inicio,fim,cenario){
+ // Converter de dezembro a dezembro. Não compor fatores anuais já arredondados.
  let fator=1;
- for(let ano=inicio+1;ano<=fim;ano++)fator*=1+ipcaDoAno(ano,cenario)/100;
+ for(let ano=Number(inicio)+1;ano<=fim;ano++)fator*=1+ipcaDoAno(ano,cenario)/100;
  return fator;
 }
 function fatorMonetario(ano,cenario){
@@ -1137,3 +1250,4 @@ function simulate(baseRef,cenario,{pesoFixo=false,guardarFila=false,cidade=munic
  const ref14={...anterior,bruto:anterior.totalLocal,fundeb:anterior.icms==null?null:-aliquotaFundeb*anterior.icms,liquido:anterior.totalLocal==null?null:anterior.totalLocal-aliquotaFundeb*anterior.icms};
  return {filaDoAno:y=>filas.get(y)?.(),ibsPorAno,dfPorAno,baseDF,legadoEstados,city,cenario,referencia2014:naUnidadeDoCenario(ref14,cenario),years:annual.filter(r=>r.y>=2029),annual,total,histCoef,cotaHist,baseRef,meses};
 }
+
