@@ -1,0 +1,79 @@
+/* Escala comum ao site, às janelas geradas por JavaScript e ao Studio local.
+   A paleta é regenerada separadamente. Valores em rem respeitam o tamanho
+   de texto escolhido no navegador. Referência de 16 px por rem. */
+:root {
+  --hf-font-family: "Rawline", "Raleway", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --hf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --hf-fs-nota: .75rem;          /* 12 px */
+  --hf-fs-controle: .8125rem;    /* 13 px */
+  --hf-fs-texto: .875rem;        /* 14 px */
+  --hf-fs-cartao: 1rem;          /* 16 px */
+  --hf-fs-secao: 1.125rem;       /* 18 px */
+  --hf-fs-indicador: 1.25rem;    /* 20 px */
+  --hf-fs-titulo: 1.5rem;        /* 24 px */
+  --hf-fs-capa: clamp(1.75rem, 3.2vw, 2.5rem);
+  --hf-fs-janela: var(--hf-fs-secao);
+  --hf-fs-eixo: .625rem;          /* 10 px */
+  --hf-peso-eixo: 400;
+  /* A nota demográfica acompanha a largura do quadro de premissas.
+     Os sinais de incremento e as siglas da transição têm espaço próprio. */
+  --hf-fs-previsao: clamp(.56rem, 2.8cqi, .62rem);
+  --hf-fs-seta: .5rem;
+  --hf-fs-anotacao: .625rem;
+}
+
+body, button, input, select, textarea, dialog, svg {
+  font-family: var(--hf-font-family);
+  font-variant-numeric: lining-nums;
+}
+body, dialog { font-size: var(--hf-fs-texto); }
+code, pre, kbd, samp { font-family: var(--hf-font-mono); }
+small { font-size: var(--hf-fs-nota); }
+table, input[type="number"], [role="spinbutton"] {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+/* O tamanho dos títulos independe da tag escolhida para a hierarquia do documento. */
+:where(.modal-card, .hf-aviso-card, dialog) :is(h3, [role="heading"]) {
+  font-size: var(--hf-fs-janela);
+  font-weight: 700;
+  line-height: 1.25;
+}
+:is(.modal-card, .hf-aviso-card, dialog) :is(.modal-sub, .hf-leg-p, .hf-news-reader-body p) {
+  font-size: var(--hf-fs-texto);
+  line-height: 1.55;
+}
+:where(#hfDashboardView, .modal-card, dialog, #hfAdminView, main) table {
+  font-size: var(--hf-fs-controle);
+}
+:where(#hfDashboardView, .modal-card, dialog, #hfAdminView, main) table thead th {
+  font-size: var(--hf-fs-nota);
+}
+
+:is(.nt-svg, .evo-svg, #hfExpSvg) text:not([font-size]) {
+  font-size: var(--hf-fs-nota);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Somente as marcações da escala. Os rótulos de dados, as anotações
+   e os diagramas preservam o tamanho e as cores próprios da série. */
+#hfDashboardView [data-hf-axis],
+#hfDashboardView [data-hf-axis] :is(span, strong) {
+  font-family: var(--hf-font-family);
+  font-size: calc(var(--hf-fs-eixo) * var(--hf-escala-eixos, 1)) !important;
+  font-weight: var(--hf-peso-eixo) !important;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: normal;
+}
+#hfDashboardView svg text[data-hf-axis]:not([fill]) { fill: var(--ibs-slate, #5e6e82); }
+
+/* A rolagem fica no gráfico, sem recortar os balões que ficam fora do SVG. */
+.hf-eixos-rolagem {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+#hfDashboardView .hf-eixos-rolagem > svg {
+  min-width: var(--hf-min-grafico) !important;
+  touch-action: pan-x pan-y;
+}

@@ -1,0 +1,1297 @@
+/* Painel Inicial e etapas da trilha municipal. */
+#hfInitialHubView .hf-hub-main {
+ gap: clamp(24px, 3.4vh, 34px);
+ padding-top: clamp(20px, 3vh, 34px);
+}
+#hfInitialHubView .hf-hub-hero-desc { max-width: 68ch; margin-bottom: 18px; }
+#hfInitialHubView .hf-hub-hero { z-index: 2; }
+#hfInitialHubView #hfHubCityInput::placeholder { color: #415866; font-weight: 500; }
+#hfTrilhaCards, #hfTrilhaNav { margin: 0; }
+#hfTrilhaCards {
+ display: grid;
+ grid-template-columns: repeat(3,minmax(0,1fr));
+ gap: 14px;
+}
+#hfTrilhaCards button {
+ display: flex;
+ position: relative;
+ flex-direction: column;
+ align-items: stretch;
+ text-align: left;
+ gap: 5px;
+ padding: 17px 19px 18px;
+ border: 1px solid rgba(153,223,205,.29);
+ border-radius: 15px;
+ background: linear-gradient(115deg, rgba(133,234,209,.12), rgba(255,255,255,.05));
+ color: #fff;
+ cursor: pointer;
+ transition: background-color .16s ease, border-color .16s ease, transform .16s ease;
+}
+#hfTrilhaCards button:is(:hover,:focus-visible) {
+ border-color: #86dcc3;
+ background-color: rgba(51,173,150,.16);
+ transform: translateY(-2px);
+}
+#hfTrilhaCards button:focus-visible { outline: 2px solid #86dcc3; outline-offset: 3px; }
+.trilha-card-top {
+ display: flex;
+ align-items: center;
+ gap: 11px;
+ color: #98e5d0;
+ font-size: var(--hf-fs-controle);
+ font-weight: 700;
+ letter-spacing: .05em;
+ margin-bottom: 6px;
+}
+.trilha-card-top svg {
+ width: 26px;
+ height: 26px;
+ stroke: currentColor;
+ fill: none;
+ stroke-linecap: round;
+ stroke-linejoin: round;
+ stroke-width: 1.6;
+}
+.trilha-card-top svg:last-child { margin-left: auto; width: 21px; }
+#hfTrilhaCards strong { font-size: var(--hf-fs-cartao); font-weight: 700; line-height: 1.3; }
+.trilha-descricao { font-size: var(--hf-fs-controle); line-height: 1.45; font-weight: 400; color: #c2dddf; }
+#hfTrilhaCards button[aria-disabled="true"] { border-style: dashed; background: rgba(0,0,0,.09); }
+#hfTrilhaCards button[aria-disabled="true"] svg:last-child { display: none; }
+#hfTrilhaCards button small { position: absolute; top: 19px; right: 17px; color: #f2d9ac; }
+
+#hfDashboardView :is(#hfTrilhaBarra,#hfTrilhaRodape,#hfTrilhaSubdivisoes,#hfTrilhaDocumento,#hfTrilhaDados)[hidden],
+#hfDashboardView #hfTrilhaBarra button[hidden],
+#hfLeftSidebar .hf-sidebar-sep-label[hidden],
+#hfDashboardView main > section[data-hf-flow][hidden] { display: none !important; }
+body[data-trilha] #hfDashboardView main > section[data-hf-flow="scroll"][hidden] + section[data-hf-flow="scroll"]:not([hidden]) {
+ border-top: none !important;
+ margin-top: 0 !important;
+ padding-top: 0 !important;
+}
+#hfTrilhaBarra {
+ margin: 0 0 20px;
+ border-bottom: 1px solid var(--ibs-border);
+ padding-bottom: 13px;
+ color: var(--ibs-navy);
+}
+/* Em "A demografia e o consumo", mantém a cidade e o cenário no topo (#hfTrilhaBarra) e oculta o título duplicado (Município - UF) acima dos dados gerais. */
+body[data-trilha="demografia"] #hfPerfilMunicipio .hf-perfil-head {
+ display: none !important;
+}
+body[data-trilha="demografia"] #hfPerfilMunicipio {
+ padding-top: 0;
+}
+
+#hfTrilhaNav button, #hfTrilhaLateral button, #hfTrilhaMenu,
+#hfSidebarScenario :is(.hf-sb-cen-eyebrow, .hf-sb-cen-desc, button) {
+ font-size: var(--hf-fs-controle);
+ font-weight: 600;
+ line-height: 1.35;
+}
+
+/* A proporção das seis colunas reserva mais espaço para os títulos longos.
+   Abaixo da largura do conteúdo, a rolagem fica dentro da barra. */
+#hfTrilhaNav {
+ position: relative;
+ display: grid;
+ grid-template-columns: 162fr 155fr 179fr 134fr 144fr 152fr;
+ align-items: stretch;
+ gap: 0;
+ max-width: 100%;
+ overflow-x: auto;
+ overscroll-behavior-x: contain;
+ scrollbar-width: thin;
+ scrollbar-color: #78aeab transparent;
+ background: linear-gradient(90deg, #0c2331, #0c333e 56%, #0e494a) local;
+ border-radius: 13px;
+ padding: 7px;
+}
+#hfTrilhaNav button {
+ position: relative;
+ isolation: isolate;
+ display: flex;
+ align-items: center;
+ gap: 8px;
+ min-width: max-content;
+ min-height: 62px;
+ padding: 0 10px 0 12px;
+ border: 0;
+ border-radius: 9px;
+ background: transparent;
+ box-shadow: none;
+ color: #e2f0f4;
+ text-align: left;
+ white-space: nowrap;
+ cursor: pointer;
+ touch-action: manipulation;
+}
+#hfTrilhaNav button::before {
+ content: "";
+ position: absolute;
+ inset: 0 2px 0 0;
+ z-index: -1;
+ border-radius: inherit;
+ border-left: 3px solid transparent;
+ transition: background-color .14s ease, border-color .14s ease;
+}
+#hfTrilhaNav button:hover::before { background-color: #ffffff12; }
+#hfTrilhaBarra #hfTrilhaNav button:focus-visible { outline: 2px solid #c5ffef; outline-offset: 1px; }
+#hfTrilhaNav button[aria-current="step"] { color: #fff; }
+#hfTrilhaNav button[aria-current="step"]::before {
+ background: linear-gradient(90deg, #23474e, #235f5b);
+ border-left-color: #8bdfc7;
+}
+#hfTrilhaNav button[aria-disabled="true"] { color: #aac0c4; cursor: help; }
+#hfTrilhaNav svg {
+ flex: none;
+ width: 20px;
+ height: 20px;
+ fill: none;
+ stroke: #acd2d4;
+ stroke-linecap: round;
+ stroke-linejoin: round;
+ stroke-width: 1.55;
+ pointer-events: none;
+}
+#hfTrilhaNav .trilha-avanco {
+ width: 12px;
+ height: 14px;
+ margin-left: auto;
+ stroke: #afd2d3;
+ stroke-width: 1.45;
+}
+#hfTrilhaNav [aria-current="step"] .trilha-icone { stroke: #a4f5db; }
+#hfTrilhaNav [aria-current="step"] .trilha-avanco { stroke: #abf0dd; }
+.trilha-acoes button, #hfTrilhaRodape button {
+ padding: 8px 12px;
+ cursor: pointer;
+ font-size: var(--hf-fs-controle);
+ line-height: 1.35;
+ font-weight: 600;
+ color: var(--ibs-brand-teal);
+ border-radius: 7px;
+ background: #fff;
+ border: 1px solid #c4d7d4;
+ box-shadow: none;
+}
+.trilha-cab, #hfTrilhaRodape, .trilha-acoes {
+ display: flex;
+ align-items: center;
+ flex-wrap: wrap;
+ gap: 8px;
+}
+.trilha-cab { margin-top: 18px; gap: 12px; justify-content: space-between; }
+.trilha-cab .trilha-acoes:not(:has(button:not([hidden]))) { display: none; }
+#hfTrilhaLocal, #hfTrilhaDocumento header span {
+ color: var(--ibs-brand-teal);
+ font-size: var(--hf-fs-controle);
+ line-height: 1.5;
+ font-weight: 600;
+}
+#hfTrilhaTitulo {
+ margin: 3px 0 0;
+ font-size: var(--hf-fs-titulo);
+ color: var(--ibs-navy);
+ line-height: 1.2;
+ letter-spacing: -.025em;
+}
+#hfTrilhaTitulo:focus { outline: none; }
+.trilha-acoes button.trilha-primario, #hfTrilhaRodape button:last-child {
+ background: var(--ibs-brand-teal);
+ border-color: var(--ibs-brand-teal);
+ color: #fff;
+}
+.trilha-acoes button:hover, #hfTrilhaRodape button:hover { background: #e3f2ec; }
+.trilha-acoes button.trilha-primario:hover, #hfTrilhaRodape button:last-child:hover { background: #0c4b43; }
+.trilha-acoes button:disabled { opacity: .55; cursor: default; }
+#hfTrilhaStatus, #hfTrilhaRascunhoStatus {
+ color: var(--ibs-slate);
+ font-size: var(--hf-fs-nota);
+ font-weight: 500;
+ line-height: 1.5;
+}
+#hfTrilhaStatus { text-align: right; margin-top: 5px; }
+#hfTrilhaRodape {
+ justify-content: space-between;
+ margin-top: 26px;
+ padding: 18px 0;
+ border-top: 1px solid var(--ibs-border);
+}
+#hfTrilhaSubdivisoes, #hfTrilhaDocumento {
+ background: #fff;
+ border: 1px solid var(--ibs-border);
+ border-radius: 12px;
+ padding: clamp(16px, 2.6vw, 32px);
+}
+#hfTrilhaSubdivisoes { background: #f5faf9; margin: 24px 0 0; }
+#hfTrilhaDocumento { max-width: 940px; margin: 16px auto; }
+#hfTrilhaDocumento h3, #hfTrilhaSubdivisoes h3 {
+ font-size: var(--hf-fs-secao);
+ color: var(--ibs-navy);
+ margin: 3px 0;
+ font-weight: 700;
+}
+#hfTrilhaDocumento p, #hfTrilhaSubdivisoes p {
+ color: var(--ibs-slate);
+ line-height: 1.6;
+ font-size: var(--hf-fs-texto);
+ margin: 6px 0 0;
+}
+#hfTrilhaDocumento header { padding-bottom: 16px; border-bottom: 1px solid var(--ibs-border); }
+#hfTrilhaDocumento label {
+ display: block;
+ margin: 20px 0 8px;
+ font-size: var(--hf-fs-cartao);
+ font-weight: 700;
+ color: var(--ibs-navy);
+}
+#hfTrilhaDocumento textarea {
+ width: 100%;
+ resize: vertical;
+ min-height: 96px;
+ line-height: 1.6;
+ padding: 12px;
+ border: 1px solid #cbd9df;
+ border-radius: 7px;
+ font-size: var(--hf-fs-texto);
+ color: var(--ibs-ink);
+ background: var(--ibs-bg-soft);
+}
+#hfTrilhaDocumento .trilha-acoes { justify-content: space-between; margin-top: 14px; }
+#hfTrilhaDocumento textarea:focus-visible, #hfTrilhaBarra button:focus-visible,
+#hfTrilhaRodape button:focus-visible, .trilha-acoes button:focus-visible {
+ outline: 2px solid var(--ibs-brand-teal);
+ outline-offset: 2px;
+}
+
+/* =====================================================================
+   Bloco unificado: Demografia (sem subdivisões visuais ou linhas horizontais)
+   ===================================================================== */
+#hfDashboardView #demografia .dem-importancia {
+ color: var(--ibs-ink);
+ font-size: var(--hf-fs-texto);
+ line-height: 1.62;
+ margin: 6px 0 12px;
+ padding: 0;
+ border: 0 !important;
+}
+#demBlocoTitulo,
+#demConsumoTitulo {
+ margin: 0 0 10px !important;
+ color: var(--ibs-navy);
+ font-size: var(--hf-fs-titulo) !important;
+ line-height: 1.2;
+ letter-spacing: -.025em;
+}
+.dem-subtitulo-secao,
+#demImportanciaTitulo {
+ margin: 0 0 10px !important;
+ color: var(--ibs-navy);
+ font-size: var(--hf-fs-secao) !important;
+ font-weight: 700;
+ line-height: 1.28;
+ letter-spacing: -.015em;
+ text-wrap: balance;
+}
+#demografia .dem-importancia p { margin: 0; }
+#demografia .dem-importancia p + p { margin-top: 9px; }
+#demografia .dem-importancia strong { color: var(--ibs-navy); font-weight: 650; }
+#demografia .dem-importancia dl {
+ display: grid;
+ grid-template-columns: repeat(3, minmax(0, 1fr));
+ margin: 18px 0 8px;
+ gap: 18px;
+}
+#demografia .dem-importancia dl > div {
+ border-inline-start: 2px solid #89c9bc;
+ padding-inline-start: 14px;
+}
+#demografia .dem-importancia dt {
+ color: var(--ibs-brand-teal);
+ font-size: var(--hf-fs-cartao);
+ font-weight: 750;
+ line-height: 1.25;
+ margin: 0 0 5px;
+}
+#demografia .dem-importancia dd { margin: 0; line-height: 1.55; }
+
+/* Narrativas didáticas diretamente sobre o fundo claro da página */
+#hfDashboardView #demografia .dem-narrativa {
+ color: var(--ibs-ink);
+ font-size: var(--hf-fs-texto);
+ line-height: 1.64;
+ margin: 14px 0 16px;
+ padding: 0;
+ background: transparent;
+ border: 0;
+}
+#hfDashboardView #demografia .dem-narrativa p {
+ margin: 0 0 10px;
+ color: var(--ibs-ink);
+ line-height: 1.64;
+}
+#hfDashboardView #demografia .dem-narrativa p:last-child { margin-bottom: 0; }
+#hfDashboardView #demografia .dem-narrativa strong {
+ color: var(--ibs-navy);
+ font-weight: 650;
+}
+#hfDashboardView #demografia .dem-narrativa-conexao {
+ margin: 18px 0 20px;
+}
+#hfDashboardView #demografia .dem-narrativa-envelhecimento {
+ margin: 18px 0 24px;
+}
+#hfDashboardView #demografia .dem-env-criterios {
+ display: grid;
+ grid-template-columns: repeat(2, minmax(0, 1fr));
+ gap: 14px 22px;
+ margin: 14px 0 0;
+ padding: 0;
+}
+#hfDashboardView #demografia .dem-env-criterios > div {
+ border-inline-start: 2px solid #89c9bc;
+ padding-inline-start: 14px;
+}
+#hfDashboardView #demografia .dem-env-criterios dt {
+ color: var(--ibs-navy);
+ font-size: var(--hf-fs-controle);
+ font-weight: 750;
+ line-height: 1.3;
+ margin: 0 0 4px;
+}
+#hfDashboardView #demografia .dem-env-criterios dt span {
+ color: var(--ibs-brand-teal);
+ font-weight: 650;
+ font-variant-numeric: tabular-nums;
+}
+#hfDashboardView #demografia .dem-env-criterios dd {
+ margin: 0;
+ color: var(--ibs-ink);
+ font-size: var(--hf-fs-controle);
+ line-height: 1.56;
+}
+
+/* Remove linhas horizontais / divisórias artificiais entre texto e gráficos dentro de Demografia */
+#hfDashboardView #demografia #hfExplorador2100 {
+ margin-top: 6px !important;
+ margin-bottom: 6px !important;
+}
+#hfDashboardView #demografia #hfExpSintese { display: none !important; }
+
+/* Botões da Pirâmide Etária realocados entre o subtítulo e o gráfico */
+#hfDashboardView #demografia .dem-pyramid-card .dem-head-tools {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ justify-content: space-between;
+ gap: 8px 12px;
+ margin: 2px 0 12px;
+ padding: 0;
+}
+#hfDashboardView #demografia .dem-pyramid-card .dem-scope-controls {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ gap: 6px;
+}
+#hfDashboardView #demografia .dem-pyramid-card .dem-mode-toggle {
+ display: inline-flex;
+ align-items: center;
+ gap: 2px;
+ padding: 2px;
+ border-radius: 999px;
+ background: var(--ibs-bg-soft);
+ border: 1px solid var(--ibs-border);
+}
+#hfDashboardView #demografia .dem-pyramid-card .dem-mode-toggle button {
+ border: 0;
+ background: transparent;
+ color: var(--ibs-slate);
+ padding: 4px 10px;
+ border-radius: 999px;
+ font-size: var(--hf-fs-nota);
+ font-weight: 650;
+ cursor: pointer;
+}
+#hfDashboardView #demografia .dem-pyramid-card .dem-mode-toggle button[aria-pressed="true"] {
+ background: var(--ibs-navy);
+ color: #fff;
+}
+
+/* Título da pirâmide em 1 única linha, sem subtítulo e sem seletor de UF */
+#hfDashboardView #demografia .dem-pyramid-head-inline {
+ display: block !important;
+ margin-bottom: 8px !important;
+}
+#hfDashboardView #demografia .dem-pyramid-title-col {
+ width: 100% !important;
+ max-width: 100% !important;
+ flex: 1 1 100% !important;
+ min-width: 0 !important;
+}
+#hfDashboardView #demografia #demPiramideTitulo {
+ width: 100% !important;
+ max-width: none !important;
+}
+#hfDashboardView #demografia #demPiramideSub,
+#hfDashboardView #demografia #demUfWrap {
+ display: none !important;
+}
+@media (min-width: 44rem) {
+ #hfDashboardView #demografia #demPiramideTitulo {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+ }
+}
+
+/* Alinhamento da coluna lateral da pirâmide na mesma altura da palavra "FAIXA" + barra seletora abaixo dos cards Razão idosos e Dependência de idosos */
+@media (min-width: 62.01rem) {
+ #hfDashboardView #demografia .dem-main-grid {
+  align-items: start;
+ }
+ #hfDashboardView #demografia .dem-side-col {
+  margin-top: var(--dem-side-offset, 0px);
+ }
+ #hfDashboardView #demografia .dem-summary-card .dem-inline-ruler {
+  height: var(--dem-foot-height, auto) !important;
+  min-height: 38px !important;
+ }
+}
+#hfDashboardView #demografia .dem-summary-card {
+ flex: 0 0 auto !important;
+ justify-content: flex-start !important;
+ gap: 8px !important;
+}
+#hfDashboardView #demografia .dem-summary-card .dem-inline-ruler {
+ flex: 0 0 auto !important;
+ width: 100% !important;
+ max-width: 100% !important;
+ min-width: 0 !important;
+ box-sizing: border-box !important;
+ display: flex !important;
+ flex-direction: column !important;
+ justify-content: center !important;
+ gap: 2px !important;
+ margin: 2px 0 0 !important;
+ padding: 2px 10px !important;
+}
+#hfDashboardView #demografia .dem-summary-card .dem-inline-ruler-top {
+ display: flex !important;
+ align-items: center !important;
+ justify-content: space-between !important;
+ gap: 8px !important;
+ margin: 0 !important;
+ line-height: 1 !important;
+}
+#hfDashboardView #demografia .dem-summary-card .dem-inline-ruler-lbl {
+ margin: 0 !important;
+ font-size: var(--hf-fs-nota) !important;
+ line-height: 1 !important;
+}
+#hfDashboardView #demografia .dem-summary-card .dem-inline-ruler-btns {
+ display: inline-flex !important;
+ align-items: center !important;
+ gap: 4px !important;
+}
+#hfDashboardView #demografia .dem-summary-card .dem-mini-step {
+ width: 18px !important;
+ height: 18px !important;
+ min-height: 18px !important;
+ padding: 0 !important;
+ line-height: 1 !important;
+ display: inline-flex !important;
+ align-items: center !important;
+ justify-content: center !important;
+}
+#hfDashboardView #demografia .dem-summary-card .dem-play-compact {
+ height: 18px !important;
+ min-height: 18px !important;
+ padding: 0 8px !important;
+ line-height: 1 !important;
+ font-size: var(--hf-fs-nota) !important;
+}
+#hfDashboardView #demografia .dem-summary-card .dem-inline-slider-wrap {
+ display: flex !important;
+ align-items: center !important;
+ gap: 8px !important;
+ margin: 0 !important;
+ line-height: 1 !important;
+}
+#hfDashboardView #demografia .dem-summary-card .dem-bound {
+ font-size: var(--hf-fs-nota) !important;
+ line-height: 1 !important;
+}
+#hfDashboardView #demografia .dem-summary-card #demAnoSlider {
+ flex: 1 1 auto !important;
+ width: 100% !important;
+ height: 12px !important;
+ margin: 0 !important;
+}
+#hfDashboardView #demografia .dem-summary-head {
+ margin-bottom: 0 !important;
+}
+#hfDashboardView #demografia .dem-sex-bar-block {
+ margin: 0 !important;
+ padding: 0 !important;
+}
+#hfDashboardView #demografia .dem-sex-labels {
+ margin-bottom: 4px !important;
+}
+#hfDashboardView #demografia .dem-mini-stats {
+ margin-top: 2px !important;
+}
+
+@media (max-width: 45rem) {
+ #demografia .dem-importancia dl { grid-template-columns: 1fr; gap: 14px; }
+ #hfDashboardView #demografia .dem-env-criterios { grid-template-columns: 1fr; gap: 12px; }
+}
+
+/* =====================================================================
+   Bloco reestruturado: Poder de Consumo (mesma linguagem didática e limpa)
+   ===================================================================== */
+#hfDashboardView #demografia .dem-consumo {
+ margin-top: 12px;
+ padding: 24px 0 22px;
+ border-top: 1px solid var(--ibs-border);
+ border-bottom: 1px solid var(--ibs-border);
+ color: var(--ibs-ink);
+ font-size: var(--hf-fs-texto);
+ line-height: 1.62;
+}
+.dem-consumo :is(h3, h4, p, dl, dd) { margin: 0; }
+.dem-consumo > p { margin-bottom: 10px; }
+.dem-consumo strong { color: var(--ibs-navy); font-weight: 650; }
+.dem-consumo h4 {
+ font-size: var(--hf-fs-cartao);
+ color: var(--ibs-navy);
+ line-height: 1.35;
+}
+.dem-consumo-bloco-dados {
+ margin-top: 18px;
+}
+.dem-consumo-bases {
+ display: grid;
+ grid-template-columns: 1fr 1fr;
+ gap: 24px;
+ margin: 0 0 18px;
+ padding-bottom: 16px;
+ border-bottom: 1px solid var(--ibs-grid);
+}
+.dem-consumo-bases h4 { margin-bottom: 8px; }
+.dem-consumo-valores {
+ display: grid;
+ grid-template-columns: repeat(2,minmax(0,1fr));
+ gap: 12px;
+}
+.dem-consumo-valores > div {
+ padding-left: 12px;
+ border-left: 2px solid #89c9bc;
+}
+.dem-consumo-valores dt, .dem-consumo-valores dd + dd, .dem-consumo .dem-consumo-nota {
+ font-size: var(--hf-fs-controle);
+ color: var(--ibs-slate);
+ line-height: 1.45;
+}
+.dem-consumo-valores dt { font-weight: 600; }
+.dem-consumo-valores dt + dd {
+ font-size: var(--hf-fs-secao);
+ font-weight: 700;
+ color: var(--ibs-navy);
+ font-variant-numeric: tabular-nums;
+ overflow-wrap: anywhere;
+}
+.dem-consumo .dem-consumo-nota { margin-top: 10px; }
+.dem-consumo-cabecalho, .dem-consumo-destino {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ flex-wrap: wrap;
+ gap: 10px 20px;
+}
+.dem-consumo-cabecalho label {
+ display: inline-flex;
+ flex-direction: row;
+ align-items: center;
+ gap: 8px;
+ font-size: var(--hf-fs-controle);
+}
+#demConsumoAno {
+ margin: 0;
+ width: auto;
+ min-height: 34px;
+ padding: 4px 10px;
+ background: #fff;
+ border: 1px solid var(--ibs-border);
+ border-radius: 8px;
+ font: inherit;
+ font-weight: 700;
+ color: var(--ibs-brand-teal);
+}
+.dem-consumo .dem-consumo-serie {
+ margin-top: 12px;
+ grid-template-columns: repeat(3,minmax(0,1fr));
+}
+.dem-consumo-serie > div:last-child { border-color: var(--ibs-brand-teal); }
+.dem-consumo-destino {
+ margin-top: 16px;
+ padding: 14px 16px;
+ background: #edf7f5;
+ border-radius: 10px;
+}
+.dem-consumo-destino > div { flex: 1 1 26rem; }
+#demConsumoModelo { margin-top: 4px; }
+#hfDashboardView #demografia .dem-consumo :is(.dem-consumo-nota, #demConsumoModelo) {
+ font-size: var(--hf-fs-controle) !important;
+ line-height: 1.45 !important;
+}
+#demConsumoPeso {
+ font-size: var(--hf-fs-titulo);
+ color: var(--ibs-brand-teal);
+ font-variant-numeric: tabular-nums;
+}
+
+/* Explicação metodológica didática do IBS no destino dentro de Poder de Consumo (diretamente no fundo claro). */
+.dem-consumo .dcm-callout {
+ margin: 12px 0 0;
+ padding: 11px 16px;
+ background: #edf6f2;
+ border-left: 3px solid var(--ibs-brand-teal);
+ border-radius: 0 10px 10px 0;
+ color: var(--ibs-ink);
+ font-size: var(--hf-fs-texto);
+ line-height: 1.55;
+}
+.dem-consumo-metodo {
+ margin-top: 24px;
+ padding-top: 20px;
+ border-top: 1px solid var(--ibs-grid);
+ color: var(--ibs-ink);
+ font-size: var(--hf-fs-texto);
+ line-height: 1.62;
+}
+.dem-consumo-metodo .dcm-eyebrow {
+ display: inline-block;
+ font-size: var(--hf-fs-nota);
+ font-weight: 700;
+ text-transform: uppercase;
+ letter-spacing: .06em;
+ color: var(--ibs-brand-teal);
+ margin-bottom: 4px;
+}
+#demConsumoMetodoTitulo {
+ margin: 0 0 10px !important;
+ font-size: var(--hf-fs-secao) !important;
+ color: var(--ibs-navy);
+ line-height: 1.28;
+ letter-spacing: -.015em;
+}
+.dem-consumo-metodo p {
+ margin: 0 0 10px !important;
+ color: var(--ibs-ink);
+ line-height: 1.62;
+}
+.dem-consumo-metodo p:last-child { margin-bottom: 0 !important; }
+.dem-consumo-metodo strong { color: var(--ibs-navy); font-weight: 650; }
+.dem-consumo-metodo .dcm-bloco {
+ margin-top: 22px;
+ padding-top: 16px;
+ border-top: 1px solid var(--ibs-grid);
+}
+.dem-consumo-metodo h4 {
+ margin: 0 0 8px;
+ font-size: var(--hf-fs-cartao);
+ font-weight: 700;
+ color: var(--ibs-navy);
+ line-height: 1.3;
+}
+.dem-consumo-metodo h5 {
+ margin: 0 0 8px;
+ font-size: var(--hf-fs-texto);
+ font-weight: 750;
+ color: var(--ibs-brand-teal);
+ line-height: 1.35;
+}
+.dem-consumo-metodo ul {
+ margin: 6px 0 10px;
+ padding-left: 20px;
+ display: grid;
+ gap: 6px;
+}
+.dem-consumo-metodo li {
+ line-height: 1.58;
+ color: var(--ibs-ink);
+}
+.dem-consumo-metodo .dcm-tbl-wrap {
+ margin-top: 10px;
+ overflow-x: auto;
+ border: 1px solid var(--ibs-border);
+ border-radius: 10px;
+ background: #fff;
+}
+.dem-consumo-metodo .dcm-tbl {
+ width: 100%;
+ border-collapse: collapse;
+ white-space: normal;
+ font-size: var(--hf-fs-controle);
+ line-height: 1.48;
+}
+.dem-consumo-metodo .dcm-tbl thead th {
+ background: var(--ibs-navy);
+ color: #fff;
+ text-align: left;
+ font-weight: 600;
+ padding: 9px 12px;
+ white-space: nowrap;
+}
+.dem-consumo-metodo .dcm-tbl tbody td {
+ text-align: left;
+ vertical-align: top;
+ padding: 9px 12px;
+ border-top: 1px solid var(--ibs-grid);
+ color: var(--ibs-ink);
+}
+.dem-consumo-metodo .dcm-tbl tbody tr:nth-child(even) td {
+ background: var(--ibs-bg-soft);
+}
+.dem-consumo-metodo .dcm-tbl tbody td:nth-child(3) {
+ white-space: nowrap;
+ font-variant-numeric: tabular-nums;
+ color: var(--ibs-slate);
+ font-weight: 600;
+}
+/* Resumo dos 4 passos e dos 3 pilares no mesmo estilo leve de Demografia (sem caixas pesadas) */
+.dem-consumo-metodo .dcm-passos-dl {
+ display: grid;
+ grid-template-columns: repeat(4, minmax(0, 1fr));
+ gap: 16px;
+ margin: 14px 0 18px;
+}
+.dem-consumo-metodo .dcm-passos-dl > div,
+.dem-consumo-metodo .dcm-pilares-dl > div {
+ border-inline-start: 2px solid #89c9bc;
+ padding-inline-start: 13px;
+}
+.dem-consumo-metodo .dcm-passos-dl dt,
+.dem-consumo-metodo .dcm-pilares-dl dt {
+ color: var(--ibs-brand-teal);
+ font-size: var(--hf-fs-controle);
+ font-weight: 750;
+ line-height: 1.3;
+ margin: 0 0 4px;
+}
+.dem-consumo-metodo .dcm-passos-dl dd,
+.dem-consumo-metodo .dcm-pilares-dl dd {
+ margin: 0;
+ color: var(--ibs-ink);
+ font-size: var(--hf-fs-controle);
+ line-height: 1.5;
+}
+.dem-consumo-metodo .dcm-pilares-dl {
+ display: grid;
+ grid-template-columns: repeat(3, minmax(0, 1fr));
+ gap: 18px;
+ margin: 12px 0 14px;
+}
+.dem-consumo-metodo .dcm-etapa {
+ margin-top: 22px;
+ padding: 0;
+ background: transparent;
+ border: 0;
+ border-radius: 0;
+}
+.dem-consumo-metodo .dcm-etapa + .dcm-etapa {
+ padding-top: 18px;
+ border-top: 1px solid var(--ibs-grid);
+}
+.dem-consumo-metodo .dcm-formula {
+ margin: 10px 0 12px;
+ padding: 9px 14px;
+ background: var(--ibs-bg-soft);
+ border: 1px solid var(--ibs-border);
+ border-left: 3px solid var(--ibs-navy);
+ border-radius: 8px;
+ color: var(--ibs-navy);
+ font-weight: 650;
+ font-size: var(--hf-fs-controle);
+ line-height: 1.5;
+ font-variant-numeric: tabular-nums;
+ overflow-wrap: anywhere;
+}
+.dem-consumo-metodo .dcm-formula-mini {
+ display: block;
+ margin: 4px 0 6px;
+ padding: 6px 9px;
+ background: var(--ibs-bg-soft);
+ border-radius: 6px;
+ border: 1px solid var(--ibs-grid);
+ color: var(--ibs-navy);
+ font-size: var(--hf-fs-nota);
+ font-weight: 650;
+ line-height: 1.4;
+}
+.dem-consumo-metodo .dcm-subitens {
+ display: grid;
+ gap: 14px;
+ margin-top: 12px;
+}
+.dem-consumo-metodo .dcm-subitem {
+ padding-left: 14px;
+ border-left: 2px solid #89c9bc;
+}
+.dem-consumo-metodo .dcm-subitem > strong {
+ display: block;
+ margin-bottom: 5px;
+ color: var(--ibs-navy);
+ font-size: var(--hf-fs-texto);
+}
+.dem-consumo-metodo .dcm-nota-inline {
+ margin: 8px 0 10px !important;
+ padding: 9px 13px;
+ background: #f5faf9;
+ border-left: 3px solid #89c9bc;
+ border-radius: 0 8px 8px 0;
+ font-size: var(--hf-fs-controle);
+ color: var(--ibs-ink);
+ line-height: 1.52;
+}
+
+@media (max-width: 60rem) {
+ .dem-consumo-bases { grid-template-columns: 1fr; gap: 16px; }
+ .dem-consumo-metodo .dcm-passos-dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+ .dem-consumo-metodo .dcm-pilares-dl { grid-template-columns: 1fr; gap: 14px; }
+}
+@media (max-width: 42rem) {
+ .dem-consumo .dem-consumo-serie { grid-template-columns: 1fr; }
+ .dem-consumo-metodo .dcm-passos-dl { grid-template-columns: 1fr; }
+}
+@media (max-width: 28rem) {
+ .dem-consumo-valores { grid-template-columns: 1fr; }
+}
+
+/* Navegação por etapa e capítulos do painel. */
+#hfTrilhaLateral .trilha-submenu[hidden] { display: none !important; }
+#hfTrilhaLateral button, #hfTrilhaMenu {
+ display: flex;
+ align-items: center;
+ gap: 9px;
+ text-align: left;
+ white-space: normal;
+ cursor: pointer;
+ border: 0;
+ border-radius: 8px;
+ box-shadow: none;
+ background: transparent;
+ color: #e5f1f3;
+}
+#hfTrilhaMenu { display: none; }
+#hfTrilhaLateral .trilha-grupo {
+ width: 100%;
+ min-height: 42px;
+ padding: 8px 10px;
+}
+#hfTrilhaLateral .trilha-grupo svg {
+ display: block;
+ flex: 0 0 19px;
+ width: 19px;
+ height: 19px;
+ stroke: #9bc9c8;
+ stroke-width: 1.7;
+ stroke-linecap: round;
+ stroke-linejoin: round;
+ fill: none;
+}
+#hfTrilhaLateral .trilha-grupo:not(.hf-pane-locked)::after, #hfTrilhaMenu::after {
+ content: "";
+ flex: none;
+ width: 6px;
+ height: 6px;
+ margin-left: auto;
+ margin-right: 2px;
+ border-right: 1.6px solid currentColor;
+ border-bottom: 1.6px solid currentColor;
+ transform: rotate(-45deg);
+ transition: transform .18s ease;
+}
+#hfTrilhaLateral .trilha-grupo[aria-expanded="true"]:not(.hf-pane-locked)::after,
+#hfTrilhaMenu[aria-expanded="true"]::after { transform: rotate(45deg); }
+#hfTrilhaLateral button:hover,
+#hfTrilhaLateral .trilha-grupo[aria-expanded="true"] { color: white; background: #ffffff12; }
+#hfTrilhaLateral .trilha-grupo[aria-current="step"] {
+ background: #86dcc323;
+ color: #fff;
+ box-shadow: inset 3px 0 #86dcc3;
+}
+#hfTrilhaLateral .trilha-grupo[aria-current="step"] svg { stroke: #9cebd3; }
+#hfTrilhaLateral .trilha-submenu {
+ margin: 0 0 4px 19px;
+ border-left: 1px solid #84dbcc55;
+ padding-left: 7px;
+}
+#hfTrilhaLateral .trilha-submenu button {
+ width: 100%;
+ min-height: 33px !important;
+ padding: 6px 8px !important;
+ color: #c2dce1;
+ font-size: var(--hf-fs-nota) !important;
+ font-weight: 500;
+ border-radius: 6px !important;
+ transition: background-color .15s ease, color .15s ease;
+}
+#hfTrilhaLateral .trilha-submenu button:hover { background: #ffffff12; color: #fff; }
+#hfTrilhaLateral .trilha-submenu:not(:has([aria-current="true"])) button[aria-selected="true"],
+#hfTrilhaLateral .trilha-submenu button[aria-current="true"] {
+ background: #0c635d !important;
+ color: #fff !important;
+ font-weight: 650;
+ box-shadow: none !important;
+}
+#hfTrilhaLateral button:focus-visible, #hfTrilhaMenu:focus-visible {
+ outline: 2px solid #91e6d5;
+ outline-offset: -2px;
+}
+#hfDashboardView main :is(#demBlocoTitulo,#demImportanciaTitulo,#tituloDemografia,#demPiramideTitulo,#demConsumoTitulo,#demMetodoTitulo,#recEstTitulo,#recTribTitulo,
+ #recPerCapita2025Card,#hfTrilhaSubdivisoes,#hfTrilhaDocumento textarea) { scroll-margin-top: 78px; }
+@media (min-width: 58.01rem) {
+ .is-collapsed #hfTrilhaLateral .trilha-submenu,
+ .is-collapsed #hfTrilhaLateral .trilha-grupo::after { display: none; }
+ .is-collapsed #hfTrilhaLateral .trilha-grupo { justify-content: center; }
+}
+@media screen and (max-width: 58rem) {
+ #hfSidebarNavHost {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+ }
+ #hfTrilhaMenu {
+  display: flex;
+  justify-self: start;
+  padding: 8px 11px;
+  min-height: 36px;
+  background: #86dcc322;
+  color: #b0f5e0;
+ }
+ #hfSidebarNavHost #hfTrilhaMenu[aria-expanded="false"] + #hfTrilhaLateral { display: none !important; }
+ #hfSidebarNavHost #hfTrilhaLateral {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  flex-direction: column !important;
+  gap: 3px !important;
+  max-height: 48vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 8px !important;
+ }
+ #hfTrilhaLateral .hf-sidebar-sep-label { display: none !important; }
+ #hfSidebarNavHost #hfSidebarScenario { grid-row: 1; grid-column: 3; }
+ #hfSidebarNavHost #hfSidebarBtnPainelInicial { margin: 0 6px 0 0 !important; }
+ #hfDashboardView main > section[data-hf-flow="scroll"],
+ #hfDashboardView main :is(#demBlocoTitulo,#demImportanciaTitulo,#tituloDemografia,#demPiramideTitulo,#demConsumoTitulo,#demMetodoTitulo,#recEstTitulo,#recTribTitulo,
+ #recPerCapita2025Card,#hfTrilhaSubdivisoes,#hfTrilhaDocumento textarea) { scroll-margin-top: 125px !important; }
+}
+@media screen and (max-width: 34rem) {
+ #hfSidebarNavHost { grid-template-columns: auto 1fr; }
+ #hfTrilhaMenu { justify-self: stretch; }
+ #hfSidebarNavHost #hfSidebarScenario { grid-column: 1 / -1; grid-row: 3; justify-self: center; }
+ #hfTrilhaMenu[aria-expanded="false"] ~ #hfSidebarScenario { display: none !important; }
+}
+@media (max-width: 1120px) {
+ #hfTrilhaStatus { text-align: left; }
+}
+@media (max-width: 820px) {
+ #hfTrilhaCards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 560px) {
+ #hfTrilhaCards { grid-template-columns: 1fr; gap: 10px; }
+ #hfTrilhaCards button { padding: 14px 16px; }
+ .trilha-card-top { margin: 0; }
+ .trilha-acoes button { flex-grow: 1; }
+ #hfTrilhaRodape button { width: 100%; }
+ #hfInitialHubView .hf-hub-search-row { flex-wrap: wrap; }
+ #hfInitialHubView .hf-hub-hero-cta { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+ #hfTrilhaCards button, #hfTrilhaNav button::before, #hfTrilhaLateral button, #hfTrilhaLateral button::after { transition: none; }
+}
+@media print {
+ #hfTrilhaNav, #hfTrilhaRodape, .trilha-acoes, #hfTrilhaStatus { display: none !important; }
+}
+
+
+/* === Poder de Consumo: Exemplo 3 cidades + Bloco PIB Setorial 50/50 === */
+#hfDashboardView #demografia .dcm-exemplo-grid {
+ display: grid;
+ grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+ align-items: center;
+ gap: 24px;
+ margin: 14px 0 22px;
+}
+#hfDashboardView #demografia .dcm-exemplo-texto p {
+ margin: 0 0 10px;
+ line-height: 1.62;
+}
+#hfDashboardView #demografia .dcm-exemplo-texto p:last-child { margin-bottom: 0; }
+#hfDashboardView #demografia .dcm-exemplo-resp {
+ padding: 10px 14px;
+ background: #edf7f5;
+ border-left: 3px solid var(--ibs-brand-teal);
+ border-radius: 0 8px 8px 0;
+}
+#hfDashboardView #demografia .dcm-exemplo-arte svg {
+ display: block;
+ width: 100%;
+ height: auto;
+}
+#hfDashboardView #demografia .dcm-pib-titulo {
+ margin: 24px 0 12px !important;
+ padding-top: 18px;
+ border-top: 1px solid var(--ibs-grid);
+}
+#hfDashboardView #demografia .dcm-pib-intro {
+ width: 100%;
+ margin: 0 0 14px;
+}
+#hfDashboardView #demografia .dcm-pib-intro p {
+ margin: 0 0 10px;
+ line-height: 1.62;
+}
+#hfDashboardView #demografia .dcm-pib-intro p:last-child {
+ margin-bottom: 0;
+}
+#hfDashboardView #demografia .dcm-pib-split {
+ display: grid;
+ grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+ align-items: start;
+ gap: 28px;
+ margin: 0 0 22px;
+}
+#hfDashboardView #demografia .dcm-fatia-wrap {
+ margin-top: 0;
+}
+#hfDashboardView #demografia .dcm-fatia-titulo {
+ margin: 0 !important;
+ font-size: var(--hf-fs-texto);
+ color: var(--ibs-navy);
+}
+#hfDashboardView #demografia .dem-consumo-bases.is-single {
+ grid-template-columns: 1fr;
+}
+#hfDashboardView #demografia .dcm-pib-legado-oculto {
+ display: none !important;
+}
+#hfDashboardView #demografia .dcm-fatia-tbl {
+ width: 100%;
+ border-collapse: collapse;
+ font-size: var(--hf-fs-controle);
+ font-variant-numeric: tabular-nums;
+}
+#hfDashboardView #demografia .dcm-fatia-tbl thead th {
+ text-align: right;
+ padding: 6px 8px;
+ font-size: var(--hf-fs-nota);
+ font-weight: 700;
+ color: var(--ibs-slate);
+ border-bottom: 1.5px solid var(--ibs-border);
+ white-space: nowrap;
+}
+#hfDashboardView #demografia .dcm-fatia-tbl thead th:first-child {
+ text-align: left;
+ padding-left: 0;
+}
+#hfDashboardView #demografia .dcm-fatia-tbl tbody td {
+ padding: 5px 8px;
+ text-align: right;
+ border-bottom: 1px solid var(--ibs-grid);
+ color: var(--ibs-navy);
+ font-weight: 650;
+ white-space: nowrap;
+}
+#hfDashboardView #demografia .dcm-fatia-tbl tbody td:first-child {
+ text-align: left;
+ padding-left: 0;
+ font-weight: 500;
+ color: var(--ibs-ink);
+ white-space: normal;
+}
+#hfDashboardView #demografia .dcm-fatia-tbl tbody td:first-child small {
+ color: var(--ibs-slate);
+ font-weight: 500;
+}
+#hfDashboardView #demografia .dcm-fatia-tbl tbody tr.is-destaque td {
+ color: #B4431E;
+ background: #FDF3EE;
+}
+#hfDashboardView #demografia .dcm-fatia-tbl tbody tr.is-destaque td:first-child strong {
+ color: #B4431E;
+}
+#hfDashboardView #demografia .dcm-fatia-nota {
+ margin: 8px 0 0 !important;
+ font-size: var(--hf-fs-nota) !important;
+ color: var(--ibs-slate);
+ line-height: 1.48 !important;
+}
+#hfDashboardView #demografia .dcm-pib-chart-box {
+ position: relative;
+ padding: 0;
+ background: transparent;
+ border: 0;
+ border-radius: 0;
+ box-shadow: none;
+ overflow: visible;
+}
+#hfDashboardView #demografia .dcm-pib-chart-head {
+ display: flex;
+ flex-direction: column;
+ gap: 3px;
+ margin-bottom: 8px;
+}
+#hfDashboardView #demografia .dcm-pib-head-row {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ flex-wrap: wrap;
+ gap: 6px 10px;
+}
+#hfDashboardView #demografia .dcm-pib-chart-head h4 {
+ margin: 0;
+ font-size: var(--hf-fs-cartao);
+ color: var(--ibs-navy);
+ line-height: 1.25;
+}
+#hfDashboardView #demografia .dcm-pib-chart-head small {
+ display: block;
+ font-size: var(--hf-fs-nota);
+ color: var(--ibs-slate);
+ line-height: 1.35;
+}
+#hfDashboardView #demografia .dcm-pib-ctrls {
+ display: inline-flex;
+ align-items: center;
+ gap: 6px;
+ margin-left: auto;
+ flex-shrink: 0;
+}
+#hfDashboardView #demografia .dcm-seg[hidden] {
+ display: none !important;
+}
+#hfDashboardView #demografia .dcm-seg {
+ display: inline-flex;
+ align-items: center;
+ gap: 2px;
+ padding: 2px;
+ border-radius: 999px;
+ background: var(--ibs-bg-soft);
+ border: 1px solid var(--ibs-border);
+}
+#hfDashboardView #demografia .dcm-seg button {
+ border: 0;
+ background: transparent;
+ color: var(--ibs-slate);
+ padding: 3px 9px;
+ border-radius: 999px;
+ font-size: var(--hf-fs-nota);
+ font-weight: 650;
+ cursor: pointer;
+}
+#hfDashboardView #demografia .dcm-seg button[aria-pressed="true"] {
+ background: var(--ibs-navy);
+ color: #FFFFFF;
+}
+#hfDashboardView #demografia .dcm-pib-legend {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 5px 12px;
+ margin: 2px 0 6px;
+ font-size: var(--hf-fs-nota);
+ color: var(--ibs-slate);
+}
+#hfDashboardView #demografia .dcm-pib-legend span {
+ display: inline-flex;
+ align-items: center;
+ gap: 5px;
+}
+#hfDashboardView #demografia .dcm-pib-legend i {
+ display: inline-block;
+ width: 9px;
+ height: 9px;
+ border-radius: 2px;
+}
+#hfDashboardView #demografia .dcm-pib-svg {
+ display: block;
+ width: 100%;
+ height: auto;
+ overflow: visible;
+}
+#hfDashboardView #demografia .dcm-bar-hit { cursor: pointer; }
+#hfDashboardView #demografia .dcm-pib-foot {
+ margin: 6px 0 0 !important;
+ font-size: var(--hf-fs-nota) !important;
+ color: var(--ibs-slate);
+ line-height: 1.45 !important;
+}
+#hfDashboardView #demografia .dcm-pib-tip {
+ position: absolute;
+ z-index: 35;
+ min-width: 220px;
+ max-width: 275px;
+ padding: 9px 12px;
+ background: rgba(15, 41, 66, 0.96);
+ backdrop-filter: blur(8px);
+ -webkit-backdrop-filter: blur(8px);
+ border: 1px solid rgba(203, 213, 225, 0.24);
+ color: #FFFFFF;
+ border-radius: 9px;
+ font-size: var(--hf-fs-nota);
+ line-height: 1.45;
+ pointer-events: none;
+ box-shadow: 0 10px 24px rgba(15, 41, 66, 0.26);
+}
+#hfDashboardView #demografia .dcm-pib-tip strong {
+ display: block;
+ color: #FFFFFF;
+ margin-bottom: 5px;
+ font-size: var(--hf-fs-controle);
+}
+#hfDashboardView #demografia .dcm-tip-row {
+ display: flex;
+ justify-content: space-between;
+ align-items: center;
+ gap: 10px;
+ padding: 1.5px 0;
+}
+#hfDashboardView #demografia .dcm-tip-row.is-tot {
+ padding-bottom: 4px;
+ margin-bottom: 3px;
+ border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+}
+#hfDashboardView #demografia .dcm-tip-row span {
+ display: inline-flex;
+ align-items: center;
+ gap: 5px;
+ color: #D7E6EE;
+}
+#hfDashboardView #demografia .dcm-tip-row i {
+ width: 8px;
+ height: 8px;
+ border-radius: 2px;
+ display: inline-block;
+}
+#hfDashboardView #demografia .dcm-tip-row b {
+ color: #FFFFFF;
+ font-weight: 700;
+ font-variant-numeric: tabular-nums;
+}
+#hfDashboardView #demografia .dcm-tip-note {
+ margin-top: 4px;
+ color: #BCE3D8;
+ font-style: italic;
+}
+@media (max-width: 60rem) {
+ #hfDashboardView #demografia .dcm-exemplo-grid,
+ #hfDashboardView #demografia .dcm-pib-split {
+  grid-template-columns: 1fr;
+  gap: 18px;
+ }
+}
